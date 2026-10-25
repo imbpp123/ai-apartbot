@@ -1,21 +1,21 @@
-# Правила разработки
+# Development Rules
 
-- Пиши простой, понятный и лаконичный код.
-- Используй ООП без лишних абстракций. Отдельные функции используй там, где ООП неприменимо.
-- Выбирай минимальное решение, которое выполняет задачу.
-- Сохраняй стиль проекта и не меняй файлы вне задачи.
-- Покрывай нетривиальную логику юнит-тестами, включая граничные случаи и ошибки.
+- Write simple, clear, and concise code.
+- Use OOP without extra abstractions. Use standalone functions only where OOP cannot be applied.
+- Choose the smallest solution that meets the requirements.
+- Follow the project style and do not change files outside the task.
+- Cover non-trivial logic with unit tests, including edge cases and errors.
 
-## Порядок работы
+## Workflow
 
-1. Изучи инструкции проекта и код, связанный с задачей.
-2. Опиши краткий план реализации до внесения изменений.
-3. Реализуй решение.
-4. Запусти тесты и доступные проверки. Если запуск невозможен, укажи причину.
-5. Кратко перечисли изменения, изменённые файлы, результаты проверок и оставшиеся риски.
-6. Передай результат пользователю на ревью.
+1. Read the project instructions, [tech stack](docs/tech-stack.md), and code related to the task.
+2. Describe a short implementation plan before making changes.
+3. Implement the solution.
+4. Run tests and available checks. If they cannot run, explain why.
+5. Briefly list the changes, modified files, check results, and remaining risks.
+6. Hand the result to the user for review.
 
-## Язык
+## Language
 
-- Общение — на русском, коротко и по делу.
-- Код, комментарии и сообщения коммитов — на простом английском.
+- Communication: Russian, short and direct.
+- Code, comments, and commit messages: simple English.
