@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from apartbot.__main__ import CommandLine
 from apartbot.bootstrap import Application
 from apartbot.config import Settings
+from apartbot.repository.in_memory_conversation_repository import InMemoryConversationRepository
+from apartbot.repository.in_memory_filter_repository import InMemoryFilterRepository
 
 
 class CommandLineTests(unittest.TestCase):
@@ -68,6 +70,14 @@ class BootstrapTests(unittest.IsolatedAsyncioTestCase):
             await Application().run(Settings("test-key", "test-model"))
         client_factory.assert_called_once_with(api_key="test-key", timeout=30.0, max_retries=0)
         assistant_factory.assert_called_once_with(client=client, model="test-model")
+        session_factory.assert_called_once()
+        dependencies = session_factory.call_args.kwargs
+        self.assertIs(dependencies["ui"], ui)
+        self.assertIs(dependencies["assistant"], assistant_factory.return_value)
+        self.assertIsInstance(dependencies["repository"], InMemoryFilterRepository)
+        self.assertIsInstance(
+            dependencies["conversation_repository"], InMemoryConversationRepository
+        )
         session_factory.return_value.run.assert_awaited_once()
         client_factory.return_value.__aexit__.assert_awaited_once()
         ui_factory.return_value.__aexit__.assert_awaited_once()

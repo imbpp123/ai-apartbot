@@ -1,4 +1,4 @@
-"""Immutable search filter values."""
+"""Search filter models."""
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -8,13 +8,13 @@ FIELDS = ("rental_term", "rooms", "price", "area", "districts", "exchange")
 DISTRICTS = ("Mitte", "Pankow", "Friedrichshain-Kreuzberg")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class NumericRange:
     min: Decimal | None = None
     max: Decimal | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class PriceRange:
     min_cents: int | None = None
     max_cents: int | None = None
@@ -24,13 +24,13 @@ class PriceRange:
 FilterData: TypeAlias = str | NumericRange | PriceRange | tuple[str, ...] | None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class FilterValue:
     state: str = "unknown"
     value: FilterData = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SearchFilter:
     rental_term: FilterValue = field(default_factory=FilterValue)
     rooms: FilterValue = field(default_factory=FilterValue)
@@ -67,20 +67,20 @@ class SearchFilter:
         return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class FilterUpdate:
     field: str
     state: str
     value: FilterData = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class ActiveFilter:
     filter: SearchFilter
     version: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class FilterState:
     draft: SearchFilter = field(default_factory=SearchFilter)
     active: ActiveFilter | None = None

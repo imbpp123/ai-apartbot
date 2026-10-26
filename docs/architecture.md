@@ -1,7 +1,8 @@
 # Архитектура MVP 1
 
 Проект архитектуры по [MVP 1](mvp-1-cli.md) и [стеку](tech-stack.md).
-Один Python-процесс, один пользователь, один активный фильтр; состояние в памяти.
+Один Python-процесс, один пользователь, один активный фильтр и один диалог;
+состояние в памяти.
 
 ## Основные классы
 
@@ -12,17 +13,20 @@
 | `FilterValidator` | Проверяет обновления и готовность фильтра к подтверждению |
 | `ListingMatcher` | Сопоставляет объявление с активным фильтром без I/O и LLM |
 | `FilterRepository` → `InMemoryFilterRepository` | Контракт `read`, `save_draft`, `activate`; хранит черновик и активную версию |
+| `ConversationRepository` → `InMemoryConversationRepository` | Контракт `read`, `append`, `clear`; хранит сообщения диалога по порядку |
 | `FilterAssistant` → `OpenAIFilterAssistant` | Контракт `suggest`; получает от OpenAI текст ответа и предложенные изменения |
 | `MessageSource` → `MockMessageSource` | Контракт `stream`; выдаёт фиксированные события с готовыми полями квартиры |
 
-Интерфейсы нужны для репозитория, LLM, источника и консоли: их можно
-подменять в тестах. Зависимости собираются в точке запуска.
+Интерфейсы репозиториев, LLM, источника и консоли находятся в application-слое:
+их можно подменять в тестах. Реализации репозиториев находятся в отдельном
+пакете `repository`. Зависимости собираются в точке запуска.
 
 ```mermaid
 flowchart LR
     UI[ConsoleUI] --> Session[ChatSession]
     Session --> Assistant[FilterAssistant]
     Session --> Repository[FilterRepository]
+    Session --> Conversation[ConversationRepository]
     Session --> Validator[FilterValidator]
     Source[MessageSource] --> Session
     Session --> Matcher[ListingMatcher]
@@ -35,11 +39,17 @@ flowchart LR
   районы, обмен. Каждая группа имеет состояние `unknown`, `any` или `value`.
 - `FilterState`: черновик и необязательный `ActiveFilter` с номером версии.
 - `AssistantReply`: `assistant_text` и список `FilterUpdate` — замен отдельных групп.
+- `ConversationMessage`: сообщение с `role: ConversationRole`
+  (`StrEnum` со значениями `user` и `assistant`) и `content`. Репозиторий
+  возвращает независимые копии сообщений в `tuple`.
 - `SourceMessage`: источник, ID, текст, ссылка и `Listing` с нормализованными свойствами.
 - `MatchResult`: решение `match`, `no_match` или `unknown_fields` и причины.
 
-Доменные значения неизменяемы, включая вложенные коллекции. Деньги — целые
-евроценты, комнаты и площадь — `Decimal`, неизвестные свойства — `None`.
+Доменные модели изменяемы. Репозитории глубоко копируют данные при сохранении
+и чтении, включая вложенные модели. Черновик и активный фильтр хранятся отдельно.
+Полученную копию можно редактировать; для сохранения нужно явно вызвать метод
+репозитория. Деньги — целые евроценты, комнаты и площадь — `Decimal`,
+неизвестные свойства — `None`.
 Домен не зависит от OpenAI SDK и консольных библиотек.
 
 ## Основные потоки
@@ -53,13 +63,20 @@ flowchart LR
 вместе: либо сохраняется новый черновик целиком, либо состояние не меняется.
 Сводку и готовность рассчитывает приложение.
 
+После проверок ввода, занятости и лимита `ChatSession` записывает принятый текст
+пользователя в `ConversationRepository` перед запуском LLM. Ответ AI записывается
+после проверки текста и сохранения валидного черновика. При ошибке сообщение
+пользователя остаётся, неверный ответ не сохраняется. Команды, отклонённый ввод,
+сводки фильтра, уведомления и технические ошибки в историю не входят.
+История пока не передаётся в LLM: контракт `suggest` и последний вопрос сохранены.
+
 **2. Подтверждение → активный поиск**
 
 `/confirm → проверка готовности → новая активная версия → запуск источника`
 
 Только `/confirm` активирует готовый черновик. До подтверждения изменений
 работает предыдущая версия. Подтверждение без изменений не создаёт версию.
-Источник запускается один раз, после первой активации.
+Источник запускается один раз, после первой активации. История диалога сохраняется.
 
 **3. Объявление → совпадение в консоли**
 
@@ -75,8 +92,9 @@ flowchart LR
 **4. Отмена и завершение**
 
 `/cancel` восстанавливает черновик из активного фильтра либо очищает его
-до `unknown`. Ожидаемый LLM-запрос отменяется, его поздний ответ игнорируется
-по поколению диалога. `/exit`, EOF и Ctrl+C останавливают фоновые задачи.
+до `unknown`, очищает историю диалога и последний вопрос. Ожидаемый LLM-запрос
+отменяется, его поздний ответ игнорируется по поколению диалога и не попадает
+в историю. `/exit`, EOF и Ctrl+C останавливают фоновые задачи.
 
 ## Выполнение
 
@@ -98,6 +116,7 @@ src/apartbot/
 ├── bootstrap.py                # Dependency setup
 ├── config.py                   # Environment settings
 ├── domain/
+│   ├── conversation.py         # ConversationMessage and ConversationRole
 │   ├── filters.py              # Filter models and updates
 │   ├── listings.py             # Source message and listing
 │   ├── validation.py           # FilterValidator
@@ -107,12 +126,15 @@ src/apartbot/
 │   ├── messages.py             # Assistant DTOs and session events
 │   ├── presentation.py         # Filter summaries and match text
 │   └── session.py              # ChatSession
-└── adapters/
-    ├── console.py              # ConsoleUI
-    ├── memory_repository.py    # InMemoryFilterRepository
-    ├── openai_assistant.py     # OpenAIFilterAssistant
-    ├── mock_source.py          # MockMessageSource
-    └── fixtures/messages.json
+├── adapters/
+│   ├── console.py              # ConsoleUI
+│   ├── openai_assistant.py     # OpenAIFilterAssistant
+│   ├── mock_source.py          # MockMessageSource
+│   └── fixtures/messages.json
+└── repository/
+    ├── __init__.py
+    ├── in_memory_filter_repository.py        # InMemoryFilterRepository
+    └── in_memory_conversation_repository.py  # InMemoryConversationRepository
 ```
 
 В `tests/` проверяются валидация, сопоставление, версии, отмена и поздние
@@ -120,5 +142,7 @@ src/apartbot/
 от ввода до совпадения с fake LLM и управляемым временем, без сети.
 Реальный OpenAI и восстановление строки терминала проверяются отдельно.
 
-После перезапуска состояние теряется. Библиотека консольного ввода и модель
-OpenAI выбираются при реализации; база, Telegram и платежи относятся к следующим итерациям.
+Каждый экземпляр репозитория хранит собственное состояние. История диалога
+не обрезается; `/cancel` очищает её. После перезапуска состояние теряется.
+Библиотека консольного ввода и модель OpenAI выбираются при реализации;
+база, Telegram и платежи относятся к следующим итерациям.

@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from apartbot.domain.filters import DISTRICTS
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class Listing:
     rental_term: str | None = None
     rooms: Decimal | None = None
@@ -17,7 +17,7 @@ class Listing:
     is_exchange: bool | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SourceMessage:
     source: str
     message_id: str

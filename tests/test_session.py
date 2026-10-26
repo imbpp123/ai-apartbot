@@ -1,12 +1,11 @@
 import asyncio
 import unittest
-from dataclasses import FrozenInstanceError, replace
 from decimal import Decimal
 
-from apartbot.adapters.memory_repository import InMemoryFilterRepository
 from apartbot.adapters.mock_source import MockMessageSource
 from apartbot.application.messages import AssistantError, AssistantReply
 from apartbot.application.session import ChatSession
+from apartbot.domain.conversation import ConversationMessage, ConversationRole
 from apartbot.domain.filters import (
     FIELDS,
     ActiveFilter,
@@ -16,6 +15,8 @@ from apartbot.domain.filters import (
     PriceRange,
     SearchFilter,
 )
+from apartbot.repository.in_memory_conversation_repository import InMemoryConversationRepository
+from apartbot.repository.in_memory_filter_repository import InMemoryFilterRepository
 
 
 class QueueUI:
@@ -96,8 +97,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.ui = QueueUI()
         self.assistant = QueueAssistant()
         self.repository = InMemoryFilterRepository()
+        self.conversation_repository = InMemoryConversationRepository()
         self.source = QueueSource()
-        self.session = ChatSession(self.ui, self.assistant, self.repository, self.source)
+        self.session = ChatSession(
+            self.ui,
+            self.assistant,
+            self.repository,
+            self.source,
+            conversation_repository=self.conversation_repository,
+        )
         self.task = asyncio.create_task(self.session.run())
         await self.ui.wait("Apartbot")
 
@@ -149,17 +157,69 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], self.assistant.calls)
         self.assertIsNone(self.repository.read().active)
         self.assertFalse(self.source.started.is_set())
+        self.assertEqual((), self.conversation_repository.read())
+
+    async def test_conversation_records_user_before_reply_and_keeps_turn_order(self):
+        self.ui.inputs.put_nowait("  Ищу квартиру  ")
+        self.assertEqual("Ищу квартиру", await asyncio.wait_for(self.assistant.started.get(), 3))
+        self.assertEqual(
+            (ConversationMessage(ConversationRole.USER, "Ищу квартиру"),),
+            self.conversation_repository.read(),
+        )
+        self.assistant.answers.put_nowait(AssistantReply("Какой бюджет?", ()))
+        await self.ui.wait("Черновик:")
+
+        self.ui.inputs.put_nowait("До 1500 евро Warm")
+        self.assertEqual(
+            "До 1500 евро Warm", await asyncio.wait_for(self.assistant.started.get(), 3)
+        )
+        self.assertEqual(
+            ConversationMessage(ConversationRole.USER, "До 1500 евро Warm"),
+            self.conversation_repository.read()[-1],
+        )
+        update = FilterUpdate("price", "value", PriceRange(max_cents=150000, kind="warm"))
+        self.assistant.answers.put_nowait(AssistantReply("Сколько комнат?", (update,)))
+        await self.ui.wait("Черновик:")
+
+        self.assertEqual(
+            (
+                ConversationMessage(ConversationRole.USER, "Ищу квартиру"),
+                ConversationMessage(ConversationRole.ASSISTANT, "Какой бюджет?"),
+                ConversationMessage(ConversationRole.USER, "До 1500 евро Warm"),
+                ConversationMessage(ConversationRole.ASSISTANT, "Сколько комнат?"),
+            ),
+            self.conversation_repository.read(),
+        )
+        for message in self.conversation_repository.read():
+            self.assertIsInstance(message.role, ConversationRole)
+        self.assertEqual(150000, self.repository.read().draft.price.value.max_cents)
+        self.assertIsNone(self.assistant.calls[0][2])
+        self.assertEqual("Какой бюджет?", self.assistant.calls[1][2])
+
+    async def test_local_commands_and_empty_input_preserve_conversation(self):
+        await self.suggest((), "Какой бюджет?")
+        history = self.conversation_repository.read()
+        for value in ("", "  ", "/filter", "/help", "/wrong", "/confirm"):
+            self.ui.inputs.put_nowait(value)
+        await self.ui.wait("нельзя подтвердить")
+        self.assertEqual(history, self.conversation_repository.read())
 
     async def test_input_limit_includes_whitespace_and_accepts_exact_limit(self):
         self.ui.inputs.put_nowait("x" + " " * 4000)
         await self.ui.wait("длиннее 4000")
         self.assertEqual([], self.assistant.calls)
+        self.assertEqual((), self.conversation_repository.read())
         self.ui.inputs.put_nowait("x" * 4000)
         await asyncio.wait_for(self.assistant.started.get(), 3)
         self.assertEqual(4000, len(self.assistant.calls[0][1]))
+        self.assertEqual(
+            (ConversationMessage(ConversationRole.USER, "x" * 4000),),
+            self.conversation_repository.read(),
+        )
 
     async def test_only_confirm_activates_and_source_starts_once(self):
         await self.suggest(self.any_updates(), "Фильтр активирован")
+        history = self.conversation_repository.read()
         self.assertIsNone(self.repository.read().active)
         self.assertFalse(self.source.started.is_set())
         self.assertTrue(any("все корректные" in value for value in self.ui.outputs))
@@ -170,6 +230,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self.ui.wait("Изменений нет")
         self.assertEqual(1, self.source.starts)
         self.assertEqual(1, self.repository.read().active.version)
+        self.assertEqual(history, self.conversation_repository.read())
 
     async def test_edit_cancel_and_new_version_keep_active_filter(self):
         await self.activate()
@@ -180,7 +241,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.ui.inputs.put_nowait("/cancel")
         await self.ui.wait("Изменения отменены")
         self.assertEqual(original.filter, self.repository.read().draft)
+        self.assertEqual((), self.conversation_repository.read())
         await self.suggest((update,))
+        self.assertEqual(
+            (
+                ConversationMessage(ConversationRole.USER, "Ищу квартиру"),
+                ConversationMessage(ConversationRole.ASSISTANT, "Условия приняты."),
+            ),
+            self.conversation_repository.read(),
+        )
         self.ui.inputs.put_nowait("/confirm")
         await self.ui.wait("Фильтр v2 активен")
         self.assertEqual(2, self.repository.read().active.version)
@@ -200,6 +269,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_update_is_atomic_and_empty_updates_are_valid(self):
         await self.activate()
         before = self.repository.read()
+        history = self.conversation_repository.read()
         updates = (
             FilterUpdate("rooms", "value", NumericRange(min=Decimal("2.5"))),
             FilterUpdate("districts", "value", ("Unknown",)),
@@ -208,20 +278,34 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.ui.inputs.put_nowait("Измени")
         await self.ui.wait("не прошёл проверку")
         self.assertEqual(before, self.repository.read())
+        self.assertEqual(
+            history + (ConversationMessage(ConversationRole.USER, "Измени"),),
+            self.conversation_repository.read(),
+        )
         await self.suggest((), "Уточните запрос")
         self.assertEqual(before, self.repository.read())
 
     async def test_duplicate_update_and_empty_assistant_text_are_rejected(self):
         before = self.repository.read()
         update = FilterUpdate("rooms", "any")
-        for reply in (AssistantReply("Wrong", (update, update)), AssistantReply("", ())):
+        for reply in (
+            AssistantReply("Wrong", (update, update)),
+            AssistantReply("", ()),
+            AssistantReply("   ", ()),
+        ):
+            history = self.conversation_repository.read()
             self.assistant.answers.put_nowait(reply)
             self.ui.inputs.put_nowait("Запрос")
             await self.ui.wait("не прошёл проверку")
             self.assertEqual(before, self.repository.read())
+            self.assertEqual(
+                history + (ConversationMessage(ConversationRole.USER, "Запрос"),),
+                self.conversation_repository.read(),
+            )
 
     async def test_pending_llm_keeps_commands_and_matches_available(self):
         await self.activate()
+        history = self.conversation_repository.read()
         self.ui.inputs.put_nowait("Измени цену")
         await self.ui.wait("Ожидаю OpenAI")
         self.ui.inputs.put_nowait("Второй запрос")
@@ -235,6 +319,10 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.source.events.put_nowait(self.message())
         await self.ui.wait("[match] mock/test-001 · filter v1")
         self.assertEqual(2, len(self.assistant.calls))
+        self.assertEqual(
+            history + (ConversationMessage(ConversationRole.USER, "Измени цену"),),
+            self.conversation_repository.read(),
+        )
 
     async def test_cancel_discards_late_response_and_prevents_overlap(self):
         started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -252,8 +340,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.session._assistant = LateAssistant()
         self.ui.inputs.put_nowait("Начни")
         await started.wait()
+        self.assertEqual(
+            (ConversationMessage(ConversationRole.USER, "Начни"),),
+            self.conversation_repository.read(),
+        )
         self.ui.inputs.put_nowait("/cancel")
         await cancelled.wait()
+        self.assertEqual((), self.conversation_repository.read())
         self.ui.inputs.put_nowait("Новый запрос")
         await self.ui.wait("Дождитесь ответа")
         release.set()
@@ -264,10 +357,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self.ui.wait("Активного фильтра нет")
         self.assertEqual(SearchFilter(), self.repository.read().draft)
         self.assertFalse(any("Late" in value for value in self.ui.outputs))
+        self.assertEqual((), self.conversation_repository.read())
 
     async def test_failures_count_toward_limit_and_keep_active_search(self):
         await self.activate()
         active = self.repository.read().active
+        history = self.conversation_repository.read()
         for _ in range(29):
             self.assistant.answers.put_nowait(AssistantError("Safe failure"))
             self.ui.inputs.put_nowait("Retry")
@@ -276,17 +371,39 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await self.ui.wait("Лимит 30")
         self.assertEqual(30, len(self.assistant.calls))
         self.assertEqual(active, self.repository.read().active)
+        self.assertEqual(
+            history + (ConversationMessage(ConversationRole.USER, "Retry"),) * 29,
+            self.conversation_repository.read(),
+        )
         self.source.events.put_nowait(self.message())
         await self.ui.wait("[match]")
 
     async def test_unexpected_error_does_not_expose_exception_or_stop_source(self):
         await self.activate()
+        history = self.conversation_repository.read()
         self.assistant.answers.put_nowait(RuntimeError("secret-value"))
         self.ui.inputs.put_nowait("Измени")
         await self.ui.wait("Ошибка OpenAI")
         self.assertFalse(any("secret-value" in value for value in self.ui.errors))
+        self.assertEqual(
+            history + (ConversationMessage(ConversationRole.USER, "Измени"),),
+            self.conversation_repository.read(),
+        )
         self.source.events.put_nowait(self.message())
         await self.ui.wait("[match]")
+
+    async def test_assistant_cannot_mutate_saved_filters(self):
+        await self.activate()
+        before = self.repository.read()
+        await asyncio.wait_for(self.assistant.started.get(), 3)
+        self.ui.inputs.put_nowait("Измени комнаты")
+        await asyncio.wait_for(self.assistant.started.get(), 3)
+        draft = self.assistant.calls[-1][0]
+        draft.rooms.state = "value"
+        draft.rooms.value = NumericRange(min=Decimal("3"))
+        self.assistant.answers.put_nowait(AssistantError("Safe failure"))
+        await self.ui.wait("Safe failure")
+        self.assertEqual(before, self.repository.read())
 
     async def test_deduplication_includes_invalid_messages_and_versions(self):
         await self.activate()
@@ -369,6 +486,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             FilterUpdate("exchange", "value", "exclude"),
         )
         await self.suggest(updates)
+        history = self.conversation_repository.read()
         self.ui.inputs.put_nowait("/confirm")
         await self.ui.wait("Источник mock завершён")
         matches = [value for value in self.ui.outputs if "[match]" in value]
@@ -379,22 +497,70 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.ui.inputs.put_nowait("/help")
         await self.ui.wait("Apartbot")
         self.assertFalse(self.task.done())
+        self.assertEqual(history, self.conversation_repository.read())
 
 
 class RepositoryTests(unittest.TestCase):
-    def test_draft_and_active_values_are_immutable_and_independent(self):
+    @staticmethod
+    def filter():
+        return SearchFilter(
+            rooms=FilterValue("value", NumericRange(min=Decimal("2"))),
+            price=FilterValue("value", PriceRange(max_cents=150000, kind="warm")),
+            districts=FilterValue("value", ("Mitte",)),
+        )
+
+    def test_editing_and_saving_draft_keeps_active_filter_and_previous_reads(self):
         repository = InMemoryFilterRepository()
-        initial = SearchFilter(districts=FilterValue("value", ("Mitte",)))
-        repository.activate(ActiveFilter(initial, 1))
+        repository.activate(ActiveFilter(self.filter(), 1))
+        previous = repository.read()
         state = repository.read()
-        repository.save_draft(replace(initial, districts=FilterValue("any")))
-        self.assertEqual(initial, repository.read().active.filter)
-        self.assertEqual(initial, state.draft)
-        with self.assertRaises(FrozenInstanceError):
-            state.draft.districts.value = ("Pankow",)
-        exported = state.draft.to_dict()
-        exported["districts"]["value"].append("Pankow")
-        self.assertEqual(("Mitte",), repository.read().active.filter.districts.value)
+        state.draft.price.value.max_cents = 130000
+        state.draft.districts.value = ("Pankow",)
+        self.assertEqual(self.filter(), state.active.filter)
+        repository.save_draft(state.draft)
+        stored = repository.read()
+        self.assertEqual(130000, stored.draft.price.value.max_cents)
+        self.assertEqual(("Pankow",), stored.draft.districts.value)
+        self.assertEqual(ActiveFilter(self.filter(), 1), stored.active)
+        self.assertEqual(self.filter(), previous.draft)
+
+    def test_save_draft_copies_nested_values(self):
+        repository = InMemoryFilterRepository()
+        draft = self.filter()
+        repository.save_draft(draft)
+        draft.rooms.value.min = Decimal("3")
+        draft.price.value.max_cents = 130000
+        draft.price.value.kind = "cold"
+        draft.districts.state = "any"
+        draft.districts.value = None
+        self.assertEqual(self.filter(), repository.read().draft)
+
+    def test_activate_copies_the_filter_and_version(self):
+        repository = InMemoryFilterRepository()
+        active = ActiveFilter(self.filter(), 1)
+        repository.activate(active)
+        active.version = 2
+        active.filter.rooms.value.min = Decimal("3")
+        active.filter.price.value.max_cents = 130000
+        state = repository.read()
+        self.assertEqual(self.filter(), state.draft)
+        self.assertEqual(ActiveFilter(self.filter(), 1), state.active)
+
+    def test_read_returns_independent_copies_of_draft_and_active_filter(self):
+        repository = InMemoryFilterRepository()
+        repository.activate(ActiveFilter(self.filter(), 1))
+        state = repository.read()
+        state.draft.rooms.value.min = Decimal("3")
+        state.active.filter.price.value.max_cents = 130000
+        state.active.version = 2
+        self.assertEqual(Decimal("2"), state.active.filter.rooms.value.min)
+        self.assertEqual(150000, state.draft.price.value.max_cents)
+        stored = repository.read()
+        self.assertEqual(self.filter(), stored.draft)
+        self.assertEqual(ActiveFilter(self.filter(), 1), stored.active)
+        state.draft = SearchFilter()
+        state.active = None
+        self.assertEqual(stored, repository.read())
 
     def test_new_repository_has_no_saved_session(self):
         first = InMemoryFilterRepository()

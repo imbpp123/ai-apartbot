@@ -11,12 +11,14 @@ from apartbot.application.messages import (
     SourceEvent,
 )
 from apartbot.application.ports import (
+    ConversationRepository,
     FilterAssistant,
     FilterRepository,
     MessageSource,
     UserInterface,
 )
 from apartbot.application.presentation import SessionPresenter
+from apartbot.domain.conversation import ConversationMessage, ConversationRole
 from apartbot.domain.filters import ActiveFilter, SearchFilter
 from apartbot.domain.listings import SourceMessage
 from apartbot.domain.matching import ListingMatcher
@@ -33,6 +35,7 @@ class ChatSession:
         assistant: FilterAssistant,
         repository: FilterRepository,
         source: MessageSource,
+        conversation_repository: ConversationRepository,
         validator: FilterValidator | None = None,
         matcher: ListingMatcher | None = None,
     ) -> None:
@@ -40,6 +43,7 @@ class ChatSession:
         self._assistant = assistant
         self._repository = repository
         self._source = source
+        self._conversation_repository = conversation_repository
         self._validator = validator or FilterValidator()
         self._matcher = matcher or ListingMatcher()
         self._presenter = SessionPresenter(self._validator)
@@ -127,6 +131,7 @@ class ChatSession:
             self._attempts += 1
             generation = self._generation
             draft = self._repository.read().draft
+            self._conversation_repository.append(ConversationMessage(ConversationRole.USER, text))
             task = asyncio.create_task(self._assistant.suggest(draft, text, self._last_question))
             self._assistant_task = task
             task.add_done_callback(
@@ -163,6 +168,9 @@ class ChatSession:
             self._ui.error("Ошибка OpenAI. Фильтр сохранён без изменений. Повторите ввод.")
             return
         self._repository.save_draft(draft)
+        self._conversation_repository.append(
+            ConversationMessage(ConversationRole.ASSISTANT, reply.assistant_text)
+        )
         self._last_question = reply.assistant_text
         self._ui.show("bot> " + reply.assistant_text)
         self._ui.show(self._presenter.draft(draft))
@@ -187,6 +195,7 @@ class ChatSession:
             self._assistant_task.cancel()
         state = self._repository.read()
         self._repository.save_draft(state.active.filter if state.active else SearchFilter())
+        self._conversation_repository.clear()
         self._last_question = None
         self._ui.show("bot> Изменения отменены.")
         self._show_filter()

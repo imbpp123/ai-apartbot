@@ -1,11 +1,12 @@
 from openai import AsyncOpenAI
 
 from apartbot.adapters.console import ConsoleUI
-from apartbot.adapters.memory_repository import InMemoryFilterRepository
 from apartbot.adapters.mock_source import MockMessageSource
 from apartbot.adapters.openai_assistant import OpenAIFilterAssistant
 from apartbot.application.session import ChatSession
 from apartbot.config import Settings
+from apartbot.repository.in_memory_conversation_repository import InMemoryConversationRepository
+from apartbot.repository.in_memory_filter_repository import InMemoryFilterRepository
 
 
 class Application:
@@ -17,5 +18,6 @@ class Application:
                     assistant=OpenAIFilterAssistant(client=client, model=settings.model),
                     repository=InMemoryFilterRepository(),
                     source=MockMessageSource(),
+                    conversation_repository=InMemoryConversationRepository(),
                 )
                 await session.run()

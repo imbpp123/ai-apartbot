@@ -1,6 +1,6 @@
 import json
 import unittest
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import replace
 from decimal import Decimal
 
 from apartbot.domain.filters import (
@@ -15,7 +15,7 @@ from apartbot.domain.filters import (
     SearchFilter,
 )
 from apartbot.domain.listings import Listing, SourceMessage
-from apartbot.domain.matching import ListingMatcher
+from apartbot.domain.matching import ListingMatcher, MatchResult
 from apartbot.domain.validation import FilterValidator
 
 
@@ -196,18 +196,20 @@ class FilterTests(unittest.TestCase):
         repaired = self.validator.apply_updates(invalid, [FilterUpdate("price", "any")])
         self.assertEqual(repaired.price, FilterValue("any"))
 
-    def test_models_and_nested_valid_values_are_immutable(self):
+    def test_models_and_nested_values_can_be_updated(self):
         draft = SearchFilter(districts=FilterValue("value", ("Mitte",)))
         for model, attribute, value in (
             (draft, "districts", FilterValue("any")),
             (draft.districts, "state", "any"),
             (NumericRange(min=Decimal("1")), "min", Decimal("2")),
             (PriceRange(max_cents=1), "max_cents", 2),
+            (FilterUpdate("rooms", "unknown"), "state", "any"),
             (ActiveFilter(draft, 1), "version", 2),
             (FilterState(draft), "draft", SearchFilter()),
         ):
-            with self.subTest(model=model), self.assertRaises(FrozenInstanceError):
+            with self.subTest(model=model):
                 setattr(model, attribute, value)
+                self.assertEqual(getattr(model, attribute), value)
 
     def test_serialized_filter_is_json_safe_and_does_not_expose_collections(self):
         draft = SearchFilter(
@@ -306,8 +308,10 @@ class SourceMessageTests(unittest.TestCase):
         message = SourceMessage.from_dict(raw)
         raw["listing"]["district"] = "Pankow"
         self.assertEqual(message.listing.district, "Mitte")
-        with self.assertRaises(FrozenInstanceError):
-            message.listing.rooms = Decimal("3")
+        message.listing.rooms = Decimal("3")
+        message.text = "Updated apartment"
+        self.assertEqual(raw["listing"]["rooms"], 2.5)
+        self.assertEqual(raw["text"], "Apartment")
 
 
 class ListingMatcherTests(unittest.TestCase):
@@ -339,6 +343,12 @@ class ListingMatcherTests(unittest.TestCase):
         ):
             with self.subTest(listing=listing):
                 self.assertEqual(self.matcher.match(listing, self.filter).decision, "match")
+
+    def test_result_can_be_updated_without_affecting_new_matches(self):
+        result = self.matcher.match(self.listing, self.filter)
+        result.decision = "no_match"
+        result.reasons = ("Changed result",)
+        self.assertEqual(self.matcher.match(self.listing, self.filter), MatchResult("match"))
 
     def test_each_constraint_is_required(self):
         for changes in (

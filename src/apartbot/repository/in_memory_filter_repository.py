@@ -1,4 +1,4 @@
-from dataclasses import replace
+from copy import deepcopy
 
 from apartbot.domain.filters import ActiveFilter, FilterState, SearchFilter
 
@@ -8,10 +8,10 @@ class InMemoryFilterRepository:
         self._state = FilterState()
 
     def read(self) -> FilterState:
-        return self._state
+        return deepcopy(self._state)
 
     def save_draft(self, draft: SearchFilter) -> None:
-        self._state = replace(self._state, draft=draft)
+        self._state.draft = deepcopy(draft)
 
     def activate(self, active: ActiveFilter) -> None:
-        self._state = FilterState(draft=active.filter, active=active)
+        self._state = FilterState(draft=deepcopy(active.filter), active=deepcopy(active))

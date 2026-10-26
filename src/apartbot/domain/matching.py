@@ -7,7 +7,7 @@ from apartbot.domain.listings import Listing
 from apartbot.domain.validation import FilterValidator
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class MatchResult:
     decision: str
     reasons: tuple[str, ...] = ()

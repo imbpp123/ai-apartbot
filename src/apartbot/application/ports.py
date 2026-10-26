@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from apartbot.application.messages import AssistantReply
+from apartbot.domain.conversation import ConversationMessage
 from apartbot.domain.filters import ActiveFilter, FilterState, SearchFilter
 
 
@@ -13,6 +14,14 @@ class FilterRepository(Protocol):
     def save_draft(self, draft: SearchFilter) -> None: ...
 
     def activate(self, active: ActiveFilter) -> None: ...
+
+
+class ConversationRepository(Protocol):
+    def read(self) -> tuple[ConversationMessage, ...]: ...
+
+    def append(self, message: ConversationMessage) -> None: ...
+
+    def clear(self) -> None: ...
 
 
 class FilterAssistant(Protocol):
