@@ -1,0 +1,1 @@
+"""Local apartment search prototype."""

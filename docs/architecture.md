@@ -105,6 +105,7 @@ src/apartbot/
 ├── application/
 │   ├── ports.py                # Interfaces
 │   ├── messages.py             # Assistant DTOs and session events
+│   ├── presentation.py         # Filter summaries and match text
 │   └── session.py              # ChatSession
 └── adapters/
     ├── console.py              # ConsoleUI

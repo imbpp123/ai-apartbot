@@ -8,7 +8,7 @@
 
 ## Workflow
 
-1. Read the project instructions, [tech stack](docs/tech-stack.md), and code related to the task.
+1. Read the project instructions, [documentation files](docs/), and code related to the task.
 2. Describe a short implementation plan before making changes.
 3. Implement the solution.
 4. Run tests and available checks. If they cannot run, explain why.
