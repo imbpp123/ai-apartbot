@@ -21,7 +21,14 @@ Fields:
   Any selected district can match. The value any means all of Berlin.
 - Space: min or/and max integer square meters or any
 
-All fields are optional. Unset fields add no constraints. An empty filter allows all incoming messages.
+All fields are optional. In Python, use None for both unset fields and any.
+None adds no constraint for that field; for location, it means all of Berlin.
+An empty filter allows all incoming messages.
+
+Filter models are mutable. The in-memory FilterRepository makes deep copies on reads,
+saves, and activation, including nested ranges and district sets. Editable and active
+filters remain independent. Changes to a returned model require an explicit save.
+Future database implementations must preserve this isolation.
 
 ## Apartment search flow
 
