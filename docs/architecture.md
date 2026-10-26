@@ -1,148 +1,40 @@
-# Архитектура MVP 1
+# Architecture
 
-Проект архитектуры по [MVP 1](mvp-1-cli.md) и [стеку](tech-stack.md).
-Один Python-процесс, один пользователь, один активный фильтр и один диалог;
-состояние в памяти.
+- ModelClient - client for LLM integration. Use OpenAI SDK for ChatGPT models integration.
+- FilterService - application service that contains logic how to work with filter for ModelClient. It is tool for ModelClient.  
+- ConversationRepository - in-memory storage for conversation between roles (user, agent)
+- FilterRepository - in-memory storage for editable and active apartment filters
+- PermissionGuard - check permissions for api client calls
+- ToolOrchestration - orchestrate tools function calls and permissions
+- run_program - function that implements the filter fill and activate flow
 
-## Основные классы
+## Apartment filter
 
-| Класс | Ответственность |
-|---|---|
-| `ChatSession` | Координирует диалог, команды, обновления черновика, подтверждение и обработку объявлений |
-| `ConsoleUI` | Читает ввод, показывает ответы и совпадения, восстанавливает набранную строку |
-| `FilterValidator` | Проверяет обновления и готовность фильтра к подтверждению |
-| `ListingMatcher` | Сопоставляет объявление с активным фильтром без I/O и LLM |
-| `FilterRepository` → `InMemoryFilterRepository` | Контракт `read`, `save_draft`, `activate`; хранит черновик и активную версию |
-| `ConversationRepository` → `InMemoryConversationRepository` | Контракт `read`, `append`, `clear`; хранит сообщения диалога по порядку |
-| `FilterAssistant` → `OpenAIFilterAssistant` | Контракт `suggest`; получает от OpenAI текст ответа и предложенные изменения |
-| `MessageSource` → `MockMessageSource` | Контракт `stream`; выдаёт фиксированные события с готовыми полями квартиры |
+Fields:
+- Rental period: long | short | any. Use the category stated in the apartment message.
+- Rooms: min or/and max integer number or any
+- Price: min or/and max monthly rent in whole euros or any
+- Location: a set of administrative districts (Bezirk): Mitte, Pankow, Spandau,
+  Tempelhof-Schoneberg, Treptow-Kopenick, Lichtenberg, Neukölln.
+  Any selected district can match. The value any means all of Berlin, including districts outside this list.
+- Space: min or/and max integer square meters or any
 
-Интерфейсы репозиториев, LLM, источника и консоли находятся в application-слое:
-их можно подменять в тестах. Реализации репозиториев находятся в отдельном
-пакете `repository`. Зависимости собираются в точке запуска.
+All fields are optional. Unset fields add no constraints. An empty filter allows all incoming messages.
 
-```mermaid
-flowchart LR
-    UI[ConsoleUI] --> Session[ChatSession]
-    Session --> Assistant[FilterAssistant]
-    Session --> Repository[FilterRepository]
-    Session --> Conversation[ConversationRepository]
-    Session --> Validator[FilterValidator]
-    Source[MessageSource] --> Session
-    Session --> Matcher[ListingMatcher]
-    Session --> UI
-```
+## Apartment search flow
 
-## Модели данных
+1. Create or edit an apartment filter. The previous active filter stays in use during editing.
+2. Show all five fields of the edited filter, with their values and limits.
+   Show unset fields as having no restriction. For an empty filter, state that all incoming messages will be received.
+3. Ask for user permission to activate the shown filter, even if it is empty.
+4. After permission, replace the active filter with the shown filter.
+   If the edited filter changes, show it again and ask for permission again before activation.
 
-- `SearchFilter`: шесть групп — срок аренды, комнаты, цена, площадь,
-  районы, обмен. Каждая группа имеет состояние `unknown`, `any` или `value`.
-- `FilterState`: черновик и необязательный `ActiveFilter` с номером версии.
-- `AssistantReply`: `assistant_text` и список `FilterUpdate` — замен отдельных групп.
-- `ConversationMessage`: сообщение с `role: ConversationRole`
-  (`StrEnum` со значениями `user` и `assistant`) и `content`. Репозиторий
-  возвращает независимые копии сообщений в `tuple`.
-- `SourceMessage`: источник, ID, текст, ссылка и `Listing` с нормализованными свойствами.
-- `MatchResult`: решение `match`, `no_match` или `unknown_fields` и причины.
+## Apartment message example
 
-Доменные модели изменяемы. Репозитории глубоко копируют данные при сохранении
-и чтении, включая вложенные модели. Черновик и активный фильтр хранятся отдельно.
-Полученную копию можно редактировать; для сохранения нужно явно вызвать метод
-репозитория. Деньги — целые евроценты, комнаты и площадь — `Decimal`,
-неизвестные свойства — `None`.
-Домен не зависит от OpenAI SDK и консольных библиотек.
+[26.10.2026 11:42] Berlin Flats: Long term: 1 rooms for €720 flat offering at Lucy-Lameck-Str. 47, Neukölln (Ortsteil), Berlin. 
+https://www.immobilienscout24.de/expose/172084369#/
 
-## Основные потоки
+## Rules
 
-**1. Диалог → черновик**
-
-`ConsoleUI → ChatSession → FilterAssistant → FilterValidator → FilterRepository`
-
-Локальные команды обрабатываются без LLM. Для обычного текста модель
-получает текущий черновик и ограниченный контекст. Все обновления проверяются
-вместе: либо сохраняется новый черновик целиком, либо состояние не меняется.
-Сводку и готовность рассчитывает приложение.
-
-После проверок ввода, занятости и лимита `ChatSession` записывает принятый текст
-пользователя в `ConversationRepository` перед запуском LLM. Ответ AI записывается
-после проверки текста и сохранения валидного черновика. При ошибке сообщение
-пользователя остаётся, неверный ответ не сохраняется. Команды, отклонённый ввод,
-сводки фильтра, уведомления и технические ошибки в историю не входят.
-История пока не передаётся в LLM: контракт `suggest` и последний вопрос сохранены.
-
-**2. Подтверждение → активный поиск**
-
-`/confirm → проверка готовности → новая активная версия → запуск источника`
-
-Только `/confirm` активирует готовый черновик. До подтверждения изменений
-работает предыдущая версия. Подтверждение без изменений не создаёт версию.
-Источник запускается один раз, после первой активации. История диалога сохраняется.
-
-**3. Объявление → совпадение в консоли**
-
-`MessageSource → проверка ID и структуры → ListingMatcher → ConsoleUI`
-
-Дедупликация идёт по `(source, message_id)` за всю сессию. Для нового события
-берётся активный фильтр на момент обработки; его версия выводится с совпадением.
-Ограничения соединяются через AND, районы — OR. Неизвестное нужное свойство
-не подтверждает совпадение; доказанное нарушение даёт `no_match`.
-Показывается только `match`. Неверное событие диагностируется и пропускается;
-при корректном ID оно тоже отмечается обработанным.
-
-**4. Отмена и завершение**
-
-`/cancel` восстанавливает черновик из активного фильтра либо очищает его
-до `unknown`, очищает историю диалога и последний вопрос. Ожидаемый LLM-запрос
-отменяется, его поздний ответ игнорируется по поколению диалога и не попадает
-в историю. `/exit`, EOF и Ctrl+C останавливают фоновые задачи.
-
-## Выполнение
-
-Ввод, LLM и источник работают отдельными задачами `asyncio` и передают
-события в локальную очередь. Только `ChatSession` последовательно меняет
-состояние; сетевой вызов не блокирует обработку команд и объявлений.
-Одновременно разрешён один LLM-запрос, включая ожидание завершения отмены.
-Сбои LLM сохраняют черновик и активный поиск. Лимиты API определены в MVP 1.
-
-Конец мок-потока оставляет диалог доступным. Новая версия не перезапускает
-источник и не пересматривает обработанные события. Выводом владеет только
-`ConsoleUI`; внешние строки выводятся без исполнения управляющих последовательностей.
-
-## Структура кода и проверки
-
-```text
-src/apartbot/
-├── __main__.py                 # CLI entry point
-├── bootstrap.py                # Dependency setup
-├── config.py                   # Environment settings
-├── domain/
-│   ├── conversation.py         # ConversationMessage and ConversationRole
-│   ├── filters.py              # Filter models and updates
-│   ├── listings.py             # Source message and listing
-│   ├── validation.py           # FilterValidator
-│   └── matching.py             # ListingMatcher and MatchResult
-├── application/
-│   ├── ports.py                # Interfaces
-│   ├── messages.py             # Assistant DTOs and session events
-│   ├── presentation.py         # Filter summaries and match text
-│   └── session.py              # ChatSession
-├── adapters/
-│   ├── console.py              # ConsoleUI
-│   ├── openai_assistant.py     # OpenAIFilterAssistant
-│   ├── mock_source.py          # MockMessageSource
-│   └── fixtures/messages.json
-└── repository/
-    ├── __init__.py
-    ├── in_memory_filter_repository.py        # InMemoryFilterRepository
-    └── in_memory_conversation_repository.py  # InMemoryConversationRepository
-```
-
-В `tests/` проверяются валидация, сопоставление, версии, отмена и поздние
-ответы, дедупликация и ошибки адаптеров. Сквозной тест проходит путь
-от ввода до совпадения с fake LLM и управляемым временем, без сети.
-Реальный OpenAI и восстановление строки терминала проверяются отдельно.
-
-Каждый экземпляр репозитория хранит собственное состояние. История диалога
-не обрезается; `/cancel` очищает её. После перезапуска состояние теряется.
-Библиотека консольного ввода и модель OpenAI выбираются при реализации;
-база, Telegram и платежи относятся к следующим итерациям.
+Each module should be in separate file or folder.
