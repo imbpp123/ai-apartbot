@@ -1,6 +1,6 @@
 import unittest
 
-from apartbot.filter_models import ApartmentFilter, BerlinDistrict, IntRange, RentalPeriod
+from apartbot.domain.filter_models import ApartmentFilter, BerlinDistrict, IntRange, RentalPeriod
 
 
 class IntRangeTests(unittest.TestCase):

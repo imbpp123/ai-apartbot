@@ -41,11 +41,12 @@ Future database implementations must preserve this isolation.
 
 ## Apartment message example
 
-[26.10.2026 11:42] Berlin Flats: Long term: 1 rooms for €720 flat offering at Lucy-Lameck-Str. 47, Neukölln (Ortsteil), Berlin. 
+[26.10.2026 11:42] Long term: 1 rooms for €720 flat offering at Lucy-Lameck-Str. 47, Neukölln (Ortsteil), Berlin. 
 https://www.immobilienscout24.de/expose/172084369#/
 
 ## Rules
 
 Each module should be in separate file or folder inside src/. Tests should be located in tests/ folder.
+Place domain models in src/apartbot/domain/ and repositories in src/apartbot/repository/.
 
 Store the model prompt in a separate text file so it can be edited without changing Python code.
