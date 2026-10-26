@@ -14,9 +14,11 @@ Fields:
 - Rental period: long | short | any. Use the category stated in the apartment message.
 - Rooms: min or/and max integer number or any
 - Price: min or/and max monthly rent in whole euros or any
-- Location: a set of administrative districts (Bezirk): Mitte, Pankow, Spandau,
-  Tempelhof-Schoneberg, Treptow-Kopenick, Lichtenberg, Neukölln.
-  Any selected district can match. The value any means all of Berlin, including districts outside this list.
+- Location: a set of administrative districts (Bezirk):
+  Mitte, Friedrichshain-Kreuzberg, Pankow, Charlottenburg-Wilmersdorf,
+  Spandau, Steglitz-Zehlendorf, Tempelhof-Schöneberg, Neukölln,
+  Treptow-Köpenick, Marzahn-Hellersdorf, Lichtenberg, Reinickendorf.
+  Any selected district can match. The value any means all of Berlin.
 - Space: min or/and max integer square meters or any
 
 All fields are optional. Unset fields add no constraints. An empty filter allows all incoming messages.
@@ -37,4 +39,6 @@ https://www.immobilienscout24.de/expose/172084369#/
 
 ## Rules
 
-Each module should be in separate file or folder.
+Each module should be in separate file or folder inside src/. Tests should be located in tests/ folder.
+
+Store the model prompt in a separate text file so it can be edited without changing Python code.
