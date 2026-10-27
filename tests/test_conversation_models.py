@@ -6,7 +6,12 @@ from apartbot.domain.conversation_models import ConversationMessage, Conversatio
 class ConversationMessageTests(unittest.TestCase):
     def test_accepts_roles_and_preserves_content(self):
         for role in ConversationRole:
-            for content in ("Hello", "  Find a flat.  ", "First line\nSecond line", "Ищу квартиру"):
+            for content in (
+                "Hello",
+                "  Find a flat.  ",
+                "First line\nSecond line",
+                "Flat in Neukölln",
+            ):
                 with self.subTest(role=role, content=content):
                     message = ConversationMessage(role=role, content=content)
                     message.validate()

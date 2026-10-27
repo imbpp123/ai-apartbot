@@ -48,5 +48,6 @@ https://www.immobilienscout24.de/expose/172084369#/
 
 Each module should be in separate file or folder inside src/. Tests should be located in tests/ folder.
 Place domain models in src/apartbot/domain/ and repositories in src/apartbot/repository/.
+Place application services in src/apartbot/service/.
 
 Store the model prompt in a separate text file so it can be edited without changing Python code.

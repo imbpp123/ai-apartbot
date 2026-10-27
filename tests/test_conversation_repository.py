@@ -32,7 +32,7 @@ class ConversationRepositoryTests(unittest.TestCase):
 
     def test_preserves_content_exactly(self):
         repository = ConversationRepository()
-        content = "  Ищу квартиру\nДо 1000 евро.\t"
+        content = "  A flat in Neukölln\nUp to €1000.\t"
         repository.append(ConversationMessage(ConversationRole.USER, content))
         self.assertEqual(repository.read(), [ConversationMessage(ConversationRole.USER, content)])
 
