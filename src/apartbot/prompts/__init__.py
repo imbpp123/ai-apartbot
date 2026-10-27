@@ -1,0 +1,1 @@
+"""Model prompt resources."""

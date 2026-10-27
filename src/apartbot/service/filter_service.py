@@ -8,6 +8,11 @@ class FilterService:
     def __init__(self, repository: FilterRepository) -> None:
         self._repository = repository
         self._prepared_filter: ApartmentFilter | None = None
+        self._activation_revision = 0
+
+    @property
+    def activation_revision(self) -> int:
+        return self._activation_revision
 
     def read_editable(self) -> ApartmentFilter:
         return self._repository.read_editable()
@@ -24,6 +29,7 @@ class FilterService:
         if updated != current:
             self._repository.save_editable(updated)
             self._prepared_filter = None
+            self._activation_revision += 1
         return updated
 
     def prepare_activation(self) -> str:
@@ -50,6 +56,7 @@ class FilterService:
         if all(getattr(editable, field.name) is None for field in fields(editable)):
             lines.append("You will receive all incoming messages.")
         self._prepared_filter = editable
+        self._activation_revision += 1
         return "\n".join(lines)
 
     def activate_filter(self) -> ApartmentFilter:
@@ -64,6 +71,7 @@ class FilterService:
         activated = self._prepared_filter
         self._repository.save_active(activated)
         self._prepared_filter = None
+        self._activation_revision += 1
         return activated
 
     @staticmethod

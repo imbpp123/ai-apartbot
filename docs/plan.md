@@ -1,6 +1,6 @@
 # Implementation plan
 
-Based on the [architecture](architecture.md). Stages 1–4 are complete.
+Based on the [architecture](architecture.md). Stages 1–7 are complete.
 Use English in code, user-facing messages, and test data.
 
 ## 1. Filter models — done
@@ -32,31 +32,39 @@ Use English in code, user-facing messages, and test data.
 - For an empty filter, state that all incoming messages will be received.
 - Prepare an independent activation snapshot and invalidate it when conditions change.
 - Apply the prepared snapshot only if it still matches the editable filter.
-- User permission checks remain part of stage 5.
+- Expose an activation revision to bind user permission to the prepared filter.
 
-## 5. PermissionGuard — next
+## 5. PermissionGuard — done
 
-- Create `src/apartbot/service/permission_guard.py`.
-- Require user permission to activate the filter shown in the summary.
-- Invalidate permission when conditions change; require a new summary and confirmation.
-- Test missing permission, refusal, stale confirmation, and successful authorization.
+- Added `src/apartbot/service/permission_guard.py`.
+- Require one-use permission from the application after the full summary is displayed.
+- Bind permission to a deep copy of the displayed filter and its activation revision.
+- Invalidate permission after refusal, changed conditions, or an activation attempt.
+- Tested missing permission, refusal, stale confirmation, invalid data, and successful authorization.
 
-## 6. ToolOrchestration — planned
+## 6. ToolOrchestration — done
 
-- Create `src/apartbot/service/tool_orchestration.py`.
-- Validate arguments and execute tools through the permission guard.
-- Return tool results and errors, and limit consecutive calls.
-- Test unknown tools, invalid arguments, denied calls, and execution errors.
+- Added `src/apartbot/service/tool_orchestration.py`.
+- Expose `read_filter`, `save_filter`, `prepare_activation`, and `activate_filter`.
+- Added `TOOLS` with Responses API function descriptions and JSON schemas in `src/apartbot/service/tool_definitions.py`.
+- Preserve partial updates with explicit `strict: false` for `save_filter`; other tools use strict empty argument schemas.
+- Convert JSON arguments into domain values and return JSON-compatible results or structured errors.
+- Require application calls to record the displayed summary and actual user confirmation.
+- Limit calls per user turn to six by default, including failures; only the application can reset the budget.
+- Tested unknown tools, invalid arguments, denied calls, stale permission, execution errors, and call limits.
+- Tested schema dispatch and the OpenAI SDK request through a mock HTTP transport.
 
-## 7. Model prompt file — planned
+## 7. Model prompt file — done
 
-- Create `src/apartbot/prompts/system.txt`.
-- Load the prompt from this file and include it in the package.
-- Test missing and empty prompt files.
+- Added English instructions in `src/apartbot/prompts/system.txt` for the filter workflow and tools.
+- Added `PromptLoader` in `src/apartbot/prompts/loader.py` using UTF-8 package resources or a custom file path.
+- Read the file on each load and preserve its content.
+- Tested loading outside the project directory, file changes, missing and empty files, directory paths, and invalid UTF-8.
+- Built a wheel and verified that it contains the prompt and loads it directly from the wheel outside the project directory.
 
-## 8. ModelClient — planned
+## 8. ModelClient — next
 
-- Create `src/apartbot/adapters/model_client.py` using the OpenAI SDK.
+- Create `src/apartbot/adapters/model_client.py` using the OpenAI SDK Responses API and the existing `TOOLS` definitions.
 - Send the prompt, conversation context, tool descriptions, and tool results.
 - Process model replies and tool calls.
 - Test with a fake SDK client, including API errors and invalid responses.
@@ -74,4 +82,4 @@ Use English in code, user-facing messages, and test data.
 - Run `make check` and `make coverage` after each stage.
 - Keep automated tests independent of API keys and network access.
 - After stage 9, run a manual check with a real model.
-- Latest validation of completed stages: 76 tests passed; line and branch coverage is 100%.
+- Latest validation of completed stages: 131 tests passed; line and branch coverage is 100%.

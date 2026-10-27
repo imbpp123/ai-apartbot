@@ -4,8 +4,8 @@
 - FilterService - application service that contains logic how to work with filter for ModelClient. It is tool for ModelClient.  
 - ConversationRepository - in-memory storage for conversation between roles (user, agent)
 - FilterRepository - in-memory storage for editable and active apartment filters
-- PermissionGuard - check permissions for api client calls
-- ToolOrchestration - orchestrate tools function calls and permissions
+- PermissionGuard - check one-use user permission for the displayed filter and its activation revision
+- ToolOrchestration - execute filter tools, convert JSON arguments and results, check permissions, and limit calls
 - run_program - function that implements the filter fill and activate flow
 
 ## Apartment filter
@@ -39,10 +39,51 @@ Future database implementations must preserve this isolation.
 4. After permission, replace the active filter with the shown filter.
    If the edited filter changes, show it again and ask for permission again before activation.
 
+## Tool execution
+
+The model can call `read_filter`, `save_filter`, `prepare_activation`, and `activate_filter`
+through `ToolOrchestration.execute()`. Arguments and results use JSON-compatible values.
+`save_filter` accepts partial field updates; null removes a condition. Range objects replace
+the complete range, and location arrays contain canonical Bezirk names.
+
+`TOOLS` in `src/apartbot/service/tool_definitions.py` contains the function descriptions
+and JSON parameter schemas for the Responses API. The future ModelClient passes this list
+as `tools` to `client.responses.create()`.
+`save_filter` explicitly uses `strict: false` to preserve optional patch fields: an omitted
+field keeps its value, while null removes it. The other tools use `strict: true` and accept
+no arguments. The orchestrator always validates arguments before execution.
+See [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling)
+for the schema format and strict mode requirements.
+
+After displaying the complete summary returned by `prepare_activation`, the application
+calls `record_summary_displayed(summary)`. It then passes the actual user response to
+`confirm_activation(approved)`. These application methods are not model tools.
+Activation consumes permission, including when the storage write fails.
+
+`FilterService.activation_revision` changes after edits, preparation, and activation.
+Permission is tied to this revision and a copy of the displayed filter. Changing and
+restoring conditions requires new permission; unchanged updates keep existing permission.
+
+The application calls `begin_turn()` once for each new user message. It must keep the same
+budget across model tool rounds. The default limit is six tool calls per turn, including
+failed calls; the limit is configurable. Tool failures return structured error codes.
+
 ## Apartment message example
 
 [26.10.2026 11:42] Long term: 1 rooms for €720 flat offering at Lucy-Lameck-Str. 47, Neukölln (Ortsteil), Berlin. 
 https://www.immobilienscout24.de/expose/172084369#/
+
+## Model prompt
+
+`src/apartbot/prompts/system.txt` contains the English model instructions: filter rules,
+partial updates, tool use, full summaries, user permission, and error handling.
+Edit this text file to change the instructions without changing Python code.
+
+`PromptLoader` in `src/apartbot/prompts/loader.py` reads the bundled UTF-8 resource using
+`importlib.resources`. Loading works outside the project directory and from the built wheel.
+An optional file path selects a custom prompt. Each `load()` reads the file again.
+Missing, empty, whitespace-only, and invalid UTF-8 files raise errors; a custom file error
+does not fall back to the bundled prompt. ModelClient integration is part of stage 8.
 
 ## Rules
 
