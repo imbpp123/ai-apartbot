@@ -6,6 +6,8 @@
 - FilterRepository - in-memory storage for editable and active apartment filters
 - PermissionGuard - check one-use user permission for the displayed filter and its activation revision
 - ToolOrchestration - execute filter tools, convert JSON arguments and results, check permissions, and limit calls
+- ChatSession - run the console dialogue, model tool loop, summary display, and explicit confirmation
+- ConsoleUI - read console input and write application messages
 - run_program - function that implements the filter fill and activate flow
 
 ## Apartment filter
@@ -47,7 +49,7 @@ through `ToolOrchestration.execute()`. Arguments and results use JSON-compatible
 the complete range, and location arrays contain canonical Bezirk names.
 
 `TOOLS` in `src/apartbot/service/tool_definitions.py` contains the function descriptions
-and JSON parameter schemas for the Responses API. The future ModelClient passes this list
+and JSON parameter schemas for the Responses API. ModelClient passes this list
 as `tools` to `client.responses.create()`.
 `save_filter` explicitly uses `strict: false` to preserve optional patch fields: an omitted
 field keeps its value, while null removes it. The other tools use `strict: true` and accept
@@ -83,7 +85,30 @@ Edit this text file to change the instructions without changing Python code.
 `importlib.resources`. Loading works outside the project directory and from the built wheel.
 An optional file path selects a custom prompt. Each `load()` reads the file again.
 Missing, empty, whitespace-only, and invalid UTF-8 files raise errors; a custom file error
-does not fall back to the bundled prompt. ModelClient integration is part of stage 8.
+does not fall back to the bundled prompt. ModelClient loads the prompt at startup and sends
+it as instructions with every request.
+
+## Model and console execution
+
+`ModelClient` in `src/apartbot/adapters/model_client.py` maps stored user and agent messages
+to API user and assistant roles. Requests use `store=False` and disable parallel tool calls.
+It validates completed replies and JSON function arguments before returning calls to ChatSession.
+ChatSession passes all response output items, including reasoning items, and function results
+back into subsequent requests within the current turn. Technical items are not added to the
+conversation repository. See [OpenAI reasoning context](https://developers.openai.com/api/docs/guides/reasoning).
+
+`ChatSession` in `src/apartbot/service/chat_session.py` displays canonical summaries returned
+by tools and records them only after console output. A later standalone yes/y grants permission;
+no/n refuses it. A response containing changes is handled as an ordinary model message.
+The application performs activation through the guarded tool after explicit confirmation.
+Model prose cannot replace the canonical summary shown in that turn.
+
+`run_program` in `src/apartbot/__main__.py` assembles the components and requires explicit
+`OPENAI_API_KEY` and `OPENAI_MODEL` environment values. `make run` loads `.env`; direct
+`apartbot chat` and `python -m apartbot chat` use the process environment.
+The default limits are six tool calls and eight API rounds per user message, 4096 output tokens
+per API call, and a 30-second SDK timeout with retries disabled. EOF, Ctrl+C, and /exit end the session.
+Accepted user messages and saved filter changes survive model errors within the current process.
 
 ## Rules
 

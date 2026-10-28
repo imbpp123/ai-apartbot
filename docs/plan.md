@@ -1,7 +1,7 @@
 # Implementation plan
 
-Based on the [architecture](architecture.md). Stages 1–7 are complete.
-Use English in code, user-facing messages, and test data.
+Based on the [architecture](architecture.md). Stages 1–9 are complete.
+Use English in code, fixed application messages, and test data. Model replies follow the user's language.
 
 ## 1. Filter models — done
 
@@ -62,24 +62,34 @@ Use English in code, user-facing messages, and test data.
 - Tested loading outside the project directory, file changes, missing and empty files, directory paths, and invalid UTF-8.
 - Built a wheel and verified that it contains the prompt and loads it directly from the wheel outside the project directory.
 
-## 8. ModelClient — next
+## 8. ModelClient — done
 
-- Create `src/apartbot/adapters/model_client.py` using the OpenAI SDK Responses API and the existing `TOOLS` definitions.
-- Send the prompt, conversation context, tool descriptions, and tool results.
-- Process model replies and tool calls.
-- Test with a fake SDK client, including API errors and invalid responses.
+- Added `src/apartbot/adapters/model_client.py` using the OpenAI SDK Responses API and existing `TOOLS` definitions.
+- Load the prompt and send it as instructions on every request, with conversation history and current tool context.
+- Map the internal agent role to the API assistant role. Preserve reasoning and function items within each tool loop.
+- Parse replies and JSON function arguments before executing calls; reject incomplete responses and duplicate call IDs.
+- Use `store=False`, disabled parallel calls, and a configurable output token limit.
+- Tested HTTP errors, timeouts, invalid responses, refusal, request payloads, and technical context with mock transports.
 
-## 9. run_program and CLI entry point — planned
+## 9. run_program and CLI entry point — done
 
+- Added `run_program` and the CLI entry point in `src/apartbot/__main__.py`.
+- Added `ChatSession` in `src/apartbot/service/chat_session.py` and `ConsoleUI` in `src/apartbot/adapters/console.py`.
 - Assemble repositories, services, the guard, tool orchestration, and the model client.
-- Implement the flow: edit filter → show full summary → ask permission → activate.
-- Keep the previous active filter in use until the new filter is activated.
-- Add end-to-end tests with a fake model: confirmation, refusal, changed conditions, and an empty filter.
+- Display the complete canonical summary once, then ask for a separate yes/no response.
+- Keep the previous active filter until confirmation; a confirmation containing changes is a new model message.
+- Bound API rounds and tool calls. Preserve saved changes and accepted messages after model errors.
+- Tested confirmation, refusal, empty filters, changed conditions, stale input, failed activation, EOF, Ctrl+C, and limits.
+- Added launch and usage instructions in `README.md`.
 
 ## Checks
 
 - Add unit tests for non-trivial logic in each stage, including edge cases and errors.
 - Run `make check` and `make coverage` after each stage.
 - Keep automated tests independent of API keys and network access.
-- After stage 9, run a manual check with a real model.
-- Latest validation of completed stages: 131 tests passed; line and branch coverage is 100%.
+- Latest validation: 162 tests passed; overall line and branch coverage is 99%.
+  The only uncovered unit-test line is the `__main__` process dispatch, exercised by the manual CLI run.
+- Built the final wheel and verified its entry point, packaged modules, and bundled prompt outside the project directory.
+- Manual check on 2026-10-27 used `make run` and the real model configured in `.env`.
+  Verified a populated filter, separate yes confirmation, a price change in a confirmation message,
+  refusal, and an empty filter. No credentials are stored in tests or documentation.

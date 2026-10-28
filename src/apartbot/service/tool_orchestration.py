@@ -17,6 +17,16 @@ class ToolOrchestration:
         self._summary_filter: ApartmentFilter | None = None
         self._summary_revision = 0
 
+    @property
+    def confirmation_pending(self) -> bool:
+        if self._summary is None:
+            return False
+        try:
+            self._check_summary()
+        except PermissionError:
+            return False
+        return True
+
     def begin_turn(self) -> None:
         """Reset the tool budget when the application accepts a new user message."""
         self._calls_used = 0
