@@ -1,0 +1,104 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func testConfig(t *testing.T) Config {
+	t.Helper()
+	env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model"}
+	config, err := LoadConfig(func(name string) string { return env[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
+}
+
+func TestLoadConfigDefaults(t *testing.T) {
+	config, err := LoadConfig(func(name string) string {
+		switch name {
+		case "OPENAI_API_KEY":
+			return " test-key\n"
+		case "OPENAI_MODEL":
+			return "\ttest-model "
+		default:
+			return " \t"
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Config{
+		APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
+		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
+	}
+	if config != want {
+		t.Fatal("default configuration does not match")
+	}
+}
+
+func TestLoadConfigOverrides(t *testing.T) {
+	env := map[string]string{
+		"OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ",
+		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
+		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
+		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ",
+	}
+	config, err := LoadConfig(func(name string) string { return env[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Config{
+		APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
+		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
+	}
+	if config != want {
+		t.Fatal("environment overrides were not applied")
+	}
+}
+
+func TestLoadConfigInvalidSettings(t *testing.T) {
+	for _, setting := range []struct {
+		name   string
+		values []string
+	}{
+		{"OPENAI_API_KEY", []string{"", " \t"}},
+		{"OPENAI_MODEL", []string{"", " \t"}},
+		{"OPENAI_REQUEST_TIMEOUT", []string{"30", "bad-value", "0s", "-1s", "999999999999999999999h"}},
+		{"OPENAI_MAX_RETRIES", []string{"-1", "bad-value", "1.5", "999999999999999999999"}},
+		{"OPENAI_MAX_OUTPUT_TOKENS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
+		{"APARTBOT_MAX_TOOL_CALLS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
+		{"APARTBOT_MAX_MODEL_ROUNDS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
+	} {
+		for _, value := range setting.values {
+			t.Run(setting.name+"/"+value, func(t *testing.T) {
+				env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", setting.name: value}
+				config, err := LoadConfig(func(name string) string { return env[name] })
+				if err == nil || !strings.Contains(err.Error(), setting.name) {
+					t.Fatal("invalid setting was not reported", err)
+				}
+				if config != (Config{}) || strings.Contains(err.Error(), "bad-value") || strings.Contains(err.Error(), "test-key") {
+					t.Fatal("failed configuration exposed its values")
+				}
+			})
+		}
+	}
+}
+
+func TestLoadConfigMinimumValues(t *testing.T) {
+	env := map[string]string{
+		"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model",
+		"OPENAI_REQUEST_TIMEOUT": "1ns", "OPENAI_MAX_RETRIES": "0",
+		"OPENAI_MAX_OUTPUT_TOKENS": "1", "APARTBOT_MAX_TOOL_CALLS": "1",
+		"APARTBOT_MAX_MODEL_ROUNDS": "1",
+	}
+	config, err := LoadConfig(func(name string) string { return env[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.RequestTimeout != time.Nanosecond || config.MaxRetries != 0 || config.MaxOutputTokens != 1 || config.MaxToolCalls != 1 || config.MaxModelRounds != 1 {
+		t.Fatal("minimum valid settings were not applied")
+	}
+}

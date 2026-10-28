@@ -1,1 +1,0 @@
-"""Apartment search domain models."""

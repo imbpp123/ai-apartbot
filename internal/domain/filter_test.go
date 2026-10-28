@@ -1,0 +1,36 @@
+package domain
+
+import (
+	"testing"
+)
+
+func intPtr(n int) *int          { return &n }
+func stringPtr(s string) *string { return &s }
+func TestFilterValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		filter ApartmentFilter
+		valid  bool
+	}{
+		{"empty", ApartmentFilter{}, true},
+		{"long", ApartmentFilter{RentalPeriod: stringPtr("long")}, true},
+		{"short", ApartmentFilter{RentalPeriod: stringPtr("short")}, true},
+		{"any is null", ApartmentFilter{RentalPeriod: stringPtr("any")}, false},
+		{"room min", ApartmentFilter{Rooms: &IntRange{Min: intPtr(1)}}, true},
+		{"zero rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(0)}}, false},
+		{"empty range", ApartmentFilter{Rooms: &IntRange{}}, false},
+		{"reversed", ApartmentFilter{Rooms: &IntRange{Min: intPtr(3), Max: intPtr(2)}}, false},
+		{"zero rent", ApartmentFilter{Price: &IntRange{Max: intPtr(0)}}, true},
+		{"negative rent", ApartmentFilter{Price: &IntRange{Min: intPtr(-1)}}, false},
+		{"zero area", ApartmentFilter{Space: &IntRange{Max: intPtr(0)}}, false},
+		{"district", ApartmentFilter{Location: []string{"Neukölln", "Mitte"}}, true},
+		{"empty districts", ApartmentFilter{Location: []string{}}, false},
+		{"unknown district", ApartmentFilter{Location: []string{"Berlin"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if (tc.filter.Validate() == nil) != tc.valid {
+				t.Fatalf("unexpected validation for %+v", tc.filter)
+			}
+		})
+	}
+}

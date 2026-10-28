@@ -1,0 +1,56 @@
+package domain
+
+import "testing"
+
+func TestFilterChanges(t *testing.T) {
+	current := ApartmentFilter{
+		RentalPeriod: stringPtr("long"),
+		Rooms:        &IntRange{Min: intPtr(1), Max: intPtr(3)},
+		Price:        &IntRange{Max: intPtr(900)},
+		Location:     []string{"Mitte"},
+		Space:        &IntRange{Min: intPtr(40)},
+	}
+	before := current.Clone()
+	changes := FilterChanges{
+		RentalPeriod: Change[*string]{Present: true, Value: stringPtr("short")},
+		Rooms:        Change[*IntRange]{Present: true, Value: &IntRange{Min: intPtr(2)}},
+		Price:        Change[*IntRange]{Present: true},
+		Location:     Change[[]string]{Present: true, Value: []string{"Pankow", "Pankow"}},
+		Space:        Change[*IntRange]{Present: true, Value: &IntRange{Max: intPtr(80)}},
+	}
+	updated, err := changes.Apply(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *updated.RentalPeriod != "short" || *updated.Rooms.Min != 2 || updated.Rooms.Max != nil || updated.Price != nil || len(updated.Location) != 1 || *updated.Space.Max != 80 {
+		t.Fatalf("wrong update: %+v", updated)
+	}
+	*changes.Rooms.Value.Min = 9
+	changes.Location.Value[0] = "Mitte"
+	if *updated.Rooms.Min != 2 || updated.Location[0] != "Pankow" || !current.Equal(before) {
+		t.Fatal("changes and filters share data")
+	}
+	unchanged, err := (FilterChanges{}).Apply(current)
+	if err != nil || !unchanged.Equal(current) {
+		t.Fatal("omitted fields changed")
+	}
+	*unchanged.Space.Min = 50
+	if *current.Space.Min != 40 {
+		t.Fatal("returned filter shares data")
+	}
+	invalid := FilterChanges{Rooms: Change[*IntRange]{Present: true, Value: &IntRange{Min: intPtr(0)}}}
+	if _, err := invalid.Apply(current); err == nil || !current.Equal(before) {
+		t.Fatal("invalid update changed filter")
+	}
+}
+
+func TestDistrictsReturnsCopy(t *testing.T) {
+	districts := Districts()
+	if len(districts) != 12 {
+		t.Fatal("wrong district count")
+	}
+	districts[0] = "Invalid"
+	if Districts()[0] == "Invalid" {
+		t.Fatal("district list can be changed")
+	}
+}

@@ -1,0 +1,86 @@
+package app
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	APIKey          string
+	Model           string
+	RequestTimeout  time.Duration
+	MaxRetries      int
+	MaxOutputTokens int
+	MaxToolCalls    int
+	MaxModelRounds  int
+}
+
+func LoadConfig(getenv func(string) string) (Config, error) {
+	config := Config{
+		APIKey:          strings.TrimSpace(getenv("OPENAI_API_KEY")),
+		Model:           strings.TrimSpace(getenv("OPENAI_MODEL")),
+		RequestTimeout:  30 * time.Second,
+		MaxRetries:      0,
+		MaxOutputTokens: 4096,
+		MaxToolCalls:    6,
+		MaxModelRounds:  8,
+	}
+	for _, setting := range []struct {
+		name  string
+		value *int
+	}{
+		{"OPENAI_MAX_RETRIES", &config.MaxRetries},
+		{"OPENAI_MAX_OUTPUT_TOKENS", &config.MaxOutputTokens},
+		{"APARTBOT_MAX_TOOL_CALLS", &config.MaxToolCalls},
+		{"APARTBOT_MAX_MODEL_ROUNDS", &config.MaxModelRounds},
+	} {
+		if raw := strings.TrimSpace(getenv(setting.name)); raw != "" {
+			value, err := strconv.Atoi(raw)
+			if err != nil {
+				return Config{}, fmt.Errorf("%s must be an integer", setting.name)
+			}
+			*setting.value = value
+		}
+	}
+	if raw := strings.TrimSpace(getenv("OPENAI_REQUEST_TIMEOUT")); raw != "" {
+		value, err := time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("OPENAI_REQUEST_TIMEOUT must be a duration, for example 30s")
+		}
+		config.RequestTimeout = value
+	}
+	if err := config.validate(); err != nil {
+		return Config{}, err
+	}
+	return config, nil
+}
+
+func (c Config) validate() error {
+	if strings.TrimSpace(c.APIKey) == "" {
+		return fmt.Errorf("set OPENAI_API_KEY before starting Apartbot")
+	}
+	if strings.TrimSpace(c.Model) == "" {
+		return fmt.Errorf("set OPENAI_MODEL before starting Apartbot")
+	}
+	if c.RequestTimeout <= 0 {
+		return fmt.Errorf("OPENAI_REQUEST_TIMEOUT must be positive")
+	}
+	if c.MaxRetries < 0 {
+		return fmt.Errorf("OPENAI_MAX_RETRIES must not be negative")
+	}
+	for _, setting := range []struct {
+		name  string
+		value int
+	}{
+		{"OPENAI_MAX_OUTPUT_TOKENS", c.MaxOutputTokens},
+		{"APARTBOT_MAX_TOOL_CALLS", c.MaxToolCalls},
+		{"APARTBOT_MAX_MODEL_ROUNDS", c.MaxModelRounds},
+	} {
+		if setting.value < 1 {
+			return fmt.Errorf("%s must be positive", setting.name)
+		}
+	}
+	return nil
+}

@@ -1,0 +1,248 @@
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"apartbot/internal/domain"
+	"apartbot/internal/repository"
+)
+
+func newTools(t *testing.T, max int) (*repository.FilterRepository, *FilterService, *ToolOrchestration) {
+	t.Helper()
+	r := &repository.FilterRepository{}
+	s := NewFilterService(r)
+	tools, err := NewToolOrchestration(s, &PermissionGuard{}, max)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, s, tools
+}
+func execute(t *testing.T, tools *ToolOrchestration, name, raw string) ToolResult {
+	t.Helper()
+	return tools.Execute(name, json.RawMessage(raw))
+}
+func prepare(t *testing.T, tools *ToolOrchestration) string {
+	t.Helper()
+	result := execute(t, tools, "prepare_activation", `{}`)
+	if !result.OK {
+		t.Fatalf("%+v", result.Error)
+	}
+	return result.Result.(ActivationSummary).Summary
+}
+func approve(t *testing.T, tools *ToolOrchestration) {
+	t.Helper()
+	summary := prepare(t, tools)
+	if err := tools.RecordSummaryDisplayed(summary); err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.ConfirmActivation(true); err != nil {
+		t.Fatal(err)
+	}
+}
+func requireCode(t *testing.T, r ToolResult, code string) {
+	t.Helper()
+	if r.OK || r.Error == nil || r.Error.Code != code {
+		t.Fatalf("want %s, got %+v", code, r)
+	}
+}
+func TestToolsActivation(t *testing.T) {
+	r, _, tools := newTools(t, 30)
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	summary := prepare(t, tools)
+	if tools.ConfirmActivation(true) == nil {
+		t.Fatal("confirmation before display")
+	}
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	if err := tools.RecordSummaryDisplayed(summary); err != nil {
+		t.Fatal(err)
+	}
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	approve(t, tools)
+	tools.BeginTurn()
+	if !execute(t, tools, "activate_filter", `{}`).OK || r.ReadActive() == nil {
+		t.Fatal("empty activation failed")
+	}
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	if tools.ConfirmationPending() {
+		t.Fatal("permission retained")
+	}
+}
+func TestChangesInvalidatePermission(t *testing.T) {
+	for _, mode := range []string{"edit", "revert", "new preparation", "external service", "external repository", "wrong summary", "refusal"} {
+		t.Run(mode, func(t *testing.T) {
+			r, s, tools := newTools(t, 30)
+			approve(t, tools)
+			switch mode {
+			case "edit", "revert":
+				execute(t, tools, "save_filter", `{"price":{"max":900}}`)
+				if mode == "revert" {
+					execute(t, tools, "save_filter", `{"price":null}`)
+				}
+			case "new preparation":
+				prepare(t, tools)
+			case "external service":
+				if _, err := s.Update(changes(t, `{"rooms":{"min":2}}`)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.Update(changes(t, `{"rooms":null}`)); err != nil {
+					t.Fatal(err)
+				}
+			case "external repository":
+				if err := r.SaveEditable(domain.ApartmentFilter{Location: []string{"Mitte"}}); err != nil {
+					t.Fatal(err)
+				}
+			case "wrong summary":
+				if tools.RecordSummaryDisplayed("other") == nil {
+					t.Fatal("wrong summary accepted")
+				}
+			case "refusal":
+				if err := tools.ConfirmActivation(false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+			if r.ReadActive() != nil {
+				t.Fatal("activated without fresh permission")
+			}
+		})
+	}
+}
+func TestUnchangedAndInvalidUpdatesKeepPermission(t *testing.T) {
+	_, _, tools := newTools(t, 20)
+	approve(t, tools)
+	if !execute(t, tools, "save_filter", `{}`).OK {
+		t.Fatal("empty update failed")
+	}
+	requireCode(t, execute(t, tools, "save_filter", `{"rooms":{"min":0}}`), "invalid_arguments")
+	if !execute(t, tools, "activate_filter", `{}`).OK {
+		t.Fatal("unchanged filter lost permission")
+	}
+}
+func TestToolValidationAndBudgets(t *testing.T) {
+	_, _, tools := newTools(t, 2)
+	requireCode(t, execute(t, tools, "confirm_activation", `{}`), "unknown_tool")
+	requireCode(t, execute(t, tools, "save_filter", `null`), "invalid_arguments")
+	requireCode(t, execute(t, tools, "read_filter", `{}`), "call_limit")
+	tools.BeginTurn()
+	if !execute(t, tools, "read_filter", `{}`).OK {
+		t.Fatal("budget did not reset")
+	}
+	for _, name := range []string{"read_filter", "prepare_activation", "activate_filter"} {
+		tools.BeginTurn()
+		requireCode(t, execute(t, tools, name, `{"approved":true}`), "invalid_arguments")
+	}
+	for _, raw := range []string{`[]`, `"x"`, `{`, `true`} {
+		tools.BeginTurn()
+		requireCode(t, execute(t, tools, "save_filter", raw), "invalid_arguments")
+	}
+	if _, err := NewToolOrchestration(nil, nil, 0); err == nil {
+		t.Fatal("invalid limit")
+	}
+}
+
+type failingStore struct {
+	repository.FilterRepository
+	failEditable, failActive bool
+}
+
+func (s *failingStore) SaveEditable(f domain.ApartmentFilter) error {
+	if s.failEditable {
+		return errors.New("storage failed")
+	}
+	return s.FilterRepository.SaveEditable(f)
+}
+func (s *failingStore) SaveActive(f domain.ApartmentFilter) error {
+	if s.failActive {
+		return errors.New("storage failed")
+	}
+	return s.FilterRepository.SaveActive(f)
+}
+func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {
+	store := &failingStore{}
+	if err := store.SaveActive(domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(800)}}); err != nil {
+		t.Fatal(err)
+	}
+	tools, _ := NewToolOrchestration(NewFilterService(store), &PermissionGuard{}, 20)
+	approve(t, tools)
+	store.failActive = true
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "execution_error")
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	if *store.ReadActive().Price.Max != 800 {
+		t.Fatal("active filter changed on failed activation")
+	}
+	store.failEditable = true
+	requireCode(t, execute(t, tools, "save_filter", `{"rooms":{"min":2}}`), "execution_error")
+	if !store.ReadEditable().Equal(domain.ApartmentFilter{}) {
+		t.Fatal("failed save changed state")
+	}
+}
+func TestFilterServiceSnapshots(t *testing.T) {
+	r, s, _ := newTools(t, 10)
+	if _, err := s.Activate(); err == nil {
+		t.Fatal("activation without preparation")
+	}
+	if _, err := s.Update(changes(t, `{"rooms":{"min":2}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SaveEditable(domain.ApartmentFilter{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Activate(); err == nil {
+		t.Fatal("stale activation")
+	}
+	if s.prepared != nil {
+		t.Fatal("stale snapshot retained")
+	}
+}
+func TestPermissionGuard(t *testing.T) {
+	g := &PermissionGuard{}
+	if g.Confirm(true) == nil {
+		t.Fatal("confirmed without display")
+	}
+	if g.Record(domain.ApartmentFilter{Rooms: &domain.IntRange{}}, 1) == nil {
+		t.Fatal("invalid display")
+	}
+	f := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2)}}
+	if err := g.Record(f, 2); err != nil {
+		t.Fatal(err)
+	}
+	*f.Rooms.Min = 3
+	if err := g.Confirm(true); err != nil {
+		t.Fatal(err)
+	}
+	if g.Require(f, 2) == nil {
+		t.Fatal("changed filter allowed")
+	}
+	if err := g.Record(domain.ApartmentFilter{}, 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Confirm(true); err != nil {
+		t.Fatal(err)
+	}
+	if g.Require(domain.ApartmentFilter{}, 4) == nil {
+		t.Fatal("wrong revision")
+	}
+}
+func TestToolResultIsolation(t *testing.T) {
+	_, _, tools := newTools(t, 20)
+	if !execute(t, tools, "save_filter", `{"location":["Pankow","Mitte"]}`).OK {
+		t.Fatal("save failed")
+	}
+	result := execute(t, tools, "prepare_activation", `{}`)
+	summary := result.Result.(ActivationSummary)
+	summary.Filter.Location[0] = "Spandau"
+	if err := tools.RecordSummaryDisplayed(summary.Summary); err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.ConfirmActivation(true); err != nil {
+		t.Fatal(err)
+	}
+	if !execute(t, tools, "activate_filter", `{}`).OK {
+		t.Fatal("tool result changed snapshot")
+	}
+}

@@ -1,0 +1,194 @@
+package openai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+
+	"apartbot/internal/domain"
+	"apartbot/internal/service"
+)
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+const textResponse = `{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Answer"}]}]}`
+
+func fakeClient(t *testing.T, handler roundTripFunc) *ModelClient {
+	t.Helper()
+	client := openai.NewClient(option.WithAPIKey("test-key"), option.WithBaseURL("https://example.invalid/v1/"), option.WithMaxRetries(0), option.WithRequestTimeout(30*time.Second), option.WithHTTPClient(&http.Client{Transport: handler}))
+	m, err := NewModelClient(client, "test-model", PromptLoader{}, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+func httpReply(body string) *http.Response {
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
+}
+func TestSDKRequestAndContinuation(t *testing.T) {
+	calls := 0
+	m := fakeClient(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Path != "/v1/responses" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Fatal("wrong request")
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["model"] != "test-model" || body["store"] != false || body["parallel_tool_calls"] != false || body["max_output_tokens"] != float64(4096) {
+			t.Fatalf("wrong policy: %+v", body)
+		}
+		if body["instructions"] != defaultPrompt {
+			t.Fatal("prompt missing")
+		}
+		tools := body["tools"].([]any)
+		if len(tools) != 4 || tools[1].(map[string]any)["strict"] != false {
+			t.Fatal("partial update schema lost")
+		}
+		input := body["input"].([]any)
+		if input[0].(map[string]any)["role"] != "user" || input[1].(map[string]any)["role"] != "assistant" {
+			t.Fatal("role mapping failed")
+		}
+		if calls == 1 {
+			return httpReply(`{"status":"completed","output":[{"type":"reasoning","id":"r1","summary":[]},{"type":"function_call","call_id":"c1","name":"read_filter","arguments":"{}","status":"completed"}]}`), nil
+		}
+		if len(input) != 5 || input[2].(map[string]any)["type"] != "reasoning" || input[3].(map[string]any)["call_id"] != "c1" || input[4].(map[string]any)["type"] != "function_call_output" {
+			t.Fatalf("lost technical context: %+v", input)
+		}
+		return httpReply(textResponse), nil
+	})
+	history := []domain.Message{{Role: "user", Content: "hello"}, {Role: "agent", Content: "question"}}
+	reply, err := m.Respond(context.Background(), history, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.Calls) != 1 || reply.Calls[0].ID != "c1" {
+		t.Fatal(reply)
+	}
+	technical := []service.ModelExchange{{Output: reply.Output, Results: []service.ToolOutput{{CallID: "c1", Result: service.ToolResult{OK: true}}}}}
+	reply, err = m.Respond(context.Background(), history, technical)
+	if err != nil || reply.Text != "Answer" {
+		t.Fatalf("%+v %v", reply, err)
+	}
+}
+func TestResponseValidation(t *testing.T) {
+	invalid := []string{
+		`{}`, `null`, `{"status":"incomplete","output":[]}`,
+		`{"status":"completed","error":{"message":"error"},"output":[{}]}`,
+		`{"status":"completed","output":[{"type":"reasoning"}]}`,
+		`{"status":"completed","output":[{"type":"unsupported"}]}`,
+		`{"status":"completed","output":[{"type":"message","role":"user","content":[]}]}`,
+		`{"status":"completed","output":[{"type":"message","role":"assistant","status":"in_progress","content":[]}]}`,
+		`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"image"}]}]}`,
+		`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":null}]}]}`,
+		`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":" "}]}]}`,
+		`{"status":"completed","output":[{"type":"function_call","call_id":"c","name":"read_filter","arguments":"null"}]}`,
+		`{"status":"completed","output":[{"type":"function_call","call_id":"c","name":"read_filter","arguments":"[]"}]}`,
+		`{"status":"completed","output":[{"type":"function_call","call_id":" ","name":"read_filter","arguments":"{}"}]}`,
+		`{"status":"completed","output":[{"type":"function_call","call_id":"c","name":" ","arguments":"{}"}]}`,
+		`{"status":"completed","output":[{"type":"function_call","call_id":"c","name":"read_filter","arguments":"{}"},{"type":"function_call","call_id":"c","name":"read_filter","arguments":"{}"}]}`,
+	}
+	for _, raw := range invalid {
+		t.Run(raw, func(t *testing.T) {
+			m := fakeClient(t, func(*http.Request) (*http.Response, error) { return httpReply(raw), nil })
+			if _, err := m.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, nil); err == nil {
+				t.Fatal("invalid response accepted")
+			}
+		})
+	}
+	m := fakeClient(t, func(*http.Request) (*http.Response, error) {
+		return httpReply(`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Cannot help"}]}]}`), nil
+	})
+	reply, err := m.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, nil)
+	if err != nil || reply.Text != "Cannot help" {
+		t.Fatal(reply, err)
+	}
+}
+func TestModelFailuresAndInputValidation(t *testing.T) {
+	for _, mode := range []string{"network", "timeout", "http"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			m := fakeClient(t, func(*http.Request) (*http.Response, error) {
+				calls++
+				switch mode {
+				case "network":
+					return nil, errors.New("secret details")
+				case "timeout":
+					return nil, context.DeadlineExceeded
+				default:
+					r := httpReply(`{"error":{"message":"secret details"}}`)
+					r.StatusCode = 500
+					return r, nil
+				}
+			})
+			_, err := m.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, nil)
+			if err == nil || strings.Contains(err.Error(), "secret") || calls != 1 {
+				t.Fatal("unsafe error or retry", err, calls)
+			}
+		})
+	}
+	m := fakeClient(t, func(*http.Request) (*http.Response, error) { t.Fatal("invalid history made request"); return nil, nil })
+	for _, history := range [][]domain.Message{nil, {{Role: "agent", Content: " "}}, {{Role: "system", Content: "text"}}} {
+		if _, err := m.Respond(context.Background(), history, nil); err == nil {
+			t.Fatal("invalid history")
+		}
+	}
+	for _, tc := range []struct {
+		model  string
+		tokens int
+	}{{" ", 1}, {"test", 0}} {
+		if _, err := NewModelClient(openai.Client{}, tc.model, PromptLoader{}, tc.tokens); err == nil {
+			t.Fatal("invalid config")
+		}
+	}
+}
+
+func TestSDKPreservesExchangeOrder(t *testing.T) {
+	model := fakeClient(t, func(request *http.Request) (*http.Response, error) {
+		var body struct {
+			Input []map[string]json.RawMessage `json:"input"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Input) != 5 {
+			t.Fatalf("wrong input count: %d", len(body.Input))
+		}
+		for index, id := range []string{"first", "second"} {
+			call, result := body.Input[1+index*2], body.Input[2+index*2]
+			if string(call["call_id"]) != `"`+id+`"` || string(result["call_id"]) != `"`+id+`"` {
+				t.Fatal("tool rounds were reordered")
+			}
+			var encoded string
+			if err := json.Unmarshal(result["output"], &encoded); err != nil {
+				t.Fatal(err)
+			}
+			var output service.ToolResult
+			if err := json.Unmarshal([]byte(encoded), &output); err != nil {
+				t.Fatal(err)
+			}
+			if output.OK != (index == 0) {
+				t.Fatal("tool result changed")
+			}
+		}
+		return httpReply(textResponse), nil
+	})
+	exchanges := []service.ModelExchange{
+		{Output: []json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"first","name":"read_filter","arguments":"{}"}`)}, Results: []service.ToolOutput{{CallID: "first", Result: service.ToolResult{OK: true}}}},
+		{Output: []json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"second","name":"activate_filter","arguments":"{}"}`)}, Results: []service.ToolOutput{{CallID: "second", Result: service.ToolResult{Error: &service.ToolError{Code: "permission_denied", Message: "Permission required"}}}}},
+	}
+	if _, err := model.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, exchanges); err != nil {
+		t.Fatal(err)
+	}
+}

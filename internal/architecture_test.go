@@ -1,0 +1,68 @@
+package internal_test
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestLayerDependencies(t *testing.T) {
+	const prefix = "apartbot/internal/"
+	allowed := map[string]map[string]bool{
+		"domain":           {},
+		"repository":       {"domain": true},
+		"service":          {"domain": true},
+		"adapters/console": {"service": true},
+		"adapters/openai":  {"domain": true, "service": true},
+		"app":              {"domain": true, "repository": true, "service": true, "adapters/console": true, "adapters/openai": true},
+	}
+	_, source, _, _ := runtime.Caller(0)
+	root := filepath.Dir(source)
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		relative, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		layer := filepath.ToSlash(relative)
+		rules, ok := allowed[layer]
+		if !ok {
+			t.Errorf("unknown architecture layer: %s", layer)
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, item := range file.Imports {
+			imported, err := strconv.Unquote(item.Path.Value)
+			if err != nil {
+				return err
+			}
+			if dependency, local := strings.CutPrefix(imported, prefix); local {
+				if !rules[dependency] {
+					t.Errorf("%s must not import %s", layer, dependency)
+				}
+			} else if strings.Contains(strings.Split(imported, "/")[0], ".") && (layer == "domain" || layer == "service") {
+				t.Errorf("%s must not import external dependency %s", layer, imported)
+			}
+			if layer == "domain" && imported == "encoding/json" {
+				t.Error("domain must not parse JSON")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
