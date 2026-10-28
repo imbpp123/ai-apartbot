@@ -41,6 +41,7 @@ func TestNewApplicationInvalidConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := testConfig(t)
 			tc.change(&config)
+
 			application, err := NewApplication(config, strings.NewReader("/exit\n"), io.Discard)
 			if err == nil || application != nil || !strings.Contains(err.Error(), tc.name) {
 				t.Fatal("invalid injected configuration was not rejected", err)
@@ -67,11 +68,13 @@ func TestApplicationRequestSettings(t *testing.T) {
 			config.APIKey, config.Model = " injected-key ", " injected-model "
 			config.RequestTimeout, config.MaxRetries, config.MaxOutputTokens = 17*time.Second, tc.retries, 1234
 			calls := 0
+
 			setTransport(t, func(request *http.Request) (*http.Response, error) {
 				calls++
 				if request.Header.Get("Authorization") != "Bearer injected-key" || request.Header.Get("X-Stainless-Timeout") != "17" {
 					t.Fatal("injected credentials or timeout were not applied")
 				}
+
 				var body struct {
 					Model           string `json:"model"`
 					MaxOutputTokens int    `json:"max_output_tokens"`
@@ -79,24 +82,30 @@ func TestApplicationRequestSettings(t *testing.T) {
 				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 					t.Fatal(err)
 				}
+
 				if body.Model != "injected-model" || body.MaxOutputTokens != 1234 {
 					t.Fatal("injected model settings were not applied")
 				}
+
 				status := http.StatusOK
 				bodyText := `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Answer"}]}]}`
 				if calls <= tc.failures {
 					status, bodyText = http.StatusInternalServerError, `{"error":{"message":"test failure"}}`
 				}
+
 				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}, "Retry-After-Ms": {"1"}}, Body: io.NopCloser(strings.NewReader(bodyText))}, nil
 			})
+
 			var out bytes.Buffer
 			application, err := NewApplication(config, strings.NewReader("hello\n/exit\n"), &out)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if err := application.Run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
+
 			if calls != tc.calls || !strings.Contains(out.String(), tc.want) {
 				t.Fatal(calls, out.String())
 			}
@@ -118,19 +127,23 @@ func TestApplicationToolLimits(t *testing.T) {
 			config := testConfig(t)
 			config.MaxToolCalls, config.MaxModelRounds = tc.tools, tc.rounds
 			calls := 0
+
 			setTransport(t, func(*http.Request) (*http.Response, error) {
 				calls++
 				body := fmt.Sprintf(`{"status":"completed","output":[{"type":"function_call","call_id":"call-%d","name":"read_filter","arguments":"{}"}]}`, calls)
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
+
 			var out bytes.Buffer
 			application, err := NewApplication(config, strings.NewReader("hello\n/exit\n"), &out)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if err := application.Run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
+
 			if calls != tc.calls || !strings.Contains(out.String(), tc.want) {
 				t.Fatal(calls, out.String())
 			}

@@ -12,6 +12,7 @@ type filterPatch map[string]json.RawMessage
 
 func (p filterPatch) changes() (domain.FilterChanges, error) {
 	var changes domain.FilterChanges
+
 	for name, raw := range p {
 		var target any
 		switch name {
@@ -33,11 +34,13 @@ func (p filterPatch) changes() (domain.FilterChanges, error) {
 		default:
 			return domain.FilterChanges{}, fmt.Errorf("unknown filter field: %s", name)
 		}
+
 		decoder := json.NewDecoder(strings.NewReader(string(raw)))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(target); err != nil {
 			return domain.FilterChanges{}, fmt.Errorf("%s: %w", name, err)
 		}
 	}
+
 	return changes, nil
 }

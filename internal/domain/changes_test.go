@@ -22,22 +22,27 @@ func TestFilterChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if *updated.RentalPeriod != "short" || *updated.Rooms.Min != 2 || updated.Rooms.Max != nil || updated.Price != nil || len(updated.Location) != 1 || *updated.Space.Max != 80 {
 		t.Fatalf("wrong update: %+v", updated)
 	}
+
 	*changes.Rooms.Value.Min = 9
 	changes.Location.Value[0] = "Mitte"
 	if *updated.Rooms.Min != 2 || updated.Location[0] != "Pankow" || !current.Equal(before) {
 		t.Fatal("changes and filters share data")
 	}
+
 	unchanged, err := (FilterChanges{}).Apply(current)
 	if err != nil || !unchanged.Equal(current) {
 		t.Fatal("omitted fields changed")
 	}
+
 	*unchanged.Space.Min = 50
 	if *current.Space.Min != 40 {
 		t.Fatal("returned filter shares data")
 	}
+
 	invalid := FilterChanges{Rooms: Change[*IntRange]{Present: true, Value: &IntRange{Min: intPtr(0)}}}
 	if _, err := invalid.Apply(current); err == nil || !current.Equal(before) {
 		t.Fatal("invalid update changed filter")

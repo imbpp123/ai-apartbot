@@ -43,6 +43,7 @@ func TestMessageValidation(t *testing.T) {
 			if (tc.message.Validate() == nil) != tc.valid {
 				t.Fatal("unexpected validation result")
 			}
+
 			if tc.message != original {
 				t.Fatal("validation changed the message")
 			}

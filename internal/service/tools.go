@@ -36,6 +36,7 @@ func NewToolOrchestration(s *FilterService, g *PermissionGuard, maxCalls int) (*
 	if maxCalls < 1 {
 		return nil, fmt.Errorf("max_calls must be positive")
 	}
+
 	return &ToolOrchestration{service: s, guard: g, maxCalls: maxCalls}, nil
 }
 
@@ -53,6 +54,7 @@ func (t *ToolOrchestration) checkSummary() error {
 		t.clearPermission()
 		return fmt.Errorf("prepare and display a new filter summary")
 	}
+
 	return nil
 }
 
@@ -65,9 +67,11 @@ func (t *ToolOrchestration) RecordSummaryDisplayed(summary string) error {
 		t.clearPermission()
 		return fmt.Errorf("display the current complete filter summary")
 	}
+
 	if err := t.checkSummary(); err != nil {
 		return err
 	}
+
 	return t.guard.Record(*t.snapshot, t.revision)
 }
 
@@ -75,12 +79,15 @@ func (t *ToolOrchestration) ConfirmActivation(approved bool) error {
 	if err := t.checkSummary(); err != nil {
 		return err
 	}
+
 	if err := t.guard.Confirm(approved); err != nil {
 		return err
 	}
+
 	if !approved {
 		t.clearPermission()
 	}
+
 	return nil
 }
 
@@ -93,18 +100,22 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		return t.failure("call_limit", fmt.Errorf("tool call limit reached for this user turn"))
 	}
 	t.callsUsed++
+
 	var args filterPatch
 	if err := json.Unmarshal(arguments, &args); err != nil || args == nil {
 		return t.failure("invalid_arguments", fmt.Errorf("arguments must be an object"))
 	}
+
 	switch name {
 	case "read_filter", "save_filter", "prepare_activation", "activate_filter":
 	default:
 		return t.failure("unknown_tool", fmt.Errorf("unknown tool"))
 	}
+
 	if name != "save_filter" && len(args) > 0 {
 		return t.failure("invalid_arguments", fmt.Errorf("%s accepts no arguments", name))
 	}
+
 	var result any
 	var err error
 	switch name {
@@ -118,6 +129,7 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		if parseErr != nil {
 			return t.failure("invalid_arguments", parseErr)
 		}
+
 		if _, err := changes.Apply(t.service.repository.ReadEditable()); err != nil {
 			return t.failure("invalid_arguments", err)
 		}
@@ -139,15 +151,19 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		if err := t.checkSummary(); err != nil {
 			return t.failure("permission_denied", err)
 		}
+
 		if err := t.guard.Require(*t.snapshot, t.revision); err != nil {
 			return t.failure("permission_denied", err)
 		}
+
 		result, err = t.service.Activate()
 		t.clearPermission()
 	}
+
 	if err != nil {
 		t.clearPermission()
 		return t.failure("execution_error", fmt.Errorf("tool execution failed"))
 	}
+
 	return ToolResult{OK: true, Result: result}
 }

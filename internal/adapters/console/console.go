@@ -33,6 +33,7 @@ func (u *ConsoleUI) Read(ctx context.Context, prompt string) (string, error) {
 		go func() {
 			defer close(u.lines)
 			reader := bufio.NewReader(u.input)
+
 			for {
 				text, err := reader.ReadString('\n')
 				if len(text) > 0 {
@@ -42,16 +43,19 @@ func (u *ConsoleUI) Read(ctx context.Context, prompt string) (string, error) {
 						return
 					}
 				}
+
 				if err != nil {
 					select {
 					case u.lines <- consoleLine{err: err}:
 					case <-ctx.Done():
 					}
+
 					return
 				}
 			}
 		}()
 	})
+
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -59,8 +63,12 @@ func (u *ConsoleUI) Read(ctx context.Context, prompt string) (string, error) {
 		if !ok {
 			return "", io.EOF
 		}
+
 		return line.text, line.err
 	}
 }
 
-func (u *ConsoleUI) Write(text string) error { _, err := fmt.Fprintln(u.output, text); return err }
+func (u *ConsoleUI) Write(text string) error {
+	_, err := fmt.Fprintln(u.output, text)
+	return err
+}

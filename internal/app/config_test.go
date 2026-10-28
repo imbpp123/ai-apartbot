@@ -13,6 +13,7 @@ func testConfig(t *testing.T) Config {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return config
 }
 
@@ -30,6 +31,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want := Config{
 		APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
@@ -50,6 +52,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want := Config{
 		APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
@@ -79,6 +82,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), setting.name) {
 					t.Fatal("invalid setting was not reported", err)
 				}
+
 				if config != (Config{}) || strings.Contains(err.Error(), "bad-value") || strings.Contains(err.Error(), "test-key") {
 					t.Fatal("failed configuration exposed its values")
 				}
@@ -98,6 +102,7 @@ func TestLoadConfigMinimumValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if config.RequestTimeout != time.Nanosecond || config.MaxRetries != 0 || config.MaxOutputTokens != 1 || config.MaxToolCalls != 1 || config.MaxModelRounds != 1 {
 		t.Fatal("minimum valid settings were not applied")
 	}

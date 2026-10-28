@@ -27,6 +27,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		MaxToolCalls:    6,
 		MaxModelRounds:  8,
 	}
+
 	for _, setting := range []struct {
 		name  string
 		value *int
@@ -41,19 +42,24 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			if err != nil {
 				return Config{}, fmt.Errorf("%s must be an integer", setting.name)
 			}
+
 			*setting.value = value
 		}
 	}
+
 	if raw := strings.TrimSpace(getenv("OPENAI_REQUEST_TIMEOUT")); raw != "" {
 		value, err := time.ParseDuration(raw)
 		if err != nil {
 			return Config{}, fmt.Errorf("OPENAI_REQUEST_TIMEOUT must be a duration, for example 30s")
 		}
+
 		config.RequestTimeout = value
 	}
+
 	if err := config.validate(); err != nil {
 		return Config{}, err
 	}
+
 	return config, nil
 }
 
@@ -61,15 +67,19 @@ func (c Config) validate() error {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return fmt.Errorf("set OPENAI_API_KEY before starting Apartbot")
 	}
+
 	if strings.TrimSpace(c.Model) == "" {
 		return fmt.Errorf("set OPENAI_MODEL before starting Apartbot")
 	}
+
 	if c.RequestTimeout <= 0 {
 		return fmt.Errorf("OPENAI_REQUEST_TIMEOUT must be positive")
 	}
+
 	if c.MaxRetries < 0 {
 		return fmt.Errorf("OPENAI_MAX_RETRIES must not be negative")
 	}
+
 	for _, setting := range []struct {
 		name  string
 		value int
@@ -82,5 +92,6 @@ func (c Config) validate() error {
 			return fmt.Errorf("%s must be positive", setting.name)
 		}
 	}
+
 	return nil
 }

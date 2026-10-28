@@ -20,11 +20,14 @@ type fakeUI struct {
 
 func (u *fakeUI) Read(_ context.Context, prompt string) (string, error) {
 	u.prompts = append(u.prompts, prompt)
+
 	if len(u.input) == 0 {
 		return "", io.EOF
 	}
+
 	text := u.input[0]
 	u.input = u.input[1:]
+
 	return text, nil
 }
 
@@ -52,14 +55,17 @@ func (m *scriptedModel) Respond(_ context.Context, history []domain.Message, tec
 	m.calls++
 	m.histories = append(m.histories, history)
 	m.contexts = append(m.contexts, append([]ModelExchange(nil), technical...))
+
 	if m.calls == m.failAt {
 		return ModelReply{}, errors.New("OpenAI request failed. Please try again.")
 	}
+
 	if len(m.replies) == 0 {
 		return ModelReply{Text: "Continue"}, nil
 	}
 	reply := m.replies[0]
 	m.replies = m.replies[1:]
+
 	return reply, nil
 }
 
@@ -77,24 +83,30 @@ func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxR
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := session.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	return r, tools, history, ui
 }
 
 func TestChatCompleteActivation(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "save_filter", `{"rooms":{"min":2},"price":{"max":900}}`), toolReply("2", "prepare_activation", `{}`), {Text: "Model summary must be hidden"}}}
 	r, _, history, ui := runChat(t, []string{"two rooms, ready", "YES", "/exit"}, m, 6, 8)
+
 	if r.ReadActive() == nil || *r.ReadActive().Price.Max != 900 || !ui.contains("Filter activated.") || ui.contains("must be hidden") {
 		t.Fatal(ui.output)
 	}
+
 	if !strings.Contains(strings.Join(ui.prompts, ""), "Activate this filter?") {
 		t.Fatal("confirmation not requested")
 	}
+
 	if m.calls != 3 || len(m.contexts[2]) != 2 {
 		t.Fatal("wrong model loop")
 	}
+
 	for _, message := range history.Read() {
 		if strings.Contains(message.Content, "function_call") {
 			t.Fatal("technical history leaked")
@@ -107,9 +119,11 @@ func TestChatRefusalAndChanges(t *testing.T) {
 		t.Run(answer, func(t *testing.T) {
 			m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), {Text: "Ready"}, toolReply("2", "save_filter", `{"price":{"max":800}}`), toolReply("3", "prepare_activation", `{}`), {Text: "Ready"}}}
 			r, _, _, ui := runChat(t, []string{"ready", answer, "/exit"}, m, 6, 8)
+
 			if r.ReadActive() != nil {
 				t.Fatal("confirmation with changes activated filter")
 			}
+
 			if answer == "no" || answer == "n" {
 				if m.calls != 2 || !ui.contains("not activated") {
 					t.Fatal(ui.output)
@@ -126,9 +140,11 @@ func TestChatRefusalAndChanges(t *testing.T) {
 func TestChatModelCannotActivate(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), toolReply("2", "activate_filter", `{}`), {Text: "Ready"}}}
 	r, _, _, ui := runChat(t, []string{"ready", "y"}, m, 6, 8)
+
 	if r.ReadActive() == nil || !ui.contains("Filter activated.") {
 		t.Fatal(ui.output)
 	}
+
 	if result := m.contexts[2][1].Results[0]; result.CallID != "2" || result.Result.Error.Code != "permission_denied" {
 		t.Fatal("model activation was allowed")
 	}
@@ -137,6 +153,7 @@ func TestChatModelCannotActivate(t *testing.T) {
 func TestChatCommandsAndPlainYes(t *testing.T) {
 	m := &scriptedModel{}
 	_, _, history, ui := runChat(t, []string{"/help", "", "/other", "yes", "/exit"}, m, 6, 8)
+
 	if m.calls != 1 || len(history.Read()) != 2 || !ui.contains("Please enter") || !ui.contains("Unknown command") || !ui.contains("Goodbye.") {
 		t.Fatal(ui.output)
 	}
@@ -145,9 +162,11 @@ func TestChatCommandsAndPlainYes(t *testing.T) {
 func TestChatErrorsKeepChangesAndHistory(t *testing.T) {
 	m := &scriptedModel{failAt: 2, replies: []ModelReply{toolReply("1", "save_filter", `{"price":{"max":900}}`), {Text: "Recovered"}}}
 	r, _, history, ui := runChat(t, []string{"set price", "retry"}, m, 6, 8)
+
 	if r.ReadEditable().Price == nil || !ui.contains("request failed") || !ui.contains("Recovered") || len(history.Read()) != 3 {
 		t.Fatal(ui.output, history.Read())
 	}
+
 	if len(m.contexts[2]) != 0 {
 		t.Fatal("previous technical context retained")
 	}
@@ -167,9 +186,11 @@ func TestChatBudgetsAndRepeatedIDs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &scriptedModel{replies: tc.replies}
 			r, _, _, ui := runChat(t, []string{"hello"}, m, tc.calls, tc.rounds)
+
 			if !ui.contains(tc.want) {
 				t.Fatal(ui.output)
 			}
+
 			if tc.name == "repeated" && *r.ReadEditable().Price.Max != 900 {
 				t.Fatal("repeated side effect")
 			}
@@ -180,6 +201,7 @@ func TestChatBudgetsAndRepeatedIDs(t *testing.T) {
 func TestChatNewQuestionAfterSummary(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), {Text: "Hidden"}, {Text: "All districts are included."}}}
 	_, _, _, ui := runChat(t, []string{"ready", "which districts?"}, m, 6, 8)
+
 	if !ui.contains("All districts are included.") {
 		t.Fatal(ui.output)
 	}
@@ -194,15 +216,19 @@ func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if session.Run(context.Background()) == nil {
 		t.Fatal("output failure ignored")
 	}
+
 	if _, err := NewChatSession(m, tools, history, ui, 0); err == nil {
 		t.Fatal("invalid round limit")
 	}
+
 	ui.writeError = false
 	prepare(t, tools)
 	ui.writeError = true
+
 	if session.say("summary") == nil || len(history.Read()) != 0 || tools.ConfirmActivation(true) == nil {
 		t.Fatal("failed output recorded")
 	}
@@ -222,9 +248,11 @@ func TestChatUsesConversationInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := session.Run(context.Background()); err == nil || err.Error() != "history write failed" {
 		t.Fatalf("repository error was lost: %v", err)
 	}
+
 	if model.calls != 0 {
 		t.Fatal("model called after history write failed")
 	}

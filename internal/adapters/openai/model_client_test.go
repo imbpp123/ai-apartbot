@@ -30,6 +30,7 @@ func fakeClient(t *testing.T, handler roundTripFunc) *ModelClient {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return m
 }
 
@@ -44,40 +45,51 @@ func TestSDKRequestAndContinuation(t *testing.T) {
 		if r.URL.Path != "/v1/responses" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test-key" {
 			t.Fatal("wrong request")
 		}
+
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
+
 		if body["model"] != "test-model" || body["store"] != false || body["parallel_tool_calls"] != false || body["max_output_tokens"] != float64(4096) {
 			t.Fatalf("wrong policy: %+v", body)
 		}
+
 		if body["instructions"] != defaultPrompt {
 			t.Fatal("prompt missing")
 		}
+
 		tools := body["tools"].([]any)
 		if len(tools) != 4 || tools[1].(map[string]any)["strict"] != false {
 			t.Fatal("partial update schema lost")
 		}
+
 		input := body["input"].([]any)
 		if input[0].(map[string]any)["role"] != "user" || input[1].(map[string]any)["role"] != "assistant" {
 			t.Fatal("role mapping failed")
 		}
+
 		if calls == 1 {
 			return httpReply(`{"status":"completed","output":[{"type":"reasoning","id":"r1","summary":[]},{"type":"function_call","call_id":"c1","name":"read_filter","arguments":"{}","status":"completed"}]}`), nil
 		}
+
 		if len(input) != 5 || input[2].(map[string]any)["type"] != "reasoning" || input[3].(map[string]any)["call_id"] != "c1" || input[4].(map[string]any)["type"] != "function_call_output" {
 			t.Fatalf("lost technical context: %+v", input)
 		}
+
 		return httpReply(textResponse), nil
 	})
+
 	history := []domain.Message{{Role: domain.RoleUser, Content: "hello"}, {Role: domain.RoleAgent, Content: "question"}}
 	reply, err := m.Respond(context.Background(), history, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(reply.Calls) != 1 || reply.Calls[0].ID != "c1" {
 		t.Fatal(reply)
 	}
+
 	technical := []service.ModelExchange{{Output: reply.Output, Results: []service.ToolOutput{{CallID: "c1", Result: service.ToolResult{OK: true}}}}}
 	reply, err = m.Respond(context.Background(), history, technical)
 	if err != nil || reply.Text != "Answer" {
@@ -110,6 +122,7 @@ func TestResponseValidation(t *testing.T) {
 			}
 		})
 	}
+
 	m := fakeClient(t, func(*http.Request) (*http.Response, error) {
 		return httpReply(`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Cannot help"}]}]}`), nil
 	})
@@ -142,12 +155,17 @@ func TestModelFailuresAndInputValidation(t *testing.T) {
 			}
 		})
 	}
-	m := fakeClient(t, func(*http.Request) (*http.Response, error) { t.Fatal("invalid history made request"); return nil, nil })
+
+	m := fakeClient(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid history made request")
+		return nil, nil
+	})
 	for _, history := range [][]domain.Message{nil, {{Role: domain.RoleAgent, Content: " "}}, {{Role: "system", Content: "text"}}} {
 		if _, err := m.Respond(context.Background(), history, nil); err == nil {
 			t.Fatal("invalid history")
 		}
 	}
+
 	for _, tc := range []struct {
 		model  string
 		tokens int
@@ -166,28 +184,35 @@ func TestSDKPreservesExchangeOrder(t *testing.T) {
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
+
 		if len(body.Input) != 5 {
 			t.Fatalf("wrong input count: %d", len(body.Input))
 		}
+
 		for index, id := range []string{"first", "second"} {
 			call, result := body.Input[1+index*2], body.Input[2+index*2]
 			if string(call["call_id"]) != `"`+id+`"` || string(result["call_id"]) != `"`+id+`"` {
 				t.Fatal("tool rounds were reordered")
 			}
+
 			var encoded string
 			if err := json.Unmarshal(result["output"], &encoded); err != nil {
 				t.Fatal(err)
 			}
+
 			var output service.ToolResult
 			if err := json.Unmarshal([]byte(encoded), &output); err != nil {
 				t.Fatal(err)
 			}
+
 			if output.OK != (index == 0) {
 				t.Fatal("tool result changed")
 			}
 		}
+
 		return httpReply(textResponse), nil
 	})
+
 	exchanges := []service.ModelExchange{
 		{Output: []json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"first","name":"read_filter","arguments":"{}"}`)}, Results: []service.ToolOutput{{CallID: "first", Result: service.ToolResult{OK: true}}}},
 		{Output: []json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"second","name":"activate_filter","arguments":"{}"}`)}, Results: []service.ToolOutput{{CallID: "second", Result: service.ToolResult{Error: &service.ToolError{Code: "permission_denied", Message: "Permission required"}}}}},

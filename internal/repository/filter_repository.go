@@ -21,6 +21,7 @@ func (r *FilterRepository) ReadActive() *domain.ApartmentFilter {
 	if r.active == nil {
 		return nil
 	}
+
 	f := r.active.Clone()
 	return &f
 }
@@ -29,6 +30,7 @@ func (r *FilterRepository) SaveActive(f domain.ApartmentFilter) error {
 	if err := f.Validate(); err != nil {
 		return err
 	}
+
 	copy := f.Clone()
 	r.active = &copy
 	return nil

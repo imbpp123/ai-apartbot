@@ -20,13 +20,17 @@ func (l PromptLoader) Load() (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		prompt = string(data)
 	}
+
 	if !utf8.ValidString(prompt) {
 		return "", fmt.Errorf("model prompt must be valid UTF-8")
 	}
+
 	if strings.TrimSpace(prompt) == "" {
 		return "", fmt.Errorf("model prompt must not be empty")
 	}
+
 	return prompt, nil
 }

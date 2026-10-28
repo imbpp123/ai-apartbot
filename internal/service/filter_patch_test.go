@@ -17,6 +17,7 @@ func patch(raw string) filterPatch {
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		panic(err)
 	}
+
 	return p
 }
 
@@ -25,22 +26,27 @@ func TestPatchValidationAndAtomicity(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			current := domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(900)}}
 			before := current.Clone()
+
 			if _, err := applyPatch(raw, current); err == nil {
 				t.Fatal("accepted invalid patch")
 			}
+
 			if !current.Equal(before) {
 				t.Fatal("input changed")
 			}
 		})
 	}
+
 	current := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(900)}}
 	updated, err := applyPatch(`{"rooms":{"min":2},"price":null,"location":["Mitte","Mitte"]}`, current)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if *updated.Rooms.Min != 2 || updated.Rooms.Max != nil || updated.Price != nil || len(updated.Location) != 1 {
 		t.Fatalf("bad patch: %+v", updated)
 	}
+
 	unchanged, err := applyPatch(`{}`, current)
 	if err != nil || !unchanged.Equal(current) {
 		t.Fatal("omitted fields changed")
@@ -62,6 +68,7 @@ func TestSummary(t *testing.T) {
 			t.Fatal(text)
 		}
 	}
+
 	full := (FilterSummary{}).Format(domain.ApartmentFilter{RentalPeriod: stringPtr("long"), Location: []string{"Pankow", "Mitte"}})
 	if !strings.Contains(full, "long-term") || !strings.Contains(full, "Mitte, Pankow") || strings.Contains(full, "all incoming") {
 		t.Fatal(full)
@@ -74,6 +81,7 @@ func changes(t *testing.T, raw string) domain.FilterChanges {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return changes
 }
 
@@ -82,5 +90,6 @@ func applyPatch(raw string, current domain.ApartmentFilter) (domain.ApartmentFil
 	if err != nil {
 		return domain.ApartmentFilter{}, err
 	}
+
 	return changes.Apply(current)
 }

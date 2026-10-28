@@ -33,6 +33,7 @@ func TestRunCLI(t *testing.T) {
 				if tc.wantOutput == "Usage" || tc.wantError == "Usage" {
 					t.Fatal("CLI arguments must be checked before configuration")
 				}
+
 				switch name {
 				case "OPENAI_API_KEY":
 					return tc.key
@@ -42,10 +43,12 @@ func TestRunCLI(t *testing.T) {
 					return ""
 				}
 			}
+
 			code := run(context.Background(), tc.args, getenv, strings.NewReader("/exit\n"), &output, &errorOutput)
 			if code != tc.code || !strings.Contains(output.String(), tc.wantOutput) || !strings.Contains(errorOutput.String(), tc.wantError) {
 				t.Fatal(code, output.String(), errorOutput.String())
 			}
+
 			if tc.wantOutput == "" && output.Len() != 0 || tc.wantError == "" && errorOutput.Len() != 0 {
 				t.Fatal("unexpected CLI output", output.String(), errorOutput.String())
 			}
