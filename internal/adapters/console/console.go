@@ -13,6 +13,7 @@ type consoleLine struct {
 	text string
 	err  error
 }
+
 type ConsoleUI struct {
 	input  io.Reader
 	output io.Writer
@@ -23,6 +24,7 @@ type ConsoleUI struct {
 func NewConsoleUI(input io.Reader, output io.Writer) *ConsoleUI {
 	return &ConsoleUI{input: input, output: output, lines: make(chan consoleLine)}
 }
+
 func (u *ConsoleUI) Read(ctx context.Context, prompt string) (string, error) {
 	if _, err := fmt.Fprint(u.output, prompt); err != nil {
 		return "", err
@@ -60,4 +62,5 @@ func (u *ConsoleUI) Read(ctx context.Context, prompt string) (string, error) {
 		return line.text, line.err
 	}
 }
+
 func (u *ConsoleUI) Write(text string) error { _, err := fmt.Fprintln(u.output, text); return err }

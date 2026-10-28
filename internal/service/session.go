@@ -24,6 +24,7 @@ func NewChatSession(model Model, tools *ToolOrchestration, conversation Conversa
 	}
 	return &ChatSession{model, tools, conversation, ui, maxRounds}, nil
 }
+
 func (s *ChatSession) Run(ctx context.Context) error {
 	if err := s.ui.Write("Apartbot: describe your filter. Use /help or /exit."); err != nil {
 		return err
@@ -60,6 +61,7 @@ func (s *ChatSession) Run(ctx context.Context) error {
 	}
 	return s.ui.Write("Goodbye.")
 }
+
 func (s *ChatSession) say(text string) error {
 	message := domain.Message{Role: domain.RoleAgent, Content: text}
 	if err := message.Validate(); err != nil {
@@ -70,6 +72,7 @@ func (s *ChatSession) say(text string) error {
 	}
 	return s.conversation.Append(message)
 }
+
 func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 	if err := s.conversation.Append(domain.Message{Role: domain.RoleUser, Content: text}); err != nil {
 		return err
@@ -92,6 +95,7 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 	}
 	return s.modelTurn(ctx)
 }
+
 func (s *ChatSession) modelTurn(ctx context.Context) error {
 	history := s.conversation.Read()
 	technical := []ModelExchange{}

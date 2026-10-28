@@ -27,6 +27,7 @@ func (u *fakeUI) Read(_ context.Context, prompt string) (string, error) {
 	u.input = u.input[1:]
 	return text, nil
 }
+
 func (u *fakeUI) Write(text string) error {
 	if u.writeError {
 		return errors.New("write failed")
@@ -34,6 +35,7 @@ func (u *fakeUI) Write(text string) error {
 	u.output = append(u.output, text)
 	return nil
 }
+
 func (u *fakeUI) contains(text string) bool {
 	return strings.Contains(strings.Join(u.output, "\n"), text)
 }
@@ -60,10 +62,12 @@ func (m *scriptedModel) Respond(_ context.Context, history []domain.Message, tec
 	m.replies = m.replies[1:]
 	return reply, nil
 }
+
 func toolReply(id, name, args string) ModelReply {
 	raw, _ := json.Marshal(map[string]string{"type": "function_call", "call_id": id, "name": name, "arguments": args})
 	return ModelReply{Calls: []ToolCall{{id, name, json.RawMessage(args)}}, Output: []json.RawMessage{raw}}
 }
+
 func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*repository.FilterRepository, *ToolOrchestration, *repository.ConversationRepository, *fakeUI) {
 	t.Helper()
 	r, _, tools := newTools(t, maxCalls)
@@ -78,6 +82,7 @@ func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxR
 	}
 	return r, tools, history, ui
 }
+
 func TestChatCompleteActivation(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "save_filter", `{"rooms":{"min":2},"price":{"max":900}}`), toolReply("2", "prepare_activation", `{}`), {Text: "Model summary must be hidden"}}}
 	r, _, history, ui := runChat(t, []string{"two rooms, ready", "YES", "/exit"}, m, 6, 8)
@@ -96,6 +101,7 @@ func TestChatCompleteActivation(t *testing.T) {
 		}
 	}
 }
+
 func TestChatRefusalAndChanges(t *testing.T) {
 	for _, answer := range []string{"no", "n", "yes, but change price to 800"} {
 		t.Run(answer, func(t *testing.T) {
@@ -116,6 +122,7 @@ func TestChatRefusalAndChanges(t *testing.T) {
 		})
 	}
 }
+
 func TestChatModelCannotActivate(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), toolReply("2", "activate_filter", `{}`), {Text: "Ready"}}}
 	r, _, _, ui := runChat(t, []string{"ready", "y"}, m, 6, 8)
@@ -126,6 +133,7 @@ func TestChatModelCannotActivate(t *testing.T) {
 		t.Fatal("model activation was allowed")
 	}
 }
+
 func TestChatCommandsAndPlainYes(t *testing.T) {
 	m := &scriptedModel{}
 	_, _, history, ui := runChat(t, []string{"/help", "", "/other", "yes", "/exit"}, m, 6, 8)
@@ -133,6 +141,7 @@ func TestChatCommandsAndPlainYes(t *testing.T) {
 		t.Fatal(ui.output)
 	}
 }
+
 func TestChatErrorsKeepChangesAndHistory(t *testing.T) {
 	m := &scriptedModel{failAt: 2, replies: []ModelReply{toolReply("1", "save_filter", `{"price":{"max":900}}`), {Text: "Recovered"}}}
 	r, _, history, ui := runChat(t, []string{"set price", "retry"}, m, 6, 8)
@@ -143,6 +152,7 @@ func TestChatErrorsKeepChangesAndHistory(t *testing.T) {
 		t.Fatal("previous technical context retained")
 	}
 }
+
 func TestChatBudgetsAndRepeatedIDs(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -166,6 +176,7 @@ func TestChatBudgetsAndRepeatedIDs(t *testing.T) {
 		})
 	}
 }
+
 func TestChatNewQuestionAfterSummary(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), {Text: "Hidden"}, {Text: "All districts are included."}}}
 	_, _, _, ui := runChat(t, []string{"ready", "which districts?"}, m, 6, 8)
@@ -173,6 +184,7 @@ func TestChatNewQuestionAfterSummary(t *testing.T) {
 		t.Fatal(ui.output)
 	}
 }
+
 func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	history := &repository.ConversationRepository{}
@@ -199,7 +211,8 @@ func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 type failingConversation struct{}
 
 func (failingConversation) Append(domain.Message) error { return errors.New("history write failed") }
-func (failingConversation) Read() []domain.Message      { return nil }
+
+func (failingConversation) Read() []domain.Message { return nil }
 
 func TestChatUsesConversationInterface(t *testing.T) {
 	_, _, tools := newTools(t, 6)

@@ -8,8 +8,10 @@ import (
 	"apartbot/internal/domain"
 )
 
-func intPtr(n int) *int          { return &n }
+func intPtr(n int) *int { return &n }
+
 func stringPtr(s string) *string { return &s }
+
 func patch(raw string) filterPatch {
 	var p filterPatch
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
@@ -44,6 +46,7 @@ func TestPatchValidationAndAtomicity(t *testing.T) {
 		t.Fatal("omitted fields changed")
 	}
 }
+
 func TestSummary(t *testing.T) {
 	for _, tc := range []struct {
 		r    *domain.IntRange

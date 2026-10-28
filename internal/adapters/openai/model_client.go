@@ -30,6 +30,7 @@ func NewModelClient(client openai.Client, model string, loader PromptLoader, max
 	}
 	return &ModelClient{client, strings.TrimSpace(model), prompt, maxTokens}, nil
 }
+
 func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, technical []service.ModelExchange) (service.ModelReply, error) {
 	if len(history) == 0 {
 		return service.ModelReply{}, fmt.Errorf("conversation history must not be empty")
@@ -81,6 +82,7 @@ func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, tec
 	}
 	return reply, nil
 }
+
 func (m *ModelClient) parseResponse(raw []byte) (service.ModelReply, error) {
 	var response struct {
 		Status string            `json:"status"`

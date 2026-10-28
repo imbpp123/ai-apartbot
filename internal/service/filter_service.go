@@ -15,6 +15,7 @@ type FilterService struct {
 func NewFilterService(repository FilterStore) *FilterService {
 	return &FilterService{repository: repository}
 }
+
 func (s *FilterService) Update(changes domain.FilterChanges) (domain.ApartmentFilter, error) {
 	current := s.repository.ReadEditable()
 	updated, err := changes.Apply(current)
@@ -30,6 +31,7 @@ func (s *FilterService) Update(changes domain.FilterChanges) (domain.ApartmentFi
 	}
 	return updated, nil
 }
+
 func (s *FilterService) Prepare() (string, error) {
 	f := s.repository.ReadEditable()
 	if err := f.Validate(); err != nil {
@@ -39,6 +41,7 @@ func (s *FilterService) Prepare() (string, error) {
 	s.revision++
 	return (FilterSummary{}).Format(f), nil
 }
+
 func (s *FilterService) Activate() (domain.ApartmentFilter, error) {
 	if s.prepared == nil {
 		return domain.ApartmentFilter{}, fmt.Errorf("prepare a filter summary before activation")

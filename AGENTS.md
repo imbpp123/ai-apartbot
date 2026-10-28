@@ -4,6 +4,8 @@
 - Use OOP without extra abstractions. Use standalone functions only where OOP cannot be applied.
 - Choose the smallest solution that meets the requirements.
 - Follow the project style and do not change files outside the task.
+- Separate top-level type, function and method declarations with a blank line, including one-line declarations.
+- Use blank lines to separate logical steps inside functions.
 - Cover non-trivial logic with unit tests, including edge cases and errors.
 
 ## Workflow

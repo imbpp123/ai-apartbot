@@ -32,9 +32,11 @@ func fakeClient(t *testing.T, handler roundTripFunc) *ModelClient {
 	}
 	return m
 }
+
 func httpReply(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
 }
+
 func TestSDKRequestAndContinuation(t *testing.T) {
 	calls := 0
 	m := fakeClient(t, func(r *http.Request) (*http.Response, error) {
@@ -82,6 +84,7 @@ func TestSDKRequestAndContinuation(t *testing.T) {
 		t.Fatalf("%+v %v", reply, err)
 	}
 }
+
 func TestResponseValidation(t *testing.T) {
 	invalid := []string{
 		`{}`, `null`, `{"status":"incomplete","output":[]}`,
@@ -115,6 +118,7 @@ func TestResponseValidation(t *testing.T) {
 		t.Fatal(reply, err)
 	}
 }
+
 func TestModelFailuresAndInputValidation(t *testing.T) {
 	for _, mode := range []string{"network", "timeout", "http"} {
 		t.Run(mode, func(t *testing.T) {

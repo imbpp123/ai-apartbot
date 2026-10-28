@@ -4,8 +4,10 @@ import (
 	"testing"
 )
 
-func intPtr(n int) *int          { return &n }
+func intPtr(n int) *int { return &n }
+
 func stringPtr(s string) *string { return &s }
+
 func TestFilterValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

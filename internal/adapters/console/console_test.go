@@ -11,8 +11,10 @@ import (
 
 type brokenIO struct{}
 
-func (brokenIO) Read([]byte) (int, error)  { return 0, errors.New("read failed") }
+func (brokenIO) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
 func (brokenIO) Write([]byte) (int, error) { return 0, errors.New("write failed") }
+
 func TestConsoleIO(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

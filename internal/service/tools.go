@@ -11,11 +11,13 @@ type ToolError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
+
 type ToolResult struct {
 	OK     bool       `json:"ok"`
 	Result any        `json:"result,omitempty"`
 	Error  *ToolError `json:"error,omitempty"`
 }
+
 type ActivationSummary struct {
 	Summary string                 `json:"summary"`
 	Filter  domain.ApartmentFilter `json:"filter"`
@@ -36,13 +38,16 @@ func NewToolOrchestration(s *FilterService, g *PermissionGuard, maxCalls int) (*
 	}
 	return &ToolOrchestration{service: s, guard: g, maxCalls: maxCalls}, nil
 }
+
 func (t *ToolOrchestration) BeginTurn() { t.callsUsed = 0 }
+
 func (t *ToolOrchestration) clearPermission() {
 	t.guard.Invalidate()
 	t.summary = ""
 	t.snapshot = nil
 	t.revision = 0
 }
+
 func (t *ToolOrchestration) checkSummary() error {
 	if t.snapshot == nil || t.revision != t.service.revision || !t.snapshot.Equal(t.service.repository.ReadEditable()) {
 		t.clearPermission()
@@ -50,9 +55,11 @@ func (t *ToolOrchestration) checkSummary() error {
 	}
 	return nil
 }
+
 func (t *ToolOrchestration) ConfirmationPending() bool {
 	return t.snapshot != nil && t.checkSummary() == nil
 }
+
 func (t *ToolOrchestration) RecordSummaryDisplayed(summary string) error {
 	if summary != t.summary {
 		t.clearPermission()
@@ -63,6 +70,7 @@ func (t *ToolOrchestration) RecordSummaryDisplayed(summary string) error {
 	}
 	return t.guard.Record(*t.snapshot, t.revision)
 }
+
 func (t *ToolOrchestration) ConfirmActivation(approved bool) error {
 	if err := t.checkSummary(); err != nil {
 		return err
@@ -75,9 +83,11 @@ func (t *ToolOrchestration) ConfirmActivation(approved bool) error {
 	}
 	return nil
 }
+
 func (t *ToolOrchestration) failure(code string, err error) ToolResult {
 	return ToolResult{Error: &ToolError{Code: code, Message: err.Error()}}
 }
+
 func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) ToolResult {
 	if t.callsUsed >= t.maxCalls {
 		return t.failure("call_limit", fmt.Errorf("tool call limit reached for this user turn"))

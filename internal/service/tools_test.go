@@ -19,10 +19,12 @@ func newTools(t *testing.T, max int) (*repository.FilterRepository, *FilterServi
 	}
 	return r, s, tools
 }
+
 func execute(t *testing.T, tools *ToolOrchestration, name, raw string) ToolResult {
 	t.Helper()
 	return tools.Execute(name, json.RawMessage(raw))
 }
+
 func prepare(t *testing.T, tools *ToolOrchestration) string {
 	t.Helper()
 	result := execute(t, tools, "prepare_activation", `{}`)
@@ -31,6 +33,7 @@ func prepare(t *testing.T, tools *ToolOrchestration) string {
 	}
 	return result.Result.(ActivationSummary).Summary
 }
+
 func approve(t *testing.T, tools *ToolOrchestration) {
 	t.Helper()
 	summary := prepare(t, tools)
@@ -41,12 +44,14 @@ func approve(t *testing.T, tools *ToolOrchestration) {
 		t.Fatal(err)
 	}
 }
+
 func requireCode(t *testing.T, r ToolResult, code string) {
 	t.Helper()
 	if r.OK || r.Error == nil || r.Error.Code != code {
 		t.Fatalf("want %s, got %+v", code, r)
 	}
 }
+
 func TestToolsActivation(t *testing.T) {
 	r, _, tools := newTools(t, 30)
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
@@ -69,6 +74,7 @@ func TestToolsActivation(t *testing.T) {
 		t.Fatal("permission retained")
 	}
 }
+
 func TestChangesInvalidatePermission(t *testing.T) {
 	for _, mode := range []string{"edit", "revert", "new preparation", "external service", "external repository", "wrong summary", "refusal"} {
 		t.Run(mode, func(t *testing.T) {
@@ -109,6 +115,7 @@ func TestChangesInvalidatePermission(t *testing.T) {
 		})
 	}
 }
+
 func TestUnchangedAndInvalidUpdatesKeepPermission(t *testing.T) {
 	_, _, tools := newTools(t, 20)
 	approve(t, tools)
@@ -120,6 +127,7 @@ func TestUnchangedAndInvalidUpdatesKeepPermission(t *testing.T) {
 		t.Fatal("unchanged filter lost permission")
 	}
 }
+
 func TestToolValidationAndBudgets(t *testing.T) {
 	_, _, tools := newTools(t, 2)
 	requireCode(t, execute(t, tools, "confirm_activation", `{}`), "unknown_tool")
@@ -153,12 +161,14 @@ func (s *failingStore) SaveEditable(f domain.ApartmentFilter) error {
 	}
 	return s.FilterRepository.SaveEditable(f)
 }
+
 func (s *failingStore) SaveActive(f domain.ApartmentFilter) error {
 	if s.failActive {
 		return errors.New("storage failed")
 	}
 	return s.FilterRepository.SaveActive(f)
 }
+
 func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {
 	store := &failingStore{}
 	if err := store.SaveActive(domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(800)}}); err != nil {
@@ -178,6 +188,7 @@ func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {
 		t.Fatal("failed save changed state")
 	}
 }
+
 func TestFilterServiceSnapshots(t *testing.T) {
 	r, s, _ := newTools(t, 10)
 	if _, err := s.Activate(); err == nil {
@@ -199,6 +210,7 @@ func TestFilterServiceSnapshots(t *testing.T) {
 		t.Fatal("stale snapshot retained")
 	}
 }
+
 func TestPermissionGuard(t *testing.T) {
 	g := &PermissionGuard{}
 	if g.Confirm(true) == nil {
@@ -228,6 +240,7 @@ func TestPermissionGuard(t *testing.T) {
 		t.Fatal("wrong revision")
 	}
 }
+
 func TestToolResultIsolation(t *testing.T) {
 	_, _, tools := newTools(t, 20)
 	if !execute(t, tools, "save_filter", `{"location":["Pankow","Mitte"]}`).OK {

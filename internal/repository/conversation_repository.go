@@ -11,6 +11,7 @@ func (r *ConversationRepository) Append(m domain.Message) error {
 	r.messages = append(r.messages, m)
 	return nil
 }
+
 func (r *ConversationRepository) Read() []domain.Message {
 	return append([]domain.Message(nil), r.messages...)
 }

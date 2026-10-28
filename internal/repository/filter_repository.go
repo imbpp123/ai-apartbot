@@ -8,6 +8,7 @@ type FilterRepository struct {
 }
 
 func (r *FilterRepository) ReadEditable() domain.ApartmentFilter { return r.editable.Clone() }
+
 func (r *FilterRepository) SaveEditable(f domain.ApartmentFilter) error {
 	if err := f.Validate(); err != nil {
 		return err
@@ -15,6 +16,7 @@ func (r *FilterRepository) SaveEditable(f domain.ApartmentFilter) error {
 	r.editable = f.Clone()
 	return nil
 }
+
 func (r *FilterRepository) ReadActive() *domain.ApartmentFilter {
 	if r.active == nil {
 		return nil
@@ -22,6 +24,7 @@ func (r *FilterRepository) ReadActive() *domain.ApartmentFilter {
 	f := r.active.Clone()
 	return &f
 }
+
 func (r *FilterRepository) SaveActive(f domain.ApartmentFilter) error {
 	if err := f.Validate(); err != nil {
 		return err

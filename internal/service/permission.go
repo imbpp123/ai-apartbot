@@ -13,6 +13,7 @@ type PermissionGuard struct {
 }
 
 func (g *PermissionGuard) Invalidate() { g.displayed = nil; g.revision = 0; g.approved = false }
+
 func (g *PermissionGuard) Record(f domain.ApartmentFilter, revision uint64) error {
 	g.Invalidate()
 	if err := f.Validate(); err != nil {
@@ -23,6 +24,7 @@ func (g *PermissionGuard) Record(f domain.ApartmentFilter, revision uint64) erro
 	g.revision = revision
 	return nil
 }
+
 func (g *PermissionGuard) Confirm(approved bool) error {
 	if g.displayed == nil {
 		return fmt.Errorf("display the filter summary before confirmation")
@@ -34,6 +36,7 @@ func (g *PermissionGuard) Confirm(approved bool) error {
 	}
 	return nil
 }
+
 func (g *PermissionGuard) Require(f domain.ApartmentFilter, revision uint64) error {
 	if !g.approved {
 		return fmt.Errorf("user permission is required before activation")

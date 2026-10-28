@@ -6,6 +6,7 @@ type ToolCall struct {
 	ID, Name  string
 	Arguments json.RawMessage
 }
+
 type ModelReply struct {
 	Text   string
 	Calls  []ToolCall
@@ -17,6 +18,7 @@ type ModelExchange struct {
 	Output  []json.RawMessage
 	Results []ToolOutput
 }
+
 type ToolOutput struct {
 	CallID string
 	Result ToolResult

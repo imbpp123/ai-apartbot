@@ -6,8 +6,10 @@ import (
 	"apartbot/internal/domain"
 )
 
-func intPtr(n int) *int          { return &n }
+func intPtr(n int) *int { return &n }
+
 func stringPtr(s string) *string { return &s }
+
 func TestFilterRepositoryCopiesAndValidation(t *testing.T) {
 	r := &FilterRepository{}
 	if r.ReadActive() != nil {
@@ -41,6 +43,7 @@ func TestFilterRepositoryCopiesAndValidation(t *testing.T) {
 		t.Fatal("invalid save changed active")
 	}
 }
+
 func TestConversationRepository(t *testing.T) {
 	r := &ConversationRepository{}
 	for _, m := range []domain.Message{{Role: domain.RoleUser, Content: ""}, {Role: domain.RoleAgent, Content: " \n"}, {Role: "system", Content: "text"}} {
