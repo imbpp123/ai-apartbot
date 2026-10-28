@@ -39,8 +39,8 @@ func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, tec
 		if err := message.Validate(); err != nil {
 			return service.ModelReply{}, err
 		}
-		role := message.Role
-		if role == "agent" {
+		role := string(message.Role)
+		if message.Role == domain.RoleAgent {
 			role = "assistant"
 		}
 		raw, _ := json.Marshal(map[string]string{"role": role, "content": message.Content})

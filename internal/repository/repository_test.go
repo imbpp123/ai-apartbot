@@ -43,19 +43,19 @@ func TestFilterRepositoryCopiesAndValidation(t *testing.T) {
 }
 func TestConversationRepository(t *testing.T) {
 	r := &ConversationRepository{}
-	for _, m := range []domain.Message{{Role: "user", Content: ""}, {Role: "agent", Content: " \n"}, {Role: "system", Content: "text"}} {
+	for _, m := range []domain.Message{{Role: domain.RoleUser, Content: ""}, {Role: domain.RoleAgent, Content: " \n"}, {Role: "system", Content: "text"}} {
 		if r.Append(m) == nil {
 			t.Fatal("invalid message accepted")
 		}
 	}
-	for _, m := range []domain.Message{{Role: "user", Content: "  original  "}, {Role: "agent", Content: "answer"}} {
+	for _, m := range []domain.Message{{Role: domain.RoleUser, Content: "  original  "}, {Role: domain.RoleAgent, Content: "answer"}} {
 		if err := r.Append(m); err != nil {
 			t.Fatal(err)
 		}
 	}
 	copy := r.Read()
 	copy[0].Content = "changed"
-	if r.Read()[0].Content != "  original  " || r.Read()[1].Role != "agent" {
+	if r.Read()[0].Content != "  original  " || r.Read()[1].Role != domain.RoleAgent {
 		t.Fatal("history changed")
 	}
 }

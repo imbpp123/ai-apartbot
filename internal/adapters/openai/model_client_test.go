@@ -68,7 +68,7 @@ func TestSDKRequestAndContinuation(t *testing.T) {
 		}
 		return httpReply(textResponse), nil
 	})
-	history := []domain.Message{{Role: "user", Content: "hello"}, {Role: "agent", Content: "question"}}
+	history := []domain.Message{{Role: domain.RoleUser, Content: "hello"}, {Role: domain.RoleAgent, Content: "question"}}
 	reply, err := m.Respond(context.Background(), history, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestResponseValidation(t *testing.T) {
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
 			m := fakeClient(t, func(*http.Request) (*http.Response, error) { return httpReply(raw), nil })
-			if _, err := m.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, nil); err == nil {
+			if _, err := m.Respond(context.Background(), []domain.Message{{Role: domain.RoleUser, Content: "hello"}}, nil); err == nil {
 				t.Fatal("invalid response accepted")
 			}
 		})
@@ -110,7 +110,7 @@ func TestResponseValidation(t *testing.T) {
 	m := fakeClient(t, func(*http.Request) (*http.Response, error) {
 		return httpReply(`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Cannot help"}]}]}`), nil
 	})
-	reply, err := m.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, nil)
+	reply, err := m.Respond(context.Background(), []domain.Message{{Role: domain.RoleUser, Content: "hello"}}, nil)
 	if err != nil || reply.Text != "Cannot help" {
 		t.Fatal(reply, err)
 	}
@@ -132,14 +132,14 @@ func TestModelFailuresAndInputValidation(t *testing.T) {
 					return r, nil
 				}
 			})
-			_, err := m.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, nil)
+			_, err := m.Respond(context.Background(), []domain.Message{{Role: domain.RoleUser, Content: "hello"}}, nil)
 			if err == nil || strings.Contains(err.Error(), "secret") || calls != 1 {
 				t.Fatal("unsafe error or retry", err, calls)
 			}
 		})
 	}
 	m := fakeClient(t, func(*http.Request) (*http.Response, error) { t.Fatal("invalid history made request"); return nil, nil })
-	for _, history := range [][]domain.Message{nil, {{Role: "agent", Content: " "}}, {{Role: "system", Content: "text"}}} {
+	for _, history := range [][]domain.Message{nil, {{Role: domain.RoleAgent, Content: " "}}, {{Role: "system", Content: "text"}}} {
 		if _, err := m.Respond(context.Background(), history, nil); err == nil {
 			t.Fatal("invalid history")
 		}
@@ -188,7 +188,7 @@ func TestSDKPreservesExchangeOrder(t *testing.T) {
 		{Output: []json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"first","name":"read_filter","arguments":"{}"}`)}, Results: []service.ToolOutput{{CallID: "first", Result: service.ToolResult{OK: true}}}},
 		{Output: []json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"second","name":"activate_filter","arguments":"{}"}`)}, Results: []service.ToolOutput{{CallID: "second", Result: service.ToolResult{Error: &service.ToolError{Code: "permission_denied", Message: "Permission required"}}}}},
 	}
-	if _, err := model.Respond(context.Background(), []domain.Message{{Role: "user", Content: "hello"}}, exchanges); err != nil {
+	if _, err := model.Respond(context.Background(), []domain.Message{{Role: domain.RoleUser, Content: "hello"}}, exchanges); err != nil {
 		t.Fatal(err)
 	}
 }
