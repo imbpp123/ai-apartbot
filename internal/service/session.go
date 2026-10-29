@@ -18,6 +18,7 @@ type ChatSession struct {
 	tools        *ToolOrchestration
 	conversation ConversationStore
 	ui           UI
+	output       Output
 	maxRounds    int
 	activation   activationText
 }
@@ -27,11 +28,15 @@ func NewChatSession(model Model, tools *ToolOrchestration, conversation Conversa
 		return nil, fmt.Errorf("max_rounds must be positive")
 	}
 
-	return &ChatSession{userID: tools.service.userID, model: model, tools: tools, conversation: conversation, ui: ui, maxRounds: maxRounds}, nil
+	return &ChatSession{userID: tools.service.userID, model: model, tools: tools, conversation: conversation, ui: ui, output: consoleOutput{ui}, maxRounds: maxRounds}, nil
 }
 
 func (s *ChatSession) Run(ctx context.Context) error {
-	if err := s.ui.Write(fmt.Sprintf("Apartbot: describe your filter. Use /help or /exit.\nUser ID: %s", s.userID)); err != nil {
+	if s.ui == nil {
+		return fmt.Errorf("console input is not configured")
+	}
+
+	if err := s.output.Write(ctx, fmt.Sprintf("Apartbot: describe your filter. Use /help or /exit.\nUser ID: %s", s.userID)); err != nil {
 		return err
 	}
 
@@ -58,22 +63,13 @@ func (s *ChatSession) Run(ctx context.Context) error {
 			break
 		}
 
-		switch {
-		case text == "/help":
-			err = s.ui.Write("Describe or change your filter. All fields are optional. After the complete summary, answer yes to activate, no to refuse, or enter changes. /exit ends the session.")
-		case text == "":
-			err = s.ui.Write("Please enter a message.")
-		case strings.HasPrefix(text, "/"):
-			err = s.ui.Write("Unknown command. Use /help or /exit.")
-		default:
-			err = s.handleMessage(ctx, text)
-		}
+		err = s.Handle(ctx, text)
 		if err != nil {
 			return err
 		}
 	}
 
-	return s.ui.Write("Goodbye.")
+	return s.output.Write(ctx, "Goodbye.")
 }
 
 func (s *ChatSession) say(ctx context.Context, text string) error {
@@ -82,7 +78,7 @@ func (s *ChatSession) say(ctx context.Context, text string) error {
 		return err
 	}
 
-	if err := s.ui.Write(text); err != nil {
+	if err := s.output.Write(ctx, text); err != nil {
 		return err
 	}
 
@@ -107,7 +103,7 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 	if pending && recognized {
 		messages := s.activation.messages()
 		if err := s.tools.ConfirmActivation(ctx, approved); err != nil {
-			return s.say(ctx, messages.failed+err.Error())
+			return s.say(ctx, messages.failed+"Please try again.")
 		}
 
 		if !approved {
@@ -138,7 +134,7 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 	for range s.maxRounds {
 		reply, err := s.model.Respond(ctx, history, technical)
 		if err != nil {
-			return s.ui.Write(err.Error())
+			return s.output.Write(ctx, "OpenAI request failed. Please try again.")
 		}
 
 		if len(reply.Calls) == 0 {
@@ -155,7 +151,7 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 
 		for _, call := range reply.Calls {
 			if seen[call.ID] {
-				return s.ui.Write("OpenAI repeated a tool call identifier.")
+				return s.output.Write(ctx, "OpenAI repeated a tool call identifier.")
 			}
 		}
 
@@ -187,4 +183,45 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 	}
 
 	return s.say(ctx, "Model tool round limit reached. Please send another message.")
+}
+
+// NewDialogue creates a session without a console input loop.
+func NewDialogue(model Model, tools *ToolOrchestration, conversation ConversationStore, output Output, maxRounds int) (*ChatSession, error) {
+	if maxRounds < 1 {
+		return nil, fmt.Errorf("max_rounds must be positive")
+	}
+
+	return &ChatSession{userID: tools.service.userID, model: model, tools: tools, conversation: conversation, output: output, maxRounds: maxRounds}, nil
+}
+
+func (s *ChatSession) Handle(ctx context.Context, text string) error {
+	text = strings.TrimSpace(text)
+
+	switch {
+	case text == "/help":
+		return s.output.Write(ctx, "Describe or change your filter. All fields are optional. After the complete summary, answer yes to activate, no to refuse, or enter changes. /exit ends the session.")
+	case text == "":
+		return s.output.Write(ctx, "Please enter a message.")
+	case strings.HasPrefix(text, "/"):
+		return s.output.Write(ctx, "Unknown command. Use /help or /exit.")
+	default:
+		return s.handleMessage(ctx, text)
+	}
+}
+
+func (s *ChatSession) ConfirmationPrompt(ctx context.Context) (string, error) {
+	pending, err := s.tools.ConfirmationPending(ctx)
+	if err != nil || !pending {
+		return "", err
+	}
+
+	return s.activation.messages().prompt, nil
+}
+
+type consoleOutput struct {
+	ui UI
+}
+
+func (o consoleOutput) Write(_ context.Context, text string) error {
+	return o.ui.Write(text)
 }

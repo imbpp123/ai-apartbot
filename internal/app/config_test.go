@@ -36,6 +36,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 	want := Config{
 		DatabaseURL: "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
+		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
 	}
 	if config != want {
@@ -57,6 +58,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 
 	want := Config{
 		DatabaseURL: "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
+		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
 	}
 	if config != want {
@@ -108,5 +110,33 @@ func TestLoadConfigMinimumValues(t *testing.T) {
 
 	if config.RequestTimeout != time.Nanosecond || config.MaxRetries != 0 || config.MaxOutputTokens != 1 || config.MaxToolCalls != 1 || config.MaxModelRounds != 1 {
 		t.Fatal("minimum valid settings were not applied")
+	}
+}
+
+func TestTelegramConfig(t *testing.T) {
+	env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "test-db", "TELEGRAM_BOT_TOKEN": " token ", "APARTBOT_MAX_CONCURRENT_TURNS": "2", "APARTBOT_USER_QUEUE_SIZE": "3"}
+	getenv := func(key string) string { return env[key] }
+	config, err := LoadTelegramConfig(getenv)
+	if err != nil || !config.Telegram || config.TelegramToken != "token" || config.MaxConcurrentTurns != 2 || config.UserQueueSize != 3 {
+		t.Fatal(config, err)
+	}
+
+	for _, key := range []string{"TELEGRAM_BOT_TOKEN", "APARTBOT_MAX_CONCURRENT_TURNS", "APARTBOT_USER_QUEUE_SIZE"} {
+		previous := env[key]
+		for _, value := range []string{"0", "-1", "bad"} {
+			if key == "TELEGRAM_BOT_TOKEN" {
+				value = " "
+			}
+			env[key] = value
+			if _, err := LoadTelegramConfig(getenv); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatal("invalid Telegram setting accepted", key, err)
+			}
+		}
+		env[key] = previous
+	}
+
+	env["TELEGRAM_BOT_TOKEN"] = ""
+	if _, err := LoadConfig(getenv); err != nil {
+		t.Fatal("console requires a Telegram token", err)
 	}
 }

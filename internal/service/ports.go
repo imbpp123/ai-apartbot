@@ -33,3 +33,13 @@ type UI interface {
 	Read(context.Context, string) (string, error)
 	Write(string) error
 }
+
+// Output sends a complete reply before returning success.
+type Output interface {
+	Write(context.Context, string) error
+}
+
+type TelegramUserStore interface {
+	GetByTelegramID(context.Context, string) (domain.User, error)
+	RegisterTelegram(context.Context, domain.User) (domain.User, error)
+}

@@ -16,15 +16,17 @@ import (
 	"apartbot/internal/domain"
 )
 
-const usage = "Usage: apartbot [chat] [--user-id UUID]"
+const usage = "Usage: apartbot [chat] [--user-id UUID] | apartbot telegram"
 
 type options struct {
-	userID uuid.UUID
-	help   bool
+	telegram bool
+	userID   uuid.UUID
+	help     bool
 }
 
 func (o *options) parse(args []string) error {
-	hasCommand := len(args) > 0 && args[0] == "chat"
+	o.telegram = len(args) > 0 && args[0] == "telegram"
+	hasCommand := len(args) > 0 && (args[0] == "chat" || o.telegram)
 	if hasCommand {
 		args = args[1:]
 	}
@@ -52,6 +54,10 @@ func (o *options) parse(args []string) error {
 	})
 	if !provided {
 		return nil
+	}
+
+	if o.telegram {
+		return fmt.Errorf("--user-id is only supported in console mode")
 	}
 
 	id, err := uuid.Parse(*rawID)
@@ -97,11 +103,16 @@ func (c command) run(ctx context.Context, args []string, getenv func(string) str
 		return 2
 	}
 	if opts.help {
-		_, _ = fmt.Fprintln(output, usage+"\nConfigure and activate a Berlin apartment filter.\n--user-id UUID: resume an existing user (UUID v4).")
+		_, _ = fmt.Fprintln(output, usage+"\nConfigure and activate a Berlin apartment filter.\ntelegram: start the Telegram bot.\n--user-id UUID: resume an existing user (UUID v4).")
 		return 0
 	}
 
-	config, err := app.LoadConfig(getenv)
+	loadConfig := app.LoadConfig
+	if opts.telegram {
+		loadConfig = app.LoadTelegramConfig
+	}
+
+	config, err := loadConfig(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(errors, "Error:", err)
 		return 1

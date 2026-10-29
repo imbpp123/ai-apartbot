@@ -1,7 +1,7 @@
 # Apartbot
 
-A local Go console application for configuring and activating apartment search
-filters in Berlin. Uses Go 1.27.3 and the OpenAI Go SDK v3.89.0 with the Responses API.
+A Go application with console and Telegram chats for configuring and activating
+apartment search filters in Berlin. Uses Go 1.27.3 and the OpenAI Go SDK v3.89.0 with the Responses API.
 
 ## Run
 
@@ -64,7 +64,86 @@ history. The next model turn includes the saved history, and filter tools read
 the saved editable and active filters. Old messages are not replayed in the terminal.
 Users, filters and history survive process restarts. Activation permission stays
 local to each session and requires a new summary and confirmation after restart.
-Telegram identity lookup is not connected yet.
+Telegram mode finds the same user by their numeric Telegram ID.
+
+## Telegram bot
+
+Create a bot with `@BotFather` and set `TELEGRAM_BOT_TOKEN` in `.env`. Use one bot
+instance per token. Only private text chats are supported. Channel reading and
+personal Telegram account login are not included.
+
+```sh
+make setup
+docker compose up -d --wait
+make migrate-up
+make telegram
+```
+
+For the compiled binary, supply process environment settings and run
+`./bin/apartbot telegram`. Console commands remain `make run` and
+`./bin/apartbot chat --user-id UUID`. The user flag is only for console mode.
+`./bin/apartbot telegram --help` works without credentials.
+
+Telegram requires `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL` and
+`TELEGRAM_BOT_TOKEN`. Optional settings:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `APARTBOT_MAX_CONCURRENT_TURNS` | `4` | Maximum chat turns running at once; positive integer |
+| `APARTBOT_USER_QUEUE_SIZE` | `16` | Waiting messages per user; positive integer |
+
+The bot uses long polling, so it needs outgoing HTTPS access but no public server.
+Startup checks the bot token and rejects an active webhook. Remove an old webhook
+before switching the same bot to polling. Token and database credentials are not
+printed in bot errors or logs.
+
+- The first private text message creates a missing user and is processed right
+  after a short introduction from the bot. No `/start` is required, and the user
+  does not need to resend the message.
+- `/start` is optional: it creates or resumes a user and introduces the bot. Repeated
+  `/start` keeps the active dialogue and its pending confirmation.
+- The introduction explains the bot’s purpose, supported search conditions,
+  confirmation and commands, with an example request. It uses the Telegram account
+  language: Russian or German, with English for other or missing language codes.
+  Known users do not get it again unless they send `/start`.
+- `/help` shows the dialogue instructions.
+- `/exit` closes this user's dialogue in the current process. `/start` opens it
+  again. Filters and history stay in PostgreSQL; the active filter is not disabled.
+- Known users resume their saved filters and history by sending a message,
+  including after a bot restart. A failed database lookup or registration returns
+  a retry notice; the message is not sent to the model before registration succeeds.
+- Other chat types are ignored. Files, photos and voice messages get a text-only
+  notice; a missing user is also registered on that first attachment or command
+  (except `/exit`, which only closes the dialogue). Long replies are split into
+  plain text messages without Markdown parsing.
+
+Model replies use short plain text paragraphs. Information comes first, then an
+empty line and a follow-up question in its own final paragraph, when needed.
+After saving conditions, the final paragraph offers both editing and moving on to
+activation, with a clear action word such as "activate". The same choice is offered
+after an unsupported condition when the saved filter is valid; ambiguous supported
+conditions are clarified first. A request to activate shows the complete summary
+and still needs a separate confirmation.
+The shared model prompt also applies this layout in console mode. Paragraph breaks
+are kept in Telegram replies and saved history. Rebuild and restart after changing
+the embedded prompt.
+
+Users have separate dialogue and activation state. Messages run in order per user;
+different users can run in parallel. An overflowing queue drops new messages and
+sends a notice after the current turn. Wait for the reply and resend skipped text.
+Telegram 429 errors use `retry_after`, with at most three send attempts. Other
+send errors are not retried because the server may already have accepted the reply.
+Blocked chats are skipped until a new `/start` in this process.
+
+Data survive restarts, but queues, recent update IDs, stopped/blocked flags and
+activation permission stay in memory. Activation requires a new summary after a
+restart or failed delivery. Duplicate updates are ignored within a bounded window
+of 4096 private updates per process. Polling can acknowledge updates before their
+turn is saved; an abrupt stop can lose queued input. This is not a durable message
+queue and does not provide exactly-once delivery. Sessions are kept until shutdown.
+Do not edit the same user through console and Telegram at the same time, or run
+multiple writers for the same user. Database concurrency does not coordinate
+in-memory session permission between processes.
 
 ## Local PostgreSQL
 
@@ -142,6 +221,7 @@ next numbered SQL file with `-- +goose Up` and `-- +goose Down` sections instead
 The schema contains:
 
 - `users`: UUID primary key and optional `telegram_id` stored as `TEXT`.
+  The Telegram ID is used both for account lookup and private message delivery.
   Multiple `NULL` and empty values are allowed; nonempty values must be unique.
 - `filters`: UUID primary key generated on first insert, a user foreign key and a
   unique `(user_id, state)` pair. All five filter conditions are optional; range
@@ -156,7 +236,12 @@ The schema contains:
 Filters and messages reference their user and are deleted when that user is
 deleted. A conversation is the user's ordered message history, so there is no
 separate conversation table. Repositories use direct parameterized SQL through
-pgx, with no ORM. Telegram account lookup is not implemented yet.
+pgx, with no ORM. Telegram registration uses an atomic upsert on the existing Telegram ID index.
+It keeps the original UUID on repeated registration. Private chat IDs match user
+IDs, so no second delivery ID is stored. Migration 00005 removes the redundant
+`telegram_chat_id` column added by 00004. Run `make migrate-up` to update an existing
+database; users, Telegram IDs, filters and history are kept. A rollback restores
+only the nullable column, not its old values.
 
 PostgreSQL integration tests cover migrations, repositories and application wiring.
 They use unique temporary schemas and remove only those schemas after the tests.
@@ -181,6 +266,7 @@ Without `TEST_DATABASE_URL`, regular tests skip PostgreSQL integration checks.
 - `internal/adapters/openai`: OpenAI SDK client, tool schemas, Responses API mapping,
   response validation and embedded prompt.
 - `internal/adapters/console`: console input and output.
+- `internal/adapters/telegrambot`: bot polling, per-user queues and reply delivery.
 - `internal/app`: configuration and dependency assembly.
 
 The CLI loads `app.Config` from the environment and passes it to
@@ -255,14 +341,18 @@ make check
 make coverage
 ```
 
-Unit tests use fake repositories, models and an in-memory HTTP transport. No API
+Unit tests use fake repositories, models and an in-memory HTTP transport. Telegram
+checks include commands, queues, duplicate updates, Unicode message splitting,
+rate limits, delivery errors, cancellation and private logs. No API
 key or running database is needed for unit tests after modules and the Go toolchain
 have been downloaded. Tests cover filter
 validation, copies, partial updates, permission, tool budgets, response parsing,
 SDK requests, CLI and dialogue behavior. They also check dependency direction and
 typed partial updates without JSON or an SDK. `make test-integration` additionally
 checks PostgreSQL persistence across connections, ownership, nullable fields,
-atomic upserts, cancellation and a full save/prepare/activate dialogue with a fake model.
+atomic upserts, cancellation and full console and Telegram save/prepare/activate dialogues with fake HTTP responses.
+They also check first-message registration and processing without `/start`,
+concurrent Telegram registration, delivery using the Telegram user ID, and removal of the redundant column without losing user data.
 
 See [architecture](docs/architecture.md) and [implementation plan](docs/plan.md).
 Official versions: [Go releases](https://go.dev/dl/) and

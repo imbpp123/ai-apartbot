@@ -1,9 +1,24 @@
 # Implementation plan
 
-The Go console application is implemented. See [architecture](architecture.md)
+Console and Telegram bot chats are implemented. See [architecture](architecture.md)
 for package boundaries and behavior.
 
 Completed:
+
+- Telegram bot mode using go-telegram/bot and long polling, with token checks,
+  context cancellation and per-user bounded queues.
+- Shared single-message dialogue logic with the working console input loop.
+- Automatic registration on the first message, followed by processing the same
+  text without `/start`; lookup and registration errors stop the turn.
+- A localized introduction on `/start` and automatic registration, with a search
+  example and confirmation steps; the first requirements are still processed.
+- Atomic Telegram user registration and UUID reuse, with one Telegram ID for both
+  lookup and private message delivery.
+- Migration 00005 removes the redundant delivery ID while keeping user data.
+- Separate user sessions and activation permission, plain text Unicode chunks,
+  bounded duplicate detection and rate-limit retries.
+- Telegram CLI/configuration, Make target, unit tests and a PostgreSQL dialogue
+  integration test with fake Telegram and OpenAI HTTP responses.
 
 - Goose SQL migrations for users, editable/active filters and message history,
   a standalone migration command, and an optional string Telegram ID on users.
@@ -38,3 +53,10 @@ repository persistence, nullable fields, ownership, concurrent upserts and a ful
 application dialogue with a fake model in temporary schemas.
 They also check session resumption, rejection of missing users, and fresh
 activation permission after restart.
+
+## Telegram limits
+
+Run one bot instance and one writer per user. Queues, duplicate IDs and session
+permission are held in memory. Queued updates can be lost on a crash after the SDK
+confirms them. Durable inbox/outbox delivery and multiple bot replicas are not
+implemented. Personal account login and channel reading remain out of scope.

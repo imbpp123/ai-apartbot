@@ -188,3 +188,40 @@ func TestChatHelpWithoutConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestTelegramCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		token   string
+		code    int
+		created bool
+	}{
+		{"help", []string{"telegram", "--help"}, "", 0, false},
+		{"missing token", []string{"telegram"}, "", 1, false},
+		{"run", []string{"telegram"}, "123:token", 0, true},
+		{"user flag", []string{"telegram", "--user-id", "00000000-0000-4000-8000-000000000001"}, "123:token", 2, false},
+		{"extra command", []string{"telegram", "chat"}, "123:token", 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output, errorOutput bytes.Buffer
+			created := false
+			instance := &fakeApplication{output: &output}
+			cli := command{newApplication: func(_ context.Context, config app.Config, _ io.Reader, _ io.Writer) (application, error) {
+				created = true
+				if !config.Telegram || config.TelegramToken != tc.token || config.UserID != uuid.Nil {
+					t.Fatal("wrong Telegram configuration", config.Telegram)
+				}
+				return instance, nil
+			}}
+			env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "test-db", "TELEGRAM_BOT_TOKEN": tc.token}
+			code := cli.run(t.Context(), tc.args, func(key string) string { return env[key] }, strings.NewReader(""), &output, &errorOutput)
+			if code != tc.code || created != tc.created || instance.closed != tc.created {
+				t.Fatal(code, created, output.String(), errorOutput.String())
+			}
+			if tc.name == "missing token" && !strings.Contains(errorOutput.String(), "TELEGRAM_BOT_TOKEN") {
+				t.Fatal("token validation was not reported")
+			}
+		})
+	}
+}

@@ -274,3 +274,31 @@ func TestPostgresConversationErrors(t *testing.T) {
 		t.Fatalf("append error lost: %v", err)
 	}
 }
+
+func TestTelegramUserRepository(t *testing.T) {
+	user := domain.User{ID: testUserID, TelegramID: "12345678901"}
+	db := &databaseStub{row: rowStub{values: []any{user.ID, user.TelegramID}}}
+	repo := NewPostgresUserRepository(db)
+	got, err := repo.RegisterTelegram(t.Context(), user)
+	if err != nil || got != user || db.calls[0].ctx != t.Context() || !reflect.DeepEqual(db.calls[0].args, []any{user.ID.String(), user.TelegramID}) {
+		t.Fatal("registration parameters were lost", got, err, db.calls)
+	}
+	got, err = repo.GetByTelegramID(t.Context(), user.TelegramID)
+	if err != nil || got != user || db.calls[1].args[0] != user.TelegramID {
+		t.Fatal("Telegram lookup failed", got, err)
+	}
+
+	for _, failure := range []error{pgx.ErrNoRows, context.Canceled, errors.New("database failed")} {
+		db.row = rowStub{err: failure}
+		want := failure
+		if errors.Is(failure, pgx.ErrNoRows) {
+			want = domain.ErrUserNotFound
+		}
+		if _, err := repo.GetByTelegramID(t.Context(), user.TelegramID); !errors.Is(err, want) {
+			t.Fatal("lookup error lost", err)
+		}
+		if _, err := repo.RegisterTelegram(t.Context(), user); !errors.Is(err, failure) {
+			t.Fatal("registration error lost", err)
+		}
+	}
+}

@@ -15,15 +15,17 @@ import (
 
 	"apartbot/internal/adapters/console"
 	openaiadapter "apartbot/internal/adapters/openai"
+	"apartbot/internal/adapters/telegrambot"
 	"apartbot/internal/domain"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
 
 type Application struct {
-	session *service.ChatSession
-	users   service.UserStore
-	db      *pgxpool.Pool
+	telegram *telegrambot.Runtime
+	session  *service.ChatSession
+	users    service.UserStore
+	db       *pgxpool.Pool
 }
 
 func NewApplication(ctx context.Context, config Config, input io.Reader, output io.Writer) (*Application, error) {
@@ -64,6 +66,10 @@ func newApplication(ctx context.Context, config Config, input io.Reader, output 
 		return nil, err
 	}
 
+	if config.Telegram {
+		return newTelegramApplication(config, users, filterStore, conversation, random, output)
+	}
+
 	userService := service.NewUserService(users, random)
 	var user domain.User
 	var err error
@@ -101,6 +107,10 @@ func newApplication(ctx context.Context, config Config, input io.Reader, output 
 }
 
 func (a Application) Run(ctx context.Context) error {
+	if a.telegram != nil {
+		return a.telegram.Run(ctx)
+	}
+
 	return a.session.Run(ctx)
 }
 

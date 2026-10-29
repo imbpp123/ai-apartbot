@@ -552,3 +552,16 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 		t.Fatal("confirmation was sent to the model")
 	}
 }
+
+func TestChatKeepsReplyParagraphs(t *testing.T) {
+	text := "Сохранено: 1 комната, до 1500 евро в месяц.\n\nХотите добавить или изменить что-нибудь ещё?"
+	model := &scriptedModel{replies: []ModelReply{{Text: text}}}
+	_, _, history, ui := runChat(t, []string{"one room, up to 1500"}, model, 6, 8)
+	if !slices.Contains(ui.output, text) {
+		t.Fatal("paragraph breaks changed in the reply", ui.output)
+	}
+	messages := readHistory(t, history, testUserID)
+	if len(messages) != 2 || messages[1].Role != domain.RoleAgent || messages[1].Content != text {
+		t.Fatal("paragraph breaks changed in saved history", messages)
+	}
+}

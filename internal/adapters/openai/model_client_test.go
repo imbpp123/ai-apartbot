@@ -221,3 +221,36 @@ func TestSDKPreservesExchangeOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSDKPreservesReplyParagraphs(t *testing.T) {
+	for _, text := range []string{
+		"Сохранено: 1 комната, до 1500 евро в месяц.\n\nХотите добавить или изменить что-нибудь ещё?",
+		"Saved: 1 room, up to 1500 euros per month.\n\nWould you like to add or change anything else?",
+		"Gespeichert: 1 Zimmer, bis 1500 Euro im Monat.\n\nMöchten Sie etwas ergänzen oder ändern?",
+	} {
+		model := fakeClient(t, func(request *http.Request) (*http.Response, error) {
+			var body struct {
+				Input []struct {
+					Content string `json:"content"`
+				} `json:"input"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if len(body.Input) != 2 || body.Input[0].Content != text {
+				t.Fatal("history paragraph breaks changed", body.Input)
+			}
+
+			encoded, err := json.Marshal(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return httpReply(strings.Replace(textResponse, `"Answer"`, string(encoded), 1)), nil
+		})
+		history := []domain.Message{{Role: domain.RoleAgent, Content: text}, {Role: domain.RoleUser, Content: "Continue"}}
+		reply, err := model.Respond(t.Context(), history, nil)
+		if err != nil || reply.Text != text {
+			t.Fatal("reply paragraph breaks changed", reply.Text, err)
+		}
+	}
+}

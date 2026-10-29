@@ -1,6 +1,6 @@
 # Architecture
 
-Apartbot is a Go console application. Users, filters and conversation history are
+Apartbot has console and Telegram chat transports. Users, filters and conversation history are
 stored in PostgreSQL using direct SQL queries through pgx.
 
 ## Packages
@@ -15,6 +15,7 @@ stored in PostgreSQL using direct SQL queries through pgx.
 - `internal/repository`: PostgreSQL storage implementations.
 - `internal/adapters/openai`: OpenAI SDK, Responses API mapping, tool schemas and prompt.
 - `internal/adapters/console`: console input and output.
+- `internal/adapters/telegrambot`: bot updates, per-user queues and Telegram delivery.
 
 Dependencies point inward. Domain and services use `github.com/google/uuid` for
 UUID values; other external dependencies are not allowed in these layers. Services
@@ -39,7 +40,7 @@ Missing users and lookup errors stop startup without creating another user.
 The selected UUID is printed at startup and passed to the filter service and
 conversation store. Saved history is included in the next model turn, and tools
 read the saved editable and active filters for that user. Data stored in PostgreSQL
-survive process restarts. Telegram identity mapping is outside this change.
+survive process restarts. Telegram mode resumes users through their numeric Telegram ID, not a username.
 
 Filter and conversation repositories use `uuid.UUID` keys. Each user has one editable
 filter, one optional active filter and one history. At the service boundary, missing
@@ -122,6 +123,17 @@ calls, including failures. Tool failures return structured error codes.
 `internal/adapters/openai/prompts/system.txt` is embedded at build time. Rebuild
 when it changes. Tests check that the embedded prompt is not empty and uses valid UTF-8.
 
+The shared model prompt asks for short plain text paragraphs, with information
+first and a follow-up question in a separate final paragraph after one empty line.
+The OpenAI adapter, chat session and Telegram sender keep these paragraph breaks.
+The final paragraph offers editing or moving on to activation after saved conditions,
+including after an unsupported condition when the saved filter is valid. Supported
+conditions that are ambiguous or conflicting must be clarified first. A user's
+request to activate starts `prepare_activation`; activation still needs a separate
+confirmation after the complete summary.
+These rules are part of the prompt; the application does not guess sentence
+boundaries or rewrite model prose. Canonical filter summaries keep their existing line layout.
+
 Requests use `store=false` and `parallel_tool_calls=false`. Stored agent messages
 map to the assistant API role. Response output items, including reasoning, stay
 within the current tool loop and are not stored in conversation history.
@@ -141,3 +153,63 @@ changes survive model errors within the process. `/exit`, EOF and Ctrl+C end the
 session. PostgreSQL data survive process restarts. Session and permission state
 remain local to each chat; a read failure during an activation check clears permission.
 Resuming a user does not restore a prepared summary or activation permission.
+
+## Telegram transport
+
+`apartbot telegram` uses `github.com/go-telegram/bot` with long polling. Startup
+checks authentication and rejects an active webhook. Unauthorized or conflicting
+polling stops the runtime; other polling errors use the library reconnect loop.
+A single synchronous library handler dispatches updates in their received order.
+Only private messages from human users with matching sender/chat IDs are accepted.
+
+When no dialogue is active, the adapter looks up the user by Telegram ID. Only
+`domain.ErrUserNotFound` triggers registration; other lookup errors stop the turn.
+The bot introduces itself after registration, then passes the first text message
+to the new dialogue in the same turn. The user does not need to resend it. Commands and attachments use their normal handlers after
+registration; `/exit` only closes the dialogue. A known user keeps the same UUID,
+filters and history. Explicit `/exit` and blocked chats still require `/start` to
+resume within the current process.
+
+`TelegramUserService` owns a narrow `TelegramUserStore` interface. Registration
+creates a candidate UUID and calls a single PostgreSQL upsert on the partial unique
+Telegram ID index. On a conflict it keeps the existing UUID and Telegram ID.
+The same numeric Telegram ID is used for lookup and private replies; the adapter
+checks that the incoming private chat ID matches the sender ID. There is no
+separate delivery ID. Empty Telegram IDs remain valid for console users.
+Migration 00005 removes the redundant `telegram_chat_id` column added by 00004
+without changing users, filters or history. Its rollback adds a nullable column
+without restoring the dropped values. Applied migrations remain unchanged.
+
+`ChatSession.Handle` processes one message. `NewDialogue` needs only an `Output`
+with a context-aware `Write`; `NewChatSession` keeps the existing console UI loop.
+Only `app` builds concrete repositories, model adapters and per-user sessions.
+Each Telegram session has its own filter service, tool state and permission guard.
+The confirmation question is sent after the summary. A failed reply or history
+write drops the Telegram session, so a later confirmation needs a new summary.
+Each `/start` sends the same introduction and keeps a healthy session; `/exit`
+drops it without deleting data. The introduction is static text selected from the
+Telegram account language (Russian, German, or English as the fallback). It explains
+the purpose, search conditions, confirmation and commands, with an example request.
+It does not call the model or enter the saved conversation history. If delivery
+fails, the first message is not sent to the model. Existing users resume without
+an introduction unless they send `/start`.
+
+A worker owns a bounded queue for each private chat. Workers and session state live
+until process shutdown. A shared semaphore limits concurrent turns. Queue overflow
+drops new input and sends one notice after processing a turn. The dispatcher keeps
+a bounded window of recent update IDs to ignore duplicate updates in this process.
+PostgreSQL repositories use the shared pool without extra in-memory repositories.
+
+The sender uses plain text chunks of at most 4096 UTF-16 units, preserving Unicode
+characters. It reserves one send per second per chat and at most 25 sends per
+second globally. Only explicit 429 errors are retried (up to three attempts using
+`retry_after`). Network errors have no automatic retry because delivery may already
+have happened. A 403 marks the current worker as blocked until `/start`.
+Logs and user-facing runtime errors do not include raw SDK or database errors.
+
+Shutdown cancels polling, model/database requests, send waits and workers before
+closing PostgreSQL. Queued input is not durable: the SDK can confirm updates before
+the application saves a turn. No exactly-once guarantee is made for crashes.
+Use one bot process and one active writer per internal user. Console access with
+`--user-id` is still supported, but simultaneous console and bot edits for the same
+user are outside this session model. Channel reading is not part of this adapter.

@@ -97,7 +97,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
-	if err != nil || len(results) != 3 {
+	if err != nil || len(results) != 5 {
 		t.Fatalf("apply migrations: results %v, error %v", results, err)
 	}
 
@@ -116,7 +116,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 
 	statuses, err := provider.Status(d.ctx)
-	if err != nil || len(statuses) != 3 {
+	if err != nil || len(statuses) != 5 {
 		t.Fatalf("status: %v, error %v", statuses, err)
 	}
 
@@ -126,7 +126,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		}
 	}
 
-	for version := int64(3); version > 0; version-- {
+	for version := int64(5); version > 0; version-- {
 		result, err := provider.Down(d.ctx)
 		if err != nil || result.Source.Version != version {
 			t.Fatalf("rollback %d: result %v, error %v", version, result, err)
@@ -144,7 +144,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected empty rollback error: %v", err)
 	}
 
-	if results, err := provider.Up(d.ctx); err != nil || len(results) != 3 {
+	if results, err := provider.Up(d.ctx); err != nil || len(results) != 5 {
 		t.Fatalf("apply after rollback: results %v, error %v", results, err)
 	}
 }
@@ -278,5 +278,77 @@ func TestPostgresMigrationLock(t *testing.T) {
 	var exists bool
 	if err := d.db.QueryRowContext(d.ctx, "SELECT to_regclass('users') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("blocked migration changed the schema: exists %v, error %v", exists, err)
+	}
+}
+
+func TestTelegramChatMigrationPreservesUsers(t *testing.T) {
+	d := newTestDatabase(t)
+	provider := d.provider(t)
+	if _, err := provider.UpTo(d.ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	d.exec(t, "INSERT INTO users (id, telegram_id) VALUES ($1, '42')", id)
+	d.exec(t, "INSERT INTO messages (user_id, role, content) VALUES ($1, 'user', 'Saved')", id)
+	if _, err := provider.UpTo(d.ctx, 4); err != nil {
+		t.Fatal(err)
+	}
+
+	var chatID *int64
+	var telegramID string
+	if err := d.db.QueryRowContext(d.ctx, "SELECT telegram_id, telegram_chat_id FROM users WHERE id = $1", id).Scan(&telegramID, &chatID); err != nil || telegramID != "42" || chatID != nil {
+		t.Fatal("migration changed the old user", telegramID, chatID, err)
+	}
+	d.exec(t, "UPDATE users SET telegram_chat_id = 42 WHERE id = $1", id)
+	if _, err := provider.Down(d.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := d.db.QueryRowContext(d.ctx, "SELECT count(*) FROM messages WHERE user_id = $1", id).Scan(&count); err != nil || count != 1 {
+		t.Fatal("rollback removed user history", count, err)
+	}
+}
+
+func TestDropTelegramChatIDPreservesData(t *testing.T) {
+	d := newTestDatabase(t)
+	provider := d.provider(t)
+	if _, err := provider.UpTo(d.ctx, 4); err != nil {
+		t.Fatal(err)
+	}
+	userID := uuid.NewString()
+	d.exec(t, "INSERT INTO users (id, telegram_id, telegram_chat_id) VALUES ($1, '42', 42)", userID)
+	d.exec(t, "INSERT INTO users (id) VALUES ($1)", uuid.NewString())
+	d.exec(t, "INSERT INTO users (id, telegram_id) VALUES ($1, '12345678901234567890')", uuid.NewString())
+	d.exec(t, "INSERT INTO filters (id, user_id, state, price_max) VALUES (gen_random_uuid(), $1, 'editable', 900)", userID)
+	d.exec(t, "INSERT INTO messages (user_id, role, content) VALUES ($1, 'user', 'Saved')", userID)
+
+	for _, phase := range []string{"up", "down", "up"} {
+		if phase == "down" {
+			if _, err := provider.Down(d.ctx); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := provider.Up(d.ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		var exists bool
+		if err := d.db.QueryRowContext(d.ctx, `SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'telegram_chat_id'
+		)`).Scan(&exists); err != nil || exists != (phase == "down") {
+			t.Fatal("wrong Telegram schema after migration", phase, exists, err)
+		}
+
+		var telegramID, content string
+		var price, count int
+		if err := d.db.QueryRowContext(d.ctx, `
+			SELECT users.telegram_id, filters.price_max, messages.content
+			FROM users JOIN filters ON filters.user_id = users.id JOIN messages ON messages.user_id = users.id
+			WHERE users.id = $1`, userID).Scan(&telegramID, &price, &content); err != nil || telegramID != "42" || price != 900 || content != "Saved" {
+			t.Fatal("migration changed user data", phase, telegramID, price, content, err)
+		}
+		if err := d.db.QueryRowContext(d.ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
+			t.Fatal("migration removed users", phase, count, err)
+		}
 	}
 }

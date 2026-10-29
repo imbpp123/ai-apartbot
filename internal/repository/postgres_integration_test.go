@@ -289,3 +289,72 @@ func TestPostgresFilterConcurrentUpsert(t *testing.T) {
 		t.Fatal("concurrent upsert created duplicate filters", count, err)
 	}
 }
+
+func TestPostgresTelegramRegistration(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	users := NewPostgresUserRepository(db.pool)
+	var group sync.WaitGroup
+	results := make(chan domain.User, 8)
+	failures := make(chan error, 8)
+	for range 8 {
+		group.Go(func() {
+			user, err := users.RegisterTelegram(t.Context(), domain.User{ID: uuid.New(), TelegramID: "12345678901"})
+			results <- user
+			failures <- err
+		})
+	}
+	group.Wait()
+	close(results)
+	close(failures)
+	for err := range failures {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var id uuid.UUID
+	for user := range results {
+		if id == uuid.Nil {
+			id = user.ID
+		}
+		if user.ID != id || user.TelegramID != "12345678901" {
+			t.Fatal("concurrent registration created different users", user)
+		}
+	}
+
+	var count int
+	var telegramID string
+	if err := db.pool.QueryRow(t.Context(), "SELECT count(*), max(telegram_id) FROM users").Scan(&count, &telegramID); err != nil || count != 1 || telegramID != "12345678901" {
+		t.Fatal("registration lost the Telegram ID", count, telegramID, err)
+	}
+
+	filters := NewPostgresFilterRepository(db.pool)
+	if err := filters.SaveEditable(t.Context(), id, domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(900)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewPostgresConversationRepository(db.pool).Append(t.Context(), id, domain.Message{Role: domain.RoleUser, Content: "Hello"}); err != nil {
+		t.Fatal(err)
+	}
+
+	pool, err := pgxpool.NewWithConfig(t.Context(), db.config.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	resumed, err := NewPostgresUserRepository(pool).RegisterTelegram(t.Context(), domain.User{ID: uuid.New(), TelegramID: "12345678901"})
+	if err != nil || resumed.ID != id {
+		t.Fatal("registration did not resume the saved user", resumed, err)
+	}
+	if got, err := NewPostgresUserRepository(pool).GetByTelegramID(t.Context(), "12345678901"); err != nil || got != resumed {
+		t.Fatal("identity lookup failed after reconnect", got, err)
+	}
+	if filter := readEditable(t, NewPostgresFilterRepository(pool), id); filter.Price == nil || *filter.Price.Max != 900 {
+		t.Fatal("registration reset the filter")
+	}
+	if history := readHistory(t, NewPostgresConversationRepository(pool), id); len(history) != 1 {
+		t.Fatal("registration reset history")
+	}
+	if _, err := users.GetByTelegramID(t.Context(), "missing"); !errors.Is(err, domain.ErrUserNotFound) {
+		t.Fatal("missing Telegram user was accepted", err)
+	}
+}

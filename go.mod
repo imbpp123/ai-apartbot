@@ -3,6 +3,7 @@ module apartbot
 go 1.27.3
 
 require (
+	github.com/go-telegram/bot v1.27.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/openai/openai-go/v3 v3.89.0
