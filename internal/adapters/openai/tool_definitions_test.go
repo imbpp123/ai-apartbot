@@ -3,6 +3,7 @@ package openai
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"apartbot/internal/domain"
@@ -86,6 +87,7 @@ func TestToolSchema(t *testing.T) {
 		for _, name := range []string{"rooms", "price", "space"} {
 			t.Run(name, func(t *testing.T) {
 				var bounds struct {
+					Description          string
 					Type                 []string
 					Required             []string
 					AdditionalProperties bool
@@ -101,6 +103,22 @@ func TestToolSchema(t *testing.T) {
 				}
 				if err := json.Unmarshal(d.Parameters.Properties[name], &bounds); err != nil {
 					t.Fatal(err)
+				}
+
+				if name == "rooms" {
+					for _, rule := range []string{
+						`two rooms means {"min":2,"max":2}`,
+						`A count without a range qualifier is exact`,
+						`do not ask whether it means from or up to`,
+						`From 2 means {"min":2}`,
+						`up to 2 means {"max":2}`,
+						`2 to 3 means {"min":2,"max":3}`,
+						`an exact count replaces both old bounds`,
+					} {
+						if !strings.Contains(bounds.Description, rule) {
+							t.Fatalf("room description is missing a rule: %s", rule)
+						}
+					}
 				}
 
 				if !slices.Equal(bounds.Type, []string{"object", "null"}) || bounds.AdditionalProperties || bounds.Required == nil || len(bounds.Required) != 0 {

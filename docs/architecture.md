@@ -74,12 +74,15 @@ replaces the condition fields without changing the existing UUID. Editable and
 active filters stay independent. Reads and writes preserve canonical district
 set semantics and do not expose shared mutable values.
 
-Repository methods accept a context and return errors. Single-row reads map
+Repository methods accept a context and return errors. Single-row reads return
+structures by value, including active filters. They map
 `pgx.ErrNoRows` to `domain.ErrUserNotFound` or `domain.ErrFilterNotFound` and add
 context with `%w`. Callers use `errors.Is`; services do not depend on pgx errors.
 The filter service converts only `ErrFilterNotFound` to its empty or inactive
-default. Other read failures and cancellation propagate through their original
-error chain instead of returning empty data. A missing active row differs from an existing
+default. `FilterService.ReadActive` returns an optional pointer: nil for an absent
+filter and a non-nil pointer for every saved active filter, including an empty one.
+Other read failures and cancellation propagate through their original error chain;
+`ReadActive` returns nil on these errors. A missing active row differs from an existing
 active row with no conditions. Histories use `WHERE user_id = $1 ORDER BY id`.
 Unit tests use local store stubs defined in `_test.go` files. Application code
 contains no in-memory repository implementations.

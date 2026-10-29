@@ -26,11 +26,14 @@ func readEditable(t *testing.T, store FilterStore, id uuid.UUID) domain.Apartmen
 func readActive(t *testing.T, store FilterStore, id uuid.UUID) *domain.ApartmentFilter {
 	t.Helper()
 	f, err := store.ReadActive(t.Context(), id)
-	if err != nil && !errors.Is(err, domain.ErrFilterNotFound) {
+	if errors.Is(err, domain.ErrFilterNotFound) {
+		return nil
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	return f
+	return &f
 }
 
 func readHistory(t *testing.T, store ConversationStore, id uuid.UUID) []domain.Message {
@@ -71,9 +74,9 @@ func (s *readFailingStore) ReadEditable(ctx context.Context, id uuid.UUID) (doma
 	return s.filterStoreStub.ReadEditable(ctx, id)
 }
 
-func (s *readFailingStore) ReadActive(ctx context.Context, id uuid.UUID) (*domain.ApartmentFilter, error) {
+func (s *readFailingStore) ReadActive(ctx context.Context, id uuid.UUID) (domain.ApartmentFilter, error) {
 	if s.activeError != nil {
-		return nil, s.activeError
+		return domain.ApartmentFilter{}, s.activeError
 	}
 
 	return s.filterStoreStub.ReadActive(ctx, id)
@@ -156,7 +159,7 @@ func TestFilterServicePreservesOtherReadErrors(t *testing.T) {
 			t.Fatal("editable read error was hidden", err)
 		}
 
-		if _, err := s.ReadActive(t.Context()); !errors.Is(err, want) {
+		if f, err := s.ReadActive(t.Context()); f != nil || !errors.Is(err, want) {
 			t.Fatal("active read error was hidden", err)
 		}
 	}

@@ -20,15 +20,10 @@ func NewPostgresFilterRepository(db rowDatabase) *PostgresFilterRepository {
 }
 
 func (r *PostgresFilterRepository) ReadEditable(ctx context.Context, id uuid.UUID) (domain.ApartmentFilter, error) {
-	f, err := r.read(ctx, id, "editable")
-	if err != nil {
-		return domain.ApartmentFilter{}, err
-	}
-
-	return *f, nil
+	return r.read(ctx, id, "editable")
 }
 
-func (r *PostgresFilterRepository) ReadActive(ctx context.Context, id uuid.UUID) (*domain.ApartmentFilter, error) {
+func (r *PostgresFilterRepository) ReadActive(ctx context.Context, id uuid.UUID) (domain.ApartmentFilter, error) {
 	return r.read(ctx, id, "active")
 }
 
@@ -40,7 +35,7 @@ func (r *PostgresFilterRepository) SaveActive(ctx context.Context, id uuid.UUID,
 	return r.save(ctx, id, "active", f)
 }
 
-func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state string) (*domain.ApartmentFilter, error) {
+func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state string) (domain.ApartmentFilter, error) {
 	var f domain.ApartmentFilter
 	var rooms, price, space domain.IntRange
 	err := r.db.QueryRow(ctx, `
@@ -48,10 +43,10 @@ func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state
 		FROM filters WHERE user_id = $1 AND state = $2`, id.String(), state).
 		Scan(&f.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &f.Location, &space.Min, &space.Max)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("read %s filter for user %s: %w", state, id, domain.ErrFilterNotFound)
+		return domain.ApartmentFilter{}, fmt.Errorf("read %s filter for user %s: %w", state, id, domain.ErrFilterNotFound)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read %s filter: %w", state, err)
+		return domain.ApartmentFilter{}, fmt.Errorf("read %s filter: %w", state, err)
 	}
 
 	if rooms.Min != nil || rooms.Max != nil {
@@ -64,8 +59,7 @@ func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state
 		f.Space = &space
 	}
 
-	copy := f.Clone()
-	return &copy, nil
+	return f.Clone(), nil
 }
 
 func (r *PostgresFilterRepository) save(ctx context.Context, id uuid.UUID, state string, f domain.ApartmentFilter) error {

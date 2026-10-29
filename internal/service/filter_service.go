@@ -40,8 +40,11 @@ func (s *FilterService) ReadActive(ctx context.Context) (*domain.ApartmentFilter
 	if errors.Is(err, domain.ErrFilterNotFound) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
 
-	return f, err
+	return &f, nil
 }
 
 func (s *FilterService) Update(ctx context.Context, changes domain.FilterChanges) (domain.ApartmentFilter, error) {

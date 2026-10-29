@@ -13,7 +13,7 @@ var testUserID = uuid.MustParse("00000000-0000-4000-8000-000000000001")
 
 type filterReader interface {
 	ReadEditable(context.Context, uuid.UUID) (domain.ApartmentFilter, error)
-	ReadActive(context.Context, uuid.UUID) (*domain.ApartmentFilter, error)
+	ReadActive(context.Context, uuid.UUID) (domain.ApartmentFilter, error)
 }
 
 type historyReader interface {
@@ -30,7 +30,7 @@ func readEditable(t *testing.T, store filterReader, id uuid.UUID) domain.Apartme
 	return f
 }
 
-func readActive(t *testing.T, store filterReader, id uuid.UUID) *domain.ApartmentFilter {
+func readActive(t *testing.T, store filterReader, id uuid.UUID) domain.ApartmentFilter {
 	t.Helper()
 	f, err := store.ReadActive(t.Context(), id)
 	if err != nil {

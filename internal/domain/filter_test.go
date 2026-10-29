@@ -19,6 +19,8 @@ func TestFilterValidation(t *testing.T) {
 		{"short", ApartmentFilter{RentalPeriod: stringPtr("short")}, true},
 		{"any is null", ApartmentFilter{RentalPeriod: stringPtr("any")}, false},
 		{"room min", ApartmentFilter{Rooms: &IntRange{Min: intPtr(1)}}, true},
+		{"exact rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(2)}}, true},
+		{"exact zero rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(0), Max: intPtr(0)}}, false},
 		{"zero rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(0)}}, false},
 		{"empty range", ApartmentFilter{Rooms: &IntRange{}}, false},
 		{"reversed", ApartmentFilter{Rooms: &IntRange{Min: intPtr(3), Max: intPtr(2)}}, false},

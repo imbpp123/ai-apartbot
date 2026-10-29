@@ -190,11 +190,13 @@ startup timeout. It loads the user selected by `--user-id` or creates a new user
 before building the chat session. Lookup and creation errors stop startup and close the pool. `Application.Run`
 starts the chat session; the CLI calls `Application.Close` on exit.
 
-Repository methods receive a context and return errors, including reads. Missing
+Repository methods receive a context and return errors, including reads. Single-row
+reads return structures by value. Missing
 user rows return `domain.ErrUserNotFound`; missing filter rows return
 `domain.ErrFilterNotFound`. These errors support `errors.Is` through wrapping.
-The filter service treats a missing editable filter as empty and a missing active
-filter as inactive. An empty history returns an empty slice without an error.
+The filter service treats a missing editable filter as empty. Only its active
+filter result is optional: nil means inactive, while a pointer to an empty filter
+means active without conditions. An empty history returns an empty slice without an error.
 Database failures and cancellation keep their original error chain and are not
 treated as missing data. Ctrl+C cancels pending database operations. Failed filter
 checks invalidate activation permission.

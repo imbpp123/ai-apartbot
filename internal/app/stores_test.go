@@ -58,14 +58,13 @@ func (r *filterStoreStub) SaveEditable(_ context.Context, id uuid.UUID, f domain
 	return nil
 }
 
-func (r *filterStoreStub) ReadActive(_ context.Context, id uuid.UUID) (*domain.ApartmentFilter, error) {
+func (r *filterStoreStub) ReadActive(_ context.Context, id uuid.UUID) (domain.ApartmentFilter, error) {
 	active, exists := r.active[id]
 	if !exists {
-		return nil, domain.ErrFilterNotFound
+		return domain.ApartmentFilter{}, domain.ErrFilterNotFound
 	}
 
-	f := active.Clone()
-	return &f, nil
+	return active.Clone(), nil
 }
 
 func (r *filterStoreStub) SaveActive(_ context.Context, id uuid.UUID, f domain.ApartmentFilter) error {

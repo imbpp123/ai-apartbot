@@ -109,7 +109,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal("missing editable filter did not return a domain error", f, err)
 	}
 
-	if f, err := filters.ReadActive(t.Context(), user.ID); !errors.Is(err, domain.ErrFilterNotFound) || f != nil {
+	if f, err := filters.ReadActive(t.Context(), user.ID); !errors.Is(err, domain.ErrFilterNotFound) || !f.Equal(domain.ApartmentFilter{}) {
 		t.Fatal("missing active filter did not return a domain error", f, err)
 	}
 
@@ -164,7 +164,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal("cleared filter was not empty")
 	}
 
-	if f, err := filters.ReadActive(t.Context(), other.ID); !errors.Is(err, domain.ErrFilterNotFound) || f != nil {
+	if f, err := filters.ReadActive(t.Context(), other.ID); !errors.Is(err, domain.ErrFilterNotFound) || !f.Equal(domain.ApartmentFilter{}) {
 		t.Fatal("new user inherited an active filter", f, err)
 	}
 
@@ -172,7 +172,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if active := readActive(t, filters, other.ID); active == nil || !active.Equal(domain.ApartmentFilter{}) {
+	if active := readActive(t, filters, other.ID); !active.Equal(domain.ApartmentFilter{}) {
 		t.Fatal("empty active filter was confused with a missing filter")
 	}
 

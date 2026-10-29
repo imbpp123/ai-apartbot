@@ -16,7 +16,7 @@ type UserStore interface {
 type FilterStore interface {
 	ReadEditable(context.Context, uuid.UUID) (domain.ApartmentFilter, error)
 	SaveEditable(context.Context, uuid.UUID, domain.ApartmentFilter) error
-	ReadActive(context.Context, uuid.UUID) (*domain.ApartmentFilter, error)
+	ReadActive(context.Context, uuid.UUID) (domain.ApartmentFilter, error)
 	SaveActive(context.Context, uuid.UUID, domain.ApartmentFilter) error
 }
 

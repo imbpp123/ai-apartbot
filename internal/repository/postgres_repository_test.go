@@ -151,7 +151,7 @@ func TestPostgresFilterReads(t *testing.T) {
 				t.Fatalf("editable: %+v, want %+v", got, tc.want)
 			}
 
-			if got := readActive(t, r, testUserID); got == nil || !got.Equal(tc.want) {
+			if got := readActive(t, r, testUserID); !got.Equal(tc.want) {
 				t.Fatalf("active: %+v, want %+v", got, tc.want)
 			}
 
@@ -181,7 +181,7 @@ func TestPostgresFilterMissingAndErrors(t *testing.T) {
 		}
 
 		active, err := r.ReadActive(t.Context(), testUserID)
-		if active != nil || !errors.Is(err, expected) || errors.Is(err, pgx.ErrNoRows) {
+		if !active.Equal(domain.ApartmentFilter{}) || !errors.Is(err, expected) || errors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("active error handling: %+v, %v", active, err)
 		}
 

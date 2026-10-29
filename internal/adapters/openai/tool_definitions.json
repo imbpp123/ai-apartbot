@@ -130,7 +130,7 @@
               ]
             }
           ],
-          "description": "Inclusive integer bounds. At least one bound is required. Replaces the whole range; null removes it.",
+          "description": "Inclusive integer room bounds. At least one bound is required. For an exact count, set min and max to the same number: two rooms means {\"min\":2,\"max\":2}. A count without a range qualifier is exact; do not ask whether it means from or up to. From 2 means {\"min\":2}, up to 2 means {\"max\":2}, and 2 to 3 means {\"min\":2,\"max\":3}. Replaces the whole range; an exact count replaces both old bounds. Preserve the other bound only for an explicit change to a single existing bound. Null removes the condition.",
           "properties": {
             "max": {
               "minimum": 1,
