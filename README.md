@@ -49,6 +49,45 @@ starts. Filters and conversation history belong to that user. All user, filter
 and conversation data stay in memory until the process exits. The next start
 creates a new user with empty filters and history. Telegram is not connected yet.
 
+## Local PostgreSQL
+
+Start PostgreSQL 18 with Docker Compose:
+
+```sh
+docker compose up -d --wait
+```
+
+The default connection URL is
+`postgresql://apartbot:apartbot@127.0.0.1:5432/apartbot?sslmode=disable`.
+The port is available only on the local machine. These credentials are for local
+development. Override `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+`POSTGRES_PORT` in `.env` if needed; see `.env.example`. Compose works without
+these settings by using the defaults above. Database, user and password settings
+apply only when the data volume is empty. Changing them later does not update
+an existing database.
+
+Open a database console:
+
+```sh
+docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Restart or stop PostgreSQL:
+
+```sh
+docker compose restart postgres
+docker compose down
+```
+
+Data live in the named `postgres_data` volume and survive container restarts,
+recreation and `docker compose down`. Do not use `docker compose down -v` if you
+want to keep the data: it deletes the volume. For PostgreSQL 18, the volume is
+mounted at `/var/lib/postgresql`, as described in the
+[official image documentation](https://hub.docker.com/_/postgres).
+
+The application still uses in-memory repositories. Starting PostgreSQL does not
+connect the application to it or persist application data.
+
 ## Structure and behavior
 
 - `cmd/apartbot`: CLI entry point and signal handling.
