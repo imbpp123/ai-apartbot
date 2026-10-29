@@ -16,6 +16,7 @@ type ChatSession struct {
 	conversation ConversationStore
 	ui           UI
 	maxRounds    int
+	activation   activationText
 }
 
 func NewChatSession(model Model, tools *ToolOrchestration, conversation ConversationStore, ui UI, maxRounds int) (*ChatSession, error) {
@@ -23,7 +24,7 @@ func NewChatSession(model Model, tools *ToolOrchestration, conversation Conversa
 		return nil, fmt.Errorf("max_rounds must be positive")
 	}
 
-	return &ChatSession{model, tools, conversation, ui, maxRounds}, nil
+	return &ChatSession{model: model, tools: tools, conversation: conversation, ui: ui, maxRounds: maxRounds}, nil
 }
 
 func (s *ChatSession) Run(ctx context.Context) error {
@@ -34,7 +35,7 @@ func (s *ChatSession) Run(ctx context.Context) error {
 	for {
 		prompt := "You: "
 		if s.tools.ConfirmationPending() {
-			prompt = "Activate this filter? [yes/no, or type changes]: "
+			prompt = s.activation.messages().prompt
 		}
 
 		text, err := s.ui.Read(ctx, prompt)
@@ -86,23 +87,23 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 		return err
 	}
 	s.tools.BeginTurn()
-	answer := strings.ToLower(text)
-	if s.tools.ConfirmationPending() && (answer == "yes" || answer == "y" || answer == "no" || answer == "n") {
-		approved := answer == "yes" || answer == "y"
+	approved, recognized := s.activation.confirmation(text)
+	if s.tools.ConfirmationPending() && recognized {
+		messages := s.activation.messages()
 		if err := s.tools.ConfirmActivation(approved); err != nil {
-			return s.say("Activation failed: " + err.Error())
+			return s.say(messages.failed + err.Error())
 		}
 
 		if !approved {
-			return s.say("Filter was not activated. You can change its conditions.")
+			return s.say(messages.declined)
 		}
 
 		result := s.tools.Execute("activate_filter", json.RawMessage(`{}`))
 		if !result.OK {
-			return s.say("Activation failed: " + result.Error.Message)
+			return s.say(messages.failed + result.Error.Message)
 		}
 
-		return s.say("Filter activated.")
+		return s.say(messages.activated)
 	}
 
 	return s.modelTurn(ctx)
@@ -142,15 +143,16 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 			exchange.Results = append(exchange.Results, ToolOutput{CallID: call.ID, Result: result})
 
 			if result.OK && call.Name == "prepare_activation" {
-				summary := result.Result.(ActivationSummary).Summary
-				if err := s.say(summary); err != nil {
+				activation := result.Result.(ActivationSummary)
+				if err := s.say(activation.Summary); err != nil {
 					return err
 				}
 
-				if err := s.tools.RecordSummaryDisplayed(summary); err != nil {
+				if err := s.tools.RecordSummaryDisplayed(activation.Summary); err != nil {
 					return err
 				}
 
+				s.activation = activationText{language: activation.Language}
 				summaryDisplayed = true
 			}
 

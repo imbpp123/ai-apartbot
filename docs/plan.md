@@ -10,7 +10,7 @@ Completed:
 - Filter editing, canonical summaries and prepared activation snapshots.
 - One-use permission tied to the displayed filter and its revision.
 - Tool validation, structured errors and per-turn budgets.
-- Embedded prompt and optional custom prompt file.
+- Embedded prompt.
 - OpenAI Responses API adapter with bounded tool rounds.
 - Console dialogue, CLI arguments, configuration and signal handling.
 - Go sources, tests and build files moved to the project root; Python removed.

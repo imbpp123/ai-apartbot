@@ -1,0 +1,249 @@
+[
+  {
+    "description": "Read editable and active filters. Null active means no active filter.",
+    "name": "read_filter",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "strict": true,
+    "type": "function"
+  },
+  {
+    "description": "Update only supplied fields. Omitted fields keep their values. Null removes a condition. Keep the previous active filter. Changes require a new summary and permission.",
+    "name": "save_filter",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "items": {
+            "enum": [
+              "Mitte",
+              "Friedrichshain-Kreuzberg",
+              "Pankow",
+              "Charlottenburg-Wilmersdorf",
+              "Spandau",
+              "Steglitz-Zehlendorf",
+              "Tempelhof-Schöneberg",
+              "Neukölln",
+              "Treptow-Köpenick",
+              "Marzahn-Hellersdorf",
+              "Lichtenberg",
+              "Reinickendorf"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "price": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "properties": {
+                "min": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "properties": {
+                "max": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "max"
+              ]
+            }
+          ],
+          "description": "Inclusive integer bounds. At least one bound is required. Replaces the whole range; null removes it.",
+          "properties": {
+            "max": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "min": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "rental_period": {
+          "description": "Rental category in this application: long means long-term, unfurnished; short means short-term, furnished. Map furnishing preferences to these values. If duration and furnishing conflict, or furnishing is partial or unclear, ask for clarification before setting this field. Null removes the condition.",
+          "enum": [
+            "long",
+            "short",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rooms": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "properties": {
+                "min": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "properties": {
+                "max": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "max"
+              ]
+            }
+          ],
+          "description": "Inclusive integer bounds. At least one bound is required. Replaces the whole range; null removes it.",
+          "properties": {
+            "max": {
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "min": {
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "space": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "properties": {
+                "min": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "properties": {
+                "max": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "max"
+              ]
+            }
+          ],
+          "description": "Inclusive integer bounds. At least one bound is required. Replaces the whole range; null removes it.",
+          "properties": {
+            "max": {
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "min": {
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Prepare a snapshot and complete summary in the user's conversation language. The application must display this exact summary and ask for separate user permission. This does not grant permission.",
+    "name": "prepare_activation",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "description": "User's conversation language: ru for Russian, de for German, en for English and other languages.",
+          "enum": [
+            "en",
+            "ru",
+            "de"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "language"
+      ],
+      "type": "object"
+    },
+    "strict": true,
+    "type": "function"
+  },
+  {
+    "description": "Activate only after the application displays the summary and records one-use permission. This tool cannot grant permission.",
+    "name": "activate_filter",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "strict": true,
+    "type": "function"
+  }
+]

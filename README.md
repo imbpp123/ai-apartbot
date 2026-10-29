@@ -38,9 +38,12 @@ make build
 ```
 
 Describe apartment requirements, then ask to finish. All five fields are optional.
-After the complete saved filter is displayed, a separate `yes` or `y` activates it.
-`no` or `n` refuses activation. Other input goes to the model, including
-`yes, but change the price to 900`. `/help`, `/exit`, EOF and Ctrl+C are supported.
+The complete saved filter, activation question and activation result use the
+conversation language: Russian, English or German. Other languages use English.
+A separate `да`/`нет`, `yes`/`no` or `ja`/`nein` confirms or refuses activation
+in the displayed language. English `yes`/`y` and `no`/`n` also work in all three.
+Other input goes to the model, including `да, но измени цену на 900`.
+`/help`, `/exit`, EOF and Ctrl+C are supported.
 All filter and conversation data stay in memory until the process exits.
 
 ## Structure and behavior
@@ -52,7 +55,7 @@ All filter and conversation data stay in memory until the process exits.
   summaries and the interfaces for repositories, the model and the UI.
 - `internal/repository`: in-memory filter and conversation repository implementations.
 - `internal/adapters/openai`: OpenAI SDK client, tool schemas, Responses API mapping,
-  response validation and prompt loading.
+  response validation and embedded prompt.
 - `internal/adapters/console`: console input and output.
 - `internal/app`: configuration and dependency assembly.
 
@@ -70,11 +73,11 @@ implementations or the OpenAI SDK. Tests stay beside the package they cover.
 `Change.Present`. Tool JSON is converted to these changes at the service boundary.
 The chat session passes opaque model output and typed tool results through the model
 interface. The OpenAI adapter alone maps those results to `function_call_output`.
-Canonical English summaries are formatted in the service layer.
+Canonical localized summaries are formatted in the service layer from saved values.
+The model selects the summary language through `prepare_activation.language`.
 
 The prompt is embedded at build time, so the binary runs from any directory.
 Edit `internal/adapters/openai/prompts/system.txt` and rebuild to change it.
-`PromptLoader.Path` can select a file instead; file errors do not fall back to the default.
 
 Omitted patch fields keep their values. Null clears a condition. Supplied ranges
 replace the full range. Districts use the 12 canonical Berlin Bezirk names and set

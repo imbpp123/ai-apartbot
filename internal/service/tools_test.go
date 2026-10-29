@@ -28,7 +28,7 @@ func execute(t *testing.T, tools *ToolOrchestration, name, raw string) ToolResul
 
 func prepare(t *testing.T, tools *ToolOrchestration) string {
 	t.Helper()
-	result := execute(t, tools, "prepare_activation", `{}`)
+	result := execute(t, tools, "prepare_activation", `{"language":"en"}`)
 	if !result.OK {
 		t.Fatalf("%+v", result.Error)
 	}
@@ -166,6 +166,49 @@ func TestToolValidationAndBudgets(t *testing.T) {
 	}
 }
 
+func TestActivationLanguageValidation(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"language":null}`, `{"language":1}`, `{"language":true}`, `{"language":[]}`, `{"language":""}`, `{"language":"RU"}`, `{"language":"fr"}`, `{"language":"ru","approved":true}`} {
+		t.Run(raw, func(t *testing.T) {
+			_, _, tools := newTools(t, 6)
+			requireCode(t, execute(t, tools, "prepare_activation", raw), "invalid_arguments")
+			if tools.ConfirmationPending() || tools.ConfirmActivation(true) == nil {
+				t.Fatal("invalid language prepared a confirmation")
+			}
+		})
+	}
+}
+
+func TestLocalizedSummaryRequiresMatchingDisplay(t *testing.T) {
+	_, _, tools := newTools(t, 20)
+	result := execute(t, tools, "prepare_activation", `{"language":"ru"}`)
+	if !result.OK {
+		t.Fatal(result.Error)
+	}
+	russian := result.Result.(ActivationSummary)
+	if russian.Language != "ru" || tools.ConfirmActivation(true) == nil {
+		t.Fatal("language was lost or permission was granted before display")
+	}
+
+	if err := tools.RecordSummaryDisplayed(russian.Summary); err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.ConfirmActivation(true); err != nil {
+		t.Fatal(err)
+	}
+
+	result = execute(t, tools, "prepare_activation", `{"language":"de"}`)
+	if !result.OK {
+		t.Fatal(result.Error)
+	}
+	if result.Result.(ActivationSummary).Language != "de" {
+		t.Fatal("new language was lost")
+	}
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	if tools.RecordSummaryDisplayed(russian.Summary) == nil || tools.ConfirmActivation(true) == nil {
+		t.Fatal("old translated summary granted permission")
+	}
+}
+
 type failingStore struct {
 	repository.FilterRepository
 	failEditable, failActive bool
@@ -219,7 +262,7 @@ func TestFilterServiceSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Prepare(); err != nil {
+	if _, err := s.Prepare("en"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -278,7 +321,7 @@ func TestToolResultIsolation(t *testing.T) {
 		t.Fatal("save failed")
 	}
 
-	result := execute(t, tools, "prepare_activation", `{}`)
+	result := execute(t, tools, "prepare_activation", `{"language":"en"}`)
 	summary := result.Result.(ActivationSummary)
 	summary.Filter.Location[0] = "Spandau"
 

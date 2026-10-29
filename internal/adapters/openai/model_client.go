@@ -15,22 +15,17 @@ import (
 )
 
 type ModelClient struct {
-	client        openai.Client
-	model, prompt string
-	maxTokens     int
+	client    openai.Client
+	model     string
+	maxTokens int
 }
 
-func NewModelClient(client openai.Client, model string, loader PromptLoader, maxTokens int) (*ModelClient, error) {
+func NewModelClient(client openai.Client, model string, maxTokens int) (*ModelClient, error) {
 	if strings.TrimSpace(model) == "" || maxTokens < 1 {
 		return nil, fmt.Errorf("model and a positive token limit are required")
 	}
 
-	prompt, err := loader.Load()
-	if err != nil {
-		return nil, err
-	}
-
-	return &ModelClient{client, strings.TrimSpace(model), prompt, maxTokens}, nil
+	return &ModelClient{client, strings.TrimSpace(model), maxTokens}, nil
 }
 
 func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, technical []service.ModelExchange) (service.ModelReply, error) {
@@ -76,7 +71,7 @@ func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, tec
 	}
 
 	response, err := m.client.Responses.New(ctx, responses.ResponseNewParams{
-		Model: m.model, Instructions: openai.String(m.prompt), Input: responses.ResponseNewParamsInputUnion{OfInputItemList: inputs},
+		Model: m.model, Instructions: openai.String(defaultPrompt), Input: responses.ResponseNewParamsInputUnion{OfInputItemList: inputs},
 		Tools: tools, Store: openai.Bool(false), ParallelToolCalls: openai.Bool(false), MaxOutputTokens: openai.Int(int64(m.maxTokens)),
 	})
 	if err != nil {

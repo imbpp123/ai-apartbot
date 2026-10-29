@@ -19,8 +19,9 @@ type ToolResult struct {
 }
 
 type ActivationSummary struct {
-	Summary string                 `json:"summary"`
-	Filter  domain.ApartmentFilter `json:"filter"`
+	Summary  string                 `json:"summary"`
+	Filter   domain.ApartmentFilter `json:"filter"`
+	Language string                 `json:"language"`
 }
 
 type ToolOrchestration struct {
@@ -112,7 +113,7 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		return t.failure("unknown_tool", fmt.Errorf("unknown tool"))
 	}
 
-	if name != "save_filter" && len(args) > 0 {
+	if name != "save_filter" && name != "prepare_activation" && len(args) > 0 {
 		return t.failure("invalid_arguments", fmt.Errorf("%s accepts no arguments", name))
 	}
 
@@ -139,13 +140,18 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 			t.clearPermission()
 		}
 	case "prepare_activation":
+		var language string
+		if len(args) != 1 || json.Unmarshal(args["language"], &language) != nil || (language != "en" && language != "ru" && language != "de") {
+			return t.failure("invalid_arguments", fmt.Errorf("language must be en, ru or de, with no other arguments"))
+		}
+
 		t.clearPermission()
-		t.summary, err = t.service.Prepare()
+		t.summary, err = t.service.Prepare(language)
 		if err == nil {
 			f := t.service.repository.ReadEditable()
 			t.snapshot = &f
 			t.revision = t.service.revision
-			result = ActivationSummary{t.summary, f.Clone()}
+			result = ActivationSummary{Summary: t.summary, Filter: f.Clone(), Language: language}
 		}
 	case "activate_filter":
 		if err := t.checkSummary(); err != nil {

@@ -40,17 +40,22 @@ their values; null clears a field. Supplied ranges replace the complete range.
 ## Activation and tools
 
 The model can call `read_filter`, `save_filter`, `prepare_activation` and
-`activate_filter`. Definitions are in `internal/adapters/openai/tool_definitions.go`.
-`save_filter` uses `strict: false` for optional patch fields. Other tools use strict
-empty argument schemas. The service validates arguments before execution.
+`activate_filter`. Definitions are in `internal/adapters/openai/tool_definitions.json`
+and embedded at build time. Rebuild when this file changes.
+`save_filter` uses `strict: false` for optional patch fields. `prepare_activation`
+requires `language` (`en`, `ru` or `de`); the prompt selects it from the conversation,
+using English for other languages. Other tools use strict empty argument schemas.
+The service validates arguments before execution.
 
 1. Edit a filter while the previous active filter remains in use.
-2. Prepare and display a canonical summary of all five fields.
+2. Prepare and display a canonical summary of all five fields in the chosen language.
 3. Record the displayed summary with `RecordSummaryDisplayed`.
-4. Accept a separate `yes` or `y` through `ConfirmActivation`.
+4. Accept a separate `да`, `yes` or `ja` in the displayed language through `ConfirmActivation`.
 5. Activate the prepared snapshot through the guarded tool.
 
-`no` or `n` refuses activation. Input containing changes is a new model message.
+`нет`, `no` or `nein` in the displayed language refuses activation. English
+`yes`/`y` and `no`/`n` work in every supported language. Input containing changes
+is a new model message.
 Model prose cannot replace the canonical summary. Permission is tied to a copy of
 the displayed filter and its revision. Changing and restoring conditions requires
 new permission. Every activation attempt consumes permission, even if storage fails.
@@ -61,8 +66,7 @@ calls, including failures. Tool failures return structured error codes.
 ## Model and console
 
 `internal/adapters/openai/prompts/system.txt` is embedded at build time. Rebuild
-when it changes. `PromptLoader.Path` selects a custom file; missing, empty or invalid
-UTF-8 content returns an error without falling back to the embedded prompt.
+when it changes. Tests check that the embedded prompt is not empty and uses valid UTF-8.
 
 Requests use `store=false` and `parallel_tool_calls=false`. Stored agent messages
 map to the assistant API role. Response output items, including reasoning, stay

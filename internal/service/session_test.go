@@ -92,7 +92,7 @@ func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxR
 }
 
 func TestChatCompleteActivation(t *testing.T) {
-	m := &scriptedModel{replies: []ModelReply{toolReply("1", "save_filter", `{"rooms":{"min":2},"price":{"max":900}}`), toolReply("2", "prepare_activation", `{}`), {Text: "Model summary must be hidden"}}}
+	m := &scriptedModel{replies: []ModelReply{toolReply("1", "save_filter", `{"rooms":{"min":2},"price":{"max":900}}`), toolReply("2", "prepare_activation", `{"language":"en"}`), {Text: "Model summary must be hidden"}}}
 	r, _, history, ui := runChat(t, []string{"two rooms, ready", "YES", "/exit"}, m, 6, 8)
 
 	if r.ReadActive() == nil || *r.ReadActive().Price.Max != 900 || !ui.contains("Filter activated.") || ui.contains("must be hidden") {
@@ -114,10 +114,104 @@ func TestChatCompleteActivation(t *testing.T) {
 	}
 }
 
+func TestChatLocalizedConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		language, answer, prompt, result string
+		active                           bool
+	}{
+		{"ru", " ДА ", "Активировать этот фильтр? [да/нет, или введите изменения]: ", "Фильтр активирован.", true},
+		{"ru", "НЕТ", "Активировать этот фильтр? [да/нет, или введите изменения]: ", "Фильтр не активирован. Вы можете изменить условия.", false},
+		{"de", "JA", "Diesen Filter aktivieren? [ja/nein, oder Änderungen eingeben]: ", "Filter aktiviert.", true},
+		{"de", "NEIN", "Diesen Filter aktivieren? [ja/nein, oder Änderungen eingeben]: ", "Filter nicht aktiviert. Sie können die Bedingungen ändern.", false},
+	} {
+		t.Run(tc.language+"/"+tc.answer, func(t *testing.T) {
+			m := &scriptedModel{replies: []ModelReply{
+				toolReply("1", "save_filter", `{"rental_period":"long","rooms":{"min":2},"price":{"max":2000},"space":{"min":65},"location":["Marzahn-Hellersdorf"]}`),
+				{Text: "Saved"},
+				toolReply("2", "prepare_activation", `{"language":"`+tc.language+`"}`),
+				{Text: "Model summary must be hidden"},
+			}}
+			r, _, history, ui := runChat(t, []string{"я ищу в бисдорфе долгосрочную до 2 тысячи от 65 квадратов и от 2 комнат", "вроде все", tc.answer}, m, 6, 8)
+
+			if (r.ReadActive() != nil) != tc.active || !ui.contains(tc.result) || ui.contains("must be hidden") {
+				t.Fatal(ui.output)
+			}
+
+			if tc.active && !r.ReadActive().Equal(r.ReadEditable()) {
+				t.Fatal("activated filter differs from the shown filter")
+			}
+
+			if len(ui.prompts) < 3 || ui.prompts[2] != tc.prompt || m.calls != 4 {
+				t.Fatal("localized confirmation was not handled by the application", ui.prompts, m.calls)
+			}
+
+			want := (FilterSummary{language: tc.language}).Format(r.ReadEditable())
+			if ui.output[2] != want || history.Read()[3].Content != want {
+				t.Fatal("saved filter summary was not displayed and recorded", ui.output)
+			}
+		})
+	}
+}
+
+func TestChatLocalizedChangesNeedNewConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		language, answer string
+	}{
+		{"ru", "да, но измени цену на 900"},
+		{"de", "ja, aber ändere den Preis auf 900"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			m := &scriptedModel{replies: []ModelReply{
+				toolReply("1", "prepare_activation", `{"language":"`+tc.language+`"}`),
+				{Text: "Hidden"},
+				toolReply("2", "save_filter", `{"price":{"max":900}}`),
+				toolReply("3", "prepare_activation", `{"language":"`+tc.language+`"}`),
+				{Text: "Hidden"},
+			}}
+			r, tools, _, ui := runChat(t, []string{"ready", tc.answer}, m, 6, 8)
+			if r.ReadActive() != nil || r.ReadEditable().Price == nil || *r.ReadEditable().Price.Max != 900 || !tools.ConfirmationPending() || m.calls != 5 {
+				t.Fatal("changes must require a new confirmation", ui.output)
+			}
+
+			if len(ui.prompts) != 3 || ui.prompts[1] != ui.prompts[2] {
+				t.Fatal("new confirmation question was not shown", ui.prompts)
+			}
+		})
+	}
+}
+
+func TestChatLocalizedYesWithoutSummary(t *testing.T) {
+	for _, answer := range []string{"да", "ja"} {
+		m := &scriptedModel{}
+		r, _, _, _ := runChat(t, []string{answer}, m, 6, 8)
+		if r.ReadActive() != nil || m.calls != 1 {
+			t.Fatal("answer without a summary must go to the model")
+		}
+	}
+}
+
+func TestChatLocalizedSummaryOutputFailure(t *testing.T) {
+	_, _, tools := newTools(t, 6)
+	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"ru"}`)}}
+	ui := &fakeUI{writeError: true}
+	session, err := NewChatSession(m, tools, &repository.ConversationRepository{}, ui, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if session.handleMessage(context.Background(), "готово") == nil {
+		t.Fatal("summary output failure was ignored")
+	}
+
+	if tools.ConfirmActivation(true) == nil {
+		t.Fatal("failed summary output granted permission")
+	}
+}
+
 func TestChatRefusalAndChanges(t *testing.T) {
 	for _, answer := range []string{"no", "n", "yes, but change price to 800"} {
 		t.Run(answer, func(t *testing.T) {
-			m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), {Text: "Ready"}, toolReply("2", "save_filter", `{"price":{"max":800}}`), toolReply("3", "prepare_activation", `{}`), {Text: "Ready"}}}
+			m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"en"}`), {Text: "Ready"}, toolReply("2", "save_filter", `{"price":{"max":800}}`), toolReply("3", "prepare_activation", `{"language":"en"}`), {Text: "Ready"}}}
 			r, _, _, ui := runChat(t, []string{"ready", answer, "/exit"}, m, 6, 8)
 
 			if r.ReadActive() != nil {
@@ -138,7 +232,7 @@ func TestChatRefusalAndChanges(t *testing.T) {
 }
 
 func TestChatModelCannotActivate(t *testing.T) {
-	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), toolReply("2", "activate_filter", `{}`), {Text: "Ready"}}}
+	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"en"}`), toolReply("2", "activate_filter", `{}`), {Text: "Ready"}}}
 	r, _, _, ui := runChat(t, []string{"ready", "y"}, m, 6, 8)
 
 	if r.ReadActive() == nil || !ui.contains("Filter activated.") {
@@ -199,7 +293,7 @@ func TestChatBudgetsAndRepeatedIDs(t *testing.T) {
 }
 
 func TestChatNewQuestionAfterSummary(t *testing.T) {
-	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{}`), {Text: "Hidden"}, {Text: "All districts are included."}}}
+	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"en"}`), {Text: "Hidden"}, {Text: "All districts are included."}}}
 	_, _, _, ui := runChat(t, []string{"ready", "which districts?"}, m, 6, 8)
 
 	if !ui.contains("All districts are included.") {

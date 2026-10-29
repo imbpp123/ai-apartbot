@@ -24,7 +24,7 @@ func NewApplication(config Config, input io.Reader, output io.Writer) (*Applicat
 	}
 
 	client := openai.NewClient(option.WithAPIKey(strings.TrimSpace(config.APIKey)), option.WithMaxRetries(config.MaxRetries), option.WithRequestTimeout(config.RequestTimeout))
-	modelClient, err := openaiadapter.NewModelClient(client, config.Model, openaiadapter.PromptLoader{}, config.MaxOutputTokens)
+	modelClient, err := openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
 	if err != nil {
 		return nil, err
 	}

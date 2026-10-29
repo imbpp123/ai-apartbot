@@ -26,7 +26,7 @@ const textResponse = `{"status":"completed","output":[{"type":"message","role":"
 func fakeClient(t *testing.T, handler roundTripFunc) *ModelClient {
 	t.Helper()
 	client := openai.NewClient(option.WithAPIKey("test-key"), option.WithBaseURL("https://example.invalid/v1/"), option.WithMaxRetries(0), option.WithRequestTimeout(30*time.Second), option.WithHTTPClient(&http.Client{Transport: handler}))
-	m, err := NewModelClient(client, "test-model", PromptLoader{}, 4096)
+	m, err := NewModelClient(client, "test-model", 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestModelFailuresAndInputValidation(t *testing.T) {
 		model  string
 		tokens int
 	}{{" ", 1}, {"test", 0}} {
-		if _, err := NewModelClient(openai.Client{}, tc.model, PromptLoader{}, tc.tokens); err == nil {
+		if _, err := NewModelClient(openai.Client{}, tc.model, tc.tokens); err == nil {
 			t.Fatal("invalid config")
 		}
 	}

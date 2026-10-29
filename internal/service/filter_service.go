@@ -35,7 +35,7 @@ func (s *FilterService) Update(changes domain.FilterChanges) (domain.ApartmentFi
 	return updated, nil
 }
 
-func (s *FilterService) Prepare() (string, error) {
+func (s *FilterService) Prepare(language string) (string, error) {
 	f := s.repository.ReadEditable()
 	if err := f.Validate(); err != nil {
 		return "", err
@@ -43,7 +43,7 @@ func (s *FilterService) Prepare() (string, error) {
 	s.prepared = &f
 	s.revision++
 
-	return (FilterSummary{}).Format(f), nil
+	return (FilterSummary{language: language}).Format(f), nil
 }
 
 func (s *FilterService) Activate() (domain.ApartmentFilter, error) {
