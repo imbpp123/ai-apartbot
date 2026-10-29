@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,35 +14,26 @@ import (
 )
 
 type telegramUsersStub struct {
-	userStoreStub
+	calls int
 }
 
 func (s *telegramUsersStub) GetByTelegramID(context.Context, string) (domain.User, error) {
+	s.calls++
 	return domain.User{}, domain.ErrUserNotFound
 }
 
 func (s *telegramUsersStub) RegisterTelegram(_ context.Context, user domain.User) (domain.User, error) {
+	s.calls++
 	return user, nil
 }
 
-func TestTelegramAssemblyDoesNotCreateConsoleUser(t *testing.T) {
-	config := testConfig(t)
-	config.Telegram = true
-	config.TelegramToken = "123:test-token"
+func TestTelegramAssemblyDoesNotRegisterUsers(t *testing.T) {
 	users := &telegramUsersStub{}
-	application, err := newApplication(t.Context(), config, strings.NewReader(""), io.Discard, users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(nil))
-	if err != nil || application.telegram == nil || application.session != nil || len(users.users) != 0 {
-		t.Fatal("Telegram assembly created a console user or session", application, err)
+	application, err := newApplication(testConfig(t), io.Discard, users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(nil))
+	if err != nil || application.telegram == nil || users.calls != 0 {
+		t.Fatal("startup registered a user before a message", application, err)
 	}
 	application.Close()
-
-	if _, err := newApplication(t.Context(), config, strings.NewReader(""), io.Discard, &userStoreStub{}, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(nil)); err == nil {
-		t.Fatal("storage without Telegram lookup was accepted")
-	}
-	config.UserID = uuid.New()
-	if _, err := NewApplication(t.Context(), config, strings.NewReader(""), io.Discard); err == nil || !strings.Contains(err.Error(), "--user-id") {
-		t.Fatal("Telegram accepted a console user flag", err)
-	}
 }
 
 type dialogueOutputStub struct {

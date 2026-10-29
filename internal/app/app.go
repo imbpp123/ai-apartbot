@@ -8,27 +8,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
 
-	"apartbot/internal/adapters/console"
-	openaiadapter "apartbot/internal/adapters/openai"
 	"apartbot/internal/adapters/telegrambot"
-	"apartbot/internal/domain"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
 
 type Application struct {
 	telegram *telegrambot.Runtime
-	session  *service.ChatSession
-	users    service.UserStore
 	db       *pgxpool.Pool
 }
 
-func NewApplication(ctx context.Context, config Config, input io.Reader, output io.Writer) (*Application, error) {
+func NewApplication(ctx context.Context, config Config, logs io.Writer) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -50,7 +42,7 @@ func NewApplication(ctx context.Context, config Config, input io.Reader, output 
 		return nil, fmt.Errorf("cannot connect to PostgreSQL; check DATABASE_URL and server availability")
 	}
 
-	application, err := newApplication(startupCtx, config, input, output,
+	application, err := newApplication(config, logs,
 		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), rand.Reader)
 	if err != nil {
 		db.Close()
@@ -61,57 +53,16 @@ func NewApplication(ctx context.Context, config Config, input io.Reader, output 
 	return application, nil
 }
 
-func newApplication(ctx context.Context, config Config, input io.Reader, output io.Writer, users service.UserStore, filterStore service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
+func newApplication(config Config, logs io.Writer, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
 
-	if config.Telegram {
-		return newTelegramApplication(config, users, filterStore, conversation, random, output)
-	}
-
-	userService := service.NewUserService(users, random)
-	var user domain.User
-	var err error
-	if config.UserID == uuid.Nil {
-		user, err = userService.Create(ctx)
-	} else {
-		user, err = userService.Get(ctx, config.UserID)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	client := openai.NewClient(option.WithAPIKey(strings.TrimSpace(config.APIKey)), option.WithMaxRetries(config.MaxRetries), option.WithRequestTimeout(config.RequestTimeout))
-	modelClient, err := openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
-	if err != nil {
-		return nil, err
-	}
-
-	filters, err := service.NewFilterService(filterStore, user.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	tools, err := service.NewToolOrchestration(filters, &service.PermissionGuard{}, config.MaxToolCalls)
-	if err != nil {
-		return nil, err
-	}
-
-	session, err := service.NewChatSession(modelClient, tools, conversation, console.NewConsoleUI(input, output), config.MaxModelRounds)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Application{session: session, users: users}, nil
+	return newTelegramApplication(config, users, filters, conversation, random, logs)
 }
 
 func (a Application) Run(ctx context.Context) error {
-	if a.telegram != nil {
-		return a.telegram.Run(ctx)
-	}
-
-	return a.session.Run(ctx)
+	return a.telegram.Run(ctx)
 }
 
 func (a Application) Close() {

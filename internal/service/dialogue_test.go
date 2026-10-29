@@ -87,18 +87,12 @@ func (h *agentFailingHistory) Append(ctx context.Context, id uuid.UUID, message 
 	return h.conversationStoreStub.Append(ctx, id, message)
 }
 
-func TestDialogueRejectsConsoleRunAndInvalidLimit(t *testing.T) {
+func TestDialogueRejectsInvalidLimit(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	if _, err := NewDialogue(&scriptedModel{}, tools, &conversationStoreStub{}, &replyOutput{}, 0); err == nil {
 		t.Fatal("invalid round limit accepted")
 	}
-	session, err := NewDialogue(&scriptedModel{}, tools, &conversationStoreStub{}, &replyOutput{}, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := session.Run(t.Context()); err == nil {
-		t.Fatal("input-free dialogue started a console loop")
-	}
+
 }
 
 func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T) {

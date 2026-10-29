@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,59 +16,9 @@ type ChatSession struct {
 	model        Model
 	tools        *ToolOrchestration
 	conversation ConversationStore
-	ui           UI
 	output       Output
 	maxRounds    int
 	activation   activationText
-}
-
-func NewChatSession(model Model, tools *ToolOrchestration, conversation ConversationStore, ui UI, maxRounds int) (*ChatSession, error) {
-	if maxRounds < 1 {
-		return nil, fmt.Errorf("max_rounds must be positive")
-	}
-
-	return &ChatSession{userID: tools.service.userID, model: model, tools: tools, conversation: conversation, ui: ui, output: consoleOutput{ui}, maxRounds: maxRounds}, nil
-}
-
-func (s *ChatSession) Run(ctx context.Context) error {
-	if s.ui == nil {
-		return fmt.Errorf("console input is not configured")
-	}
-
-	if err := s.output.Write(ctx, fmt.Sprintf("Apartbot: describe your filter. Use /help or /exit.\nUser ID: %s", s.userID)); err != nil {
-		return err
-	}
-
-	for {
-		prompt := "You: "
-		pending, err := s.tools.ConfirmationPending(ctx)
-		if err != nil {
-			return err
-		}
-		if pending {
-			prompt = s.activation.messages().prompt
-		}
-
-		text, err := s.ui.Read(ctx, prompt)
-		if err == io.EOF || ctx.Err() != nil {
-			break
-		}
-		if err != nil {
-			return err
-		}
-
-		text = strings.TrimSpace(text)
-		if text == "/exit" {
-			break
-		}
-
-		err = s.Handle(ctx, text)
-		if err != nil {
-			return err
-		}
-	}
-
-	return s.output.Write(ctx, "Goodbye.")
 }
 
 func (s *ChatSession) say(ctx context.Context, text string) error {
@@ -185,7 +134,7 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 	return s.say(ctx, "Model tool round limit reached. Please send another message.")
 }
 
-// NewDialogue creates a session without a console input loop.
+// NewDialogue creates a session that handles one message at a time.
 func NewDialogue(model Model, tools *ToolOrchestration, conversation ConversationStore, output Output, maxRounds int) (*ChatSession, error) {
 	if maxRounds < 1 {
 		return nil, fmt.Errorf("max_rounds must be positive")
@@ -216,12 +165,4 @@ func (s *ChatSession) ConfirmationPrompt(ctx context.Context) (string, error) {
 	}
 
 	return s.activation.messages().prompt, nil
-}
-
-type consoleOutput struct {
-	ui UI
-}
-
-func (o consoleOutput) Write(_ context.Context, text string) error {
-	return o.ui.Write(text)
 }

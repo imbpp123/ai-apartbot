@@ -5,18 +5,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
-
-	"apartbot/internal/domain"
 )
 
 type Config struct {
-	Telegram           bool
 	TelegramToken      string
 	MaxConcurrentTurns int
 	UserQueueSize      int
-	UserID             uuid.UUID
 	DatabaseURL        string
 	APIKey             string
 	Model              string
@@ -79,37 +73,12 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	return config, nil
 }
 
-func LoadTelegramConfig(getenv func(string) string) (Config, error) {
-	config, err := LoadConfig(getenv)
-	if err != nil {
-		return Config{}, err
-	}
-
-	config.Telegram = true
-	if err := config.validate(); err != nil {
-		return Config{}, err
-	}
-
-	return config, nil
-}
-
 func (c Config) validate() error {
-	if c.Telegram {
-		if c.UserID != uuid.Nil {
-			return fmt.Errorf("--user-id is only supported in console mode")
-		}
-		if strings.TrimSpace(c.TelegramToken) == "" {
-			return fmt.Errorf("set TELEGRAM_BOT_TOKEN before starting the bot")
-		}
-		if c.MaxConcurrentTurns < 1 || c.UserQueueSize < 1 {
-			return fmt.Errorf("APARTBOT_MAX_CONCURRENT_TURNS and APARTBOT_USER_QUEUE_SIZE must be positive")
-		}
+	if strings.TrimSpace(c.TelegramToken) == "" {
+		return fmt.Errorf("set TELEGRAM_BOT_TOKEN before starting the bot")
 	}
-
-	if c.UserID != uuid.Nil {
-		if err := (domain.User{ID: c.UserID}).Validate(); err != nil {
-			return fmt.Errorf("invalid user ID: %w", err)
-		}
+	if c.MaxConcurrentTurns < 1 || c.UserQueueSize < 1 {
+		return fmt.Errorf("APARTBOT_MAX_CONCURRENT_TURNS and APARTBOT_USER_QUEUE_SIZE must be positive")
 	}
 
 	if strings.TrimSpace(c.APIKey) == "" {

@@ -1,13 +1,13 @@
 # Implementation plan
 
-Console and Telegram bot chats are implemented. See [architecture](architecture.md)
+The Telegram bot chat is implemented. See [architecture](architecture.md)
 for package boundaries and behavior.
 
 Completed:
 
 - Telegram bot mode using go-telegram/bot and long polling, with token checks,
   context cancellation and per-user bounded queues.
-- Shared single-message dialogue logic with the working console input loop.
+- Single-message dialogue logic with context-aware reply delivery.
 - Automatic registration on the first message, followed by processing the same
   text without `/start`; lookup and registration errors stop the turn.
 - A localized introduction on `/start` and automatic registration, with a search
@@ -26,8 +26,7 @@ Completed:
   read errors, atomic filter upserts and application pool lifecycle management.
 - Domain not-found errors for user and filter reads, with filter defaults handled
   in the service layer and error matching through `errors.Is`.
-- UUID v4 users created and saved in PostgreSQL on console startup.
-- Existing users selected with `--user-id`, with saved filters and history.
+- UUID v4 users registered and resumed by Telegram ID.
 - User-owned filters and conversation histories, with separate session permission.
 - Domain filters, messages, validation and typed partial changes.
 - Local store stubs in `_test.go` files; in-memory repositories removed.
@@ -36,7 +35,7 @@ Completed:
 - Tool validation, structured errors and per-turn budgets.
 - Embedded prompt.
 - OpenAI Responses API adapter with bounded tool rounds.
-- Console dialogue, CLI arguments, configuration and signal handling.
+- Telegram startup by default, configuration and signal handling.
 - Go sources, tests and build files moved to the project root; Python removed.
 - golangci-lint configuration and `make lint` included in `make check`.
 
@@ -51,8 +50,7 @@ and dialogue behavior. Architecture tests enforce package dependencies.
 `TEST_DATABASE_URL=... make test-integration` also checks the PostgreSQL schema,
 repository persistence, nullable fields, ownership, concurrent upserts and a full
 application dialogue with a fake model in temporary schemas.
-They also check session resumption, rejection of missing users, and fresh
-activation permission after restart.
+They also check Telegram registration and fresh activation permission in new sessions.
 
 ## Telegram limits
 

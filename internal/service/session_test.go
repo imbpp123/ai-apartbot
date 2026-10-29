@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -14,26 +13,12 @@ import (
 	"apartbot/internal/domain"
 )
 
-type fakeUI struct {
-	input           []string
+type replyRecorder struct {
 	output, prompts []string
 	writeError      bool
 }
 
-func (u *fakeUI) Read(_ context.Context, prompt string) (string, error) {
-	u.prompts = append(u.prompts, prompt)
-
-	if len(u.input) == 0 {
-		return "", io.EOF
-	}
-
-	text := u.input[0]
-	u.input = u.input[1:]
-
-	return text, nil
-}
-
-func (u *fakeUI) Write(text string) error {
+func (u *replyRecorder) Write(_ context.Context, text string) error {
 	if u.writeError {
 		return errors.New("write failed")
 	}
@@ -41,7 +26,7 @@ func (u *fakeUI) Write(text string) error {
 	return nil
 }
 
-func (u *fakeUI) contains(text string) bool {
+func (u *replyRecorder) contains(text string) bool {
 	return strings.Contains(strings.Join(u.output, "\n"), text)
 }
 
@@ -76,26 +61,38 @@ func toolReply(id, name, args string) ModelReply {
 	return ModelReply{Calls: []ToolCall{{id, name, json.RawMessage(args)}}, Output: []json.RawMessage{raw}}
 }
 
-func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*filterStoreStub, *ToolOrchestration, *conversationStoreStub, *fakeUI) {
+func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*filterStoreStub, *ToolOrchestration, *conversationStoreStub, *replyRecorder) {
 	t.Helper()
 	r, _, tools := newTools(t, maxCalls)
 	history := &conversationStoreStub{}
-	ui := &fakeUI{input: inputs}
-	session, err := NewChatSession(model, tools, history, ui, maxRounds)
+	ui := &replyRecorder{}
+	session, err := NewDialogue(model, tools, history, ui, maxRounds)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := session.Run(context.Background()); err != nil {
+	for _, text := range inputs {
+		prompt, err := session.ConfirmationPrompt(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ui.prompts = append(ui.prompts, prompt)
+		if err := session.Handle(t.Context(), text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prompt, err := session.ConfirmationPrompt(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
+	ui.prompts = append(ui.prompts, prompt)
 
 	return r, tools, history, ui
 }
 
 func TestChatCompleteActivation(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "save_filter", `{"rooms":{"min":2},"price":{"max":900}}`), toolReply("2", "prepare_activation", `{"language":"en"}`), {Text: "Model summary must be hidden"}}}
-	r, _, history, ui := runChat(t, []string{"two rooms, ready", "YES", "/exit"}, m, 6, 8)
+	r, _, history, ui := runChat(t, []string{"two rooms, ready", "YES"}, m, 6, 8)
 
 	if readActive(t, r, testUserID) == nil || *readActive(t, r, testUserID).Price.Max != 900 || !ui.contains("Filter activated.") || ui.contains("must be hidden") {
 		t.Fatal(ui.output)
@@ -131,7 +128,7 @@ func TestChatExactRoomsActivation(t *testing.T) {
 				toolReply("3", "prepare_activation", `{"language":"`+tc.language+`"}`),
 				{Text: "Hidden"},
 			}}
-			store, _, history, ui := runChat(t, []string{tc.request, tc.answer, "/exit"}, model, 6, 8)
+			store, _, history, ui := runChat(t, []string{tc.request, tc.answer}, model, 6, 8)
 			want := domain.ApartmentFilter{
 				RentalPeriod: stringPtr("long"),
 				Rooms:        &domain.IntRange{Min: intPtr(2), Max: intPtr(2)},
@@ -191,7 +188,7 @@ func TestChatLocalizedConfirmation(t *testing.T) {
 			}
 
 			want := (FilterSummary{language: tc.language}).Format(readEditable(t, r, testUserID))
-			if ui.output[2] != want || readHistory(t, history, testUserID)[3].Content != want {
+			if ui.output[1] != want || readHistory(t, history, testUserID)[3].Content != want {
 				t.Fatal("saved filter summary was not displayed and recorded", ui.output)
 			}
 		})
@@ -238,8 +235,8 @@ func TestChatLocalizedYesWithoutSummary(t *testing.T) {
 func TestChatLocalizedSummaryOutputFailure(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"ru"}`)}}
-	ui := &fakeUI{writeError: true}
-	session, err := NewChatSession(m, tools, &conversationStoreStub{}, ui, 8)
+	ui := &replyRecorder{writeError: true}
+	session, err := NewDialogue(m, tools, &conversationStoreStub{}, ui, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +254,7 @@ func TestChatRefusalAndChanges(t *testing.T) {
 	for _, answer := range []string{"no", "n", "yes, but change price to 800"} {
 		t.Run(answer, func(t *testing.T) {
 			m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"en"}`), {Text: "Ready"}, toolReply("2", "save_filter", `{"price":{"max":800}}`), toolReply("3", "prepare_activation", `{"language":"en"}`), {Text: "Ready"}}}
-			r, _, _, ui := runChat(t, []string{"ready", answer, "/exit"}, m, 6, 8)
+			r, _, _, ui := runChat(t, []string{"ready", answer}, m, 6, 8)
 
 			if readActive(t, r, testUserID) != nil {
 				t.Fatal("confirmation with changes activated filter")
@@ -291,9 +288,9 @@ func TestChatModelCannotActivate(t *testing.T) {
 
 func TestChatCommandsAndPlainYes(t *testing.T) {
 	m := &scriptedModel{}
-	_, _, history, ui := runChat(t, []string{"/help", "", "/other", "yes", "/exit"}, m, 6, 8)
+	_, _, history, ui := runChat(t, []string{"/help", "", "/other", "yes"}, m, 6, 8)
 
-	if m.calls != 1 || len(readHistory(t, history, testUserID)) != 2 || !ui.contains("Please enter") || !ui.contains("Unknown command") || !ui.contains("Goodbye.") {
+	if m.calls != 1 || len(readHistory(t, history, testUserID)) != 2 || !ui.contains("Please enter") || !ui.contains("Unknown command") {
 		t.Fatal(ui.output)
 	}
 }
@@ -349,18 +346,18 @@ func TestChatNewQuestionAfterSummary(t *testing.T) {
 func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	history := &conversationStoreStub{}
-	ui := &fakeUI{writeError: true}
+	ui := &replyRecorder{writeError: true}
 	m := &scriptedModel{}
-	session, err := NewChatSession(m, tools, history, ui, 8)
+	session, err := NewDialogue(m, tools, history, ui, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if session.Run(context.Background()) == nil {
+	if session.say(t.Context(), "summary") == nil {
 		t.Fatal("output failure ignored")
 	}
 
-	if _, err := NewChatSession(m, tools, history, ui, 0); err == nil {
+	if _, err := NewDialogue(m, tools, history, ui, 0); err == nil {
 		t.Fatal("invalid round limit")
 	}
 
@@ -387,8 +384,8 @@ func TestChatRejectsEmptyMessages(t *testing.T) {
 			_, _, tools := newTools(t, 6)
 			history := &conversationStoreStub{}
 			model := &scriptedModel{}
-			ui := &fakeUI{}
-			session, err := NewChatSession(model, tools, history, ui, 8)
+			ui := &replyRecorder{}
+			session, err := NewDialogue(model, tools, history, ui, 8)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -422,13 +419,13 @@ func (failingConversation) Read(context.Context, uuid.UUID) ([]domain.Message, e
 func TestChatUsesConversationInterface(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	model := &scriptedModel{}
-	ui := &fakeUI{input: []string{"hello"}}
-	session, err := NewChatSession(model, tools, failingConversation{}, ui, 8)
+	ui := &replyRecorder{}
+	session, err := NewDialogue(model, tools, failingConversation{}, ui, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := session.Run(context.Background()); err == nil || err.Error() != "history write failed" {
+	if err := session.Handle(t.Context(), "hello"); err == nil || err.Error() != "history write failed" {
 		t.Fatalf("repository error was lost: %v", err)
 	}
 
@@ -451,13 +448,13 @@ func TestChatStopsOnHistoryReadFailure(t *testing.T) {
 	want := errors.New("history read failed")
 	history := &readFailingConversation{err: want}
 	model := &scriptedModel{}
-	ui := &fakeUI{input: []string{"hello"}}
-	session, err := NewChatSession(model, tools, history, ui, 8)
+	ui := &replyRecorder{}
+	session, err := NewDialogue(model, tools, history, ui, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := session.Run(t.Context()); !errors.Is(err, want) || model.calls != 0 {
+	if err := session.Handle(t.Context(), "hello"); !errors.Is(err, want) || model.calls != 0 {
 		t.Fatal("history error was lost or model called without history", err)
 	}
 
@@ -490,7 +487,7 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		sessions[i], err = NewChatSession(models[i], tools, history, &fakeUI{}, 8)
+		sessions[i], err = NewDialogue(models[i], tools, history, &replyRecorder{}, 8)
 		if err != nil {
 			t.Fatal(err)
 		}

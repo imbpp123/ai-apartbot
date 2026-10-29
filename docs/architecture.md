@@ -1,6 +1,6 @@
 # Architecture
 
-Apartbot has console and Telegram chat transports. Users, filters and conversation history are
+Apartbot uses a Telegram bot transport. Users, filters and conversation history are
 stored in PostgreSQL using direct SQL queries through pgx.
 
 ## Packages
@@ -11,10 +11,9 @@ stored in PostgreSQL using direct SQL queries through pgx.
 - `internal/app`: environment configuration and dependency assembly.
 - `internal/domain`: user, filter and message entities, validation and deep copies.
 - `internal/service`: user creation, filter updates, summaries, permission checks, tool execution
-  and the chat session. This layer owns repository, model and UI interfaces.
+  and the chat session. This layer owns repository, model and output interfaces.
 - `internal/repository`: PostgreSQL storage implementations.
 - `internal/adapters/openai`: OpenAI SDK, Responses API mapping, tool schemas and prompt.
-- `internal/adapters/console`: console input and output.
 - `internal/adapters/telegrambot`: bot updates, per-user queues and Telegram delivery.
 
 Dependencies point inward. Domain and services use `github.com/google/uuid` for
@@ -25,22 +24,13 @@ Tests live beside their packages.
 
 ## Users and ownership
 
-`domain.User` contains an `ID` of type `uuid.UUID` (a 16-byte value) and an optional
-`TelegramID` string. Console users leave `TelegramID` empty. The PostgreSQL schema
-allows `NULL` and empty Telegram IDs; nonempty `TEXT` values must be unique.
-`UserService` generates UUID v4 values with `uuid.NewRandomFromReader`
-and an injected random reader and saves the user through `UserStore`.
-The app supplies `crypto/rand.Reader`. `PostgresUserRepository` stores users by ID,
-returns `domain.ErrUserNotFound` for missing users and rejects duplicate IDs. Empty Telegram
-IDs are stored as SQL `NULL` and read as empty strings.
-
-Without `--user-id`, startup creates a new user before the dialogue starts. With
-the flag, `UserService.Get` validates the UUID v4 and loads an existing user.
-Missing users and lookup errors stop startup without creating another user.
-The selected UUID is printed at startup and passed to the filter service and
-conversation store. Saved history is included in the next model turn, and tools
-read the saved editable and active filters for that user. Data stored in PostgreSQL
-survive process restarts. Telegram mode resumes users through their numeric Telegram ID, not a username.
+`domain.User` contains a UUID v4 and a Telegram ID used for lookup and private
+message delivery. The app supplies `crypto/rand.Reader` to `TelegramUserService`.
+Registration generates a candidate UUID and uses an atomic repository upsert.
+Startup does not create users. A user's first message registers or resumes them
+by their numeric Telegram ID. Saved filters and history survive process restarts;
+activation permission requires a new summary after restart.
+The existing schema still allows NULL and empty Telegram IDs for stored data.
 
 Filter and conversation repositories use `uuid.UUID` keys. Each user has one editable
 filter, one optional active filter and one history. At the service boundary, missing
@@ -118,7 +108,7 @@ new permission. Every activation attempt consumes permission, even if storage fa
 `BeginTurn` resets the tool budget once per user message. The default limit is six
 calls, including failures. Tool failures return structured error codes.
 
-## Model and console
+## Model and dialogue
 
 `internal/adapters/openai/prompts/system.txt` is embedded at build time. Rebuild
 when it changes. Tests check that the embedded prompt is not empty and uses valid UTF-8.
@@ -141,7 +131,7 @@ The adapter validates completed replies, function arguments and call IDs.
 
 `app.LoadConfig` reads process environment. `app.NewApplication` validates config
 and assembles the session. `make run` loads the project root `.env` first; direct
-Go commands and the compiled binary use process environment. API key, model and
+Go commands and the compiled binary use process environment. API key, model, bot token and
 `DATABASE_URL` are required. The constructor opens and pings a PostgreSQL pool
 with a ten-second startup timeout. Failed startup closes the pool; the CLI closes
 it on exit. All repository calls use the caller's context. Migrations run separately
@@ -149,8 +139,7 @@ before chat startup. See [README](../README.md) for optional settings.
 
 Defaults: six tool calls and eight API rounds per message, 4096 output tokens,
 30-second request timeout and no retries. Accepted messages and saved filter
-changes survive model errors within the process. `/exit`, EOF and Ctrl+C end the
-session. PostgreSQL data survive process restarts. Session and permission state
+changes survive model errors within the process. `/exit` ends a user dialogue; Ctrl+C stops the bot. PostgreSQL data survive process restarts. Session and permission state
 remain local to each chat; a read failure during an activation check clears permission.
 Resuming a user does not restore a prepared summary or activation permission.
 
@@ -175,13 +164,13 @@ creates a candidate UUID and calls a single PostgreSQL upsert on the partial uni
 Telegram ID index. On a conflict it keeps the existing UUID and Telegram ID.
 The same numeric Telegram ID is used for lookup and private replies; the adapter
 checks that the incoming private chat ID matches the sender ID. There is no
-separate delivery ID. Empty Telegram IDs remain valid for console users.
+separate delivery ID.
 Migration 00005 removes the redundant `telegram_chat_id` column added by 00004
 without changing users, filters or history. Its rollback adds a nullable column
 without restoring the dropped values. Applied migrations remain unchanged.
 
 `ChatSession.Handle` processes one message. `NewDialogue` needs only an `Output`
-with a context-aware `Write`; `NewChatSession` keeps the existing console UI loop.
+with a context-aware `Write`.
 Only `app` builds concrete repositories, model adapters and per-user sessions.
 Each Telegram session has its own filter service, tool state and permission guard.
 The confirmation question is sent after the summary. A failed reply or history
@@ -210,6 +199,5 @@ Logs and user-facing runtime errors do not include raw SDK or database errors.
 Shutdown cancels polling, model/database requests, send waits and workers before
 closing PostgreSQL. Queued input is not durable: the SDK can confirm updates before
 the application saves a turn. No exactly-once guarantee is made for crashes.
-Use one bot process and one active writer per internal user. Console access with
-`--user-id` is still supported, but simultaneous console and bot edits for the same
-user are outside this session model. Channel reading is not part of this adapter.
+Use one bot process and one active writer per internal user.
+Channel reading is not part of this adapter.

@@ -81,27 +81,14 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 	filters := NewPostgresFilterRepository(db.pool)
 	history := NewPostgresConversationRepository(db.pool)
 	user := domain.User{ID: uuid.New(), TelegramID: "12345678901234567890"}
-	other := domain.User{ID: uuid.New()}
-	for _, value := range []domain.User{user, other, {ID: uuid.New()}} {
-		if err := users.Create(t.Context(), value); err != nil {
-			t.Fatal(err)
+	other := domain.User{ID: uuid.New(), TelegramID: "42"}
+	for _, value := range []domain.User{user, other} {
+		if got, err := users.RegisterTelegram(t.Context(), value); err != nil || got != value {
+			t.Fatal("user registration failed", got, err)
 		}
 	}
 
-	if err := users.Create(t.Context(), user); err == nil {
-		t.Fatal("duplicate user accepted")
-	}
-
-	if err := users.Create(t.Context(), domain.User{ID: uuid.New(), TelegramID: user.TelegramID}); err == nil {
-		t.Fatal("duplicate Telegram ID accepted")
-	}
-
-	var nullTelegram bool
-	if err := db.pool.QueryRow(t.Context(), "SELECT telegram_id IS NULL FROM users WHERE id = $1", other.ID.String()).Scan(&nullTelegram); err != nil || !nullTelegram {
-		t.Fatal("empty Telegram ID was not saved as NULL", err)
-	}
-
-	if got, err := users.Get(t.Context(), uuid.New()); !errors.Is(err, domain.ErrUserNotFound) || got != (domain.User{}) {
+	if got, err := users.GetByTelegramID(t.Context(), "missing"); !errors.Is(err, domain.ErrUserNotFound) || got != (domain.User{}) {
 		t.Fatal("missing user returned a value", got, err)
 	}
 
@@ -199,7 +186,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 	users = NewPostgresUserRepository(reopened)
 	filters = NewPostgresFilterRepository(reopened)
 	history = NewPostgresConversationRepository(reopened)
-	if got, err := users.Get(t.Context(), user.ID); err != nil || got != user {
+	if got, err := users.GetByTelegramID(t.Context(), user.TelegramID); err != nil || got != user {
 		t.Fatal("user was lost after reconnect", got, err)
 	}
 
@@ -233,7 +220,10 @@ func TestPostgresRepositoryFailures(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, write := range []func() error{
-		func() error { return users.Create(ctx, domain.User{ID: id}) },
+		func() error {
+			_, err := users.RegisterTelegram(ctx, domain.User{ID: id, TelegramID: "42"})
+			return err
+		},
 		func() error { return filters.SaveEditable(ctx, id, domain.ApartmentFilter{}) },
 		func() error { return filters.SaveActive(ctx, id, domain.ApartmentFilter{}) },
 		func() error { return history.Append(ctx, id, domain.Message{Role: domain.RoleUser, Content: "Hello"}) },
@@ -243,7 +233,7 @@ func TestPostgresRepositoryFailures(t *testing.T) {
 		}
 	}
 
-	if _, err := users.Get(ctx, id); !errors.Is(err, context.Canceled) {
+	if _, err := users.GetByTelegramID(ctx, "42"); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled user read error was lost", err)
 	}
 
@@ -263,7 +253,7 @@ func TestPostgresRepositoryFailures(t *testing.T) {
 func TestPostgresFilterConcurrentUpsert(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	id := uuid.New()
-	if err := NewPostgresUserRepository(db.pool).Create(t.Context(), domain.User{ID: id}); err != nil {
+	if _, err := NewPostgresUserRepository(db.pool).RegisterTelegram(t.Context(), domain.User{ID: id, TelegramID: "42"}); err != nil {
 		t.Fatal(err)
 	}
 

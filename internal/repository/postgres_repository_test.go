@@ -95,45 +95,6 @@ func (r *rowsStub) Close() {
 	r.closed = true
 }
 
-func TestPostgresUserRepository(t *testing.T) {
-	user := domain.User{ID: testUserID, TelegramID: "123'; DROP TABLE users; --"}
-	db := &databaseStub{row: rowStub{values: []any{user.ID, user.TelegramID}}}
-	r := NewPostgresUserRepository(db)
-	if err := r.Create(t.Context(), user); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := r.Get(t.Context(), user.ID)
-	if err != nil || got != user {
-		t.Fatalf("user round trip: %+v, error %v", got, err)
-	}
-
-	if db.calls[0].ctx != t.Context() || db.calls[1].ctx != t.Context() || db.calls[0].args[1] != user.TelegramID || strings.Contains(db.calls[0].query, user.TelegramID) || db.calls[1].args[0] != user.ID.String() {
-		t.Fatal("user values were not passed as query parameters with the caller context")
-	}
-
-	for _, failure := range []error{pgx.ErrNoRows, fmt.Errorf("scan: %w", pgx.ErrNoRows)} {
-		db.row = rowStub{err: failure}
-		if got, err := r.Get(t.Context(), user.ID); !errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, pgx.ErrNoRows) || got != (domain.User{}) || !strings.Contains(err.Error(), user.ID.String()) {
-			t.Fatalf("missing user: %+v, error %v", got, err)
-		}
-	}
-}
-
-func TestPostgresUserErrors(t *testing.T) {
-	for _, want := range []error{context.Canceled, errors.New("database failed")} {
-		db := &databaseStub{err: want, row: rowStub{err: want}}
-		r := NewPostgresUserRepository(db)
-		if err := r.Create(t.Context(), domain.User{ID: testUserID}); !errors.Is(err, want) {
-			t.Fatalf("create error lost: %v", err)
-		}
-
-		if got, err := r.Get(t.Context(), testUserID); !errors.Is(err, want) || got != (domain.User{}) {
-			t.Fatalf("get error lost: %+v, error %v", got, err)
-		}
-	}
-}
-
 func TestPostgresFilterReads(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -276,7 +237,7 @@ func TestPostgresConversationErrors(t *testing.T) {
 }
 
 func TestTelegramUserRepository(t *testing.T) {
-	user := domain.User{ID: testUserID, TelegramID: "12345678901"}
+	user := domain.User{ID: testUserID, TelegramID: "123'; DROP TABLE users; --"}
 	db := &databaseStub{row: rowStub{values: []any{user.ID, user.TelegramID}}}
 	repo := NewPostgresUserRepository(db)
 	got, err := repo.RegisterTelegram(t.Context(), user)
@@ -284,11 +245,11 @@ func TestTelegramUserRepository(t *testing.T) {
 		t.Fatal("registration parameters were lost", got, err, db.calls)
 	}
 	got, err = repo.GetByTelegramID(t.Context(), user.TelegramID)
-	if err != nil || got != user || db.calls[1].args[0] != user.TelegramID {
+	if err != nil || got != user || db.calls[1].ctx != t.Context() || db.calls[1].args[0] != user.TelegramID || strings.Contains(db.calls[0].query, user.TelegramID) || strings.Contains(db.calls[1].query, user.TelegramID) {
 		t.Fatal("Telegram lookup failed", got, err)
 	}
 
-	for _, failure := range []error{pgx.ErrNoRows, context.Canceled, errors.New("database failed")} {
+	for _, failure := range []error{pgx.ErrNoRows, fmt.Errorf("scan: %w", pgx.ErrNoRows), context.Canceled, errors.New("database failed")} {
 		db.row = rowStub{err: failure}
 		want := failure
 		if errors.Is(failure, pgx.ErrNoRows) {

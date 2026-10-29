@@ -1,6 +1,6 @@
 # Apartbot
 
-A Go application with console and Telegram chats for configuring and activating
+A Go application with a Telegram bot for configuring and activating
 apartment search filters in Berlin. Uses Go 1.27.3 and the OpenAI Go SDK v3.89.0 with the Responses API.
 
 ## Run
@@ -9,7 +9,7 @@ From this directory:
 
 ```sh
 make setup
-# Set OPENAI_API_KEY, OPENAI_MODEL and DATABASE_URL in .env.
+# Set OPENAI_API_KEY, OPENAI_MODEL, DATABASE_URL and TELEGRAM_BOT_TOKEN in .env.
 docker compose up -d --wait
 make migrate-up
 make run
@@ -18,10 +18,10 @@ make run
 `make run` loads `.env` from the project root. `make setup` creates it from
 `.env.example` without replacing an existing file. Values use shell syntax.
 The model must support Responses API function tools. There is no default model.
-Direct `go run ./cmd/apartbot chat` and the compiled binary use process environment.
+Direct `go run ./cmd/apartbot` and the compiled binary use process environment.
 Go can download the required toolchain automatically when GOTOOLCHAIN=auto.
 
-`OPENAI_API_KEY`, `OPENAI_MODEL` and `DATABASE_URL` are required. Optional environment settings:
+`OPENAI_API_KEY`, `OPENAI_MODEL`, `DATABASE_URL` and `TELEGRAM_BOT_TOKEN` are required. Optional environment settings:
 
 | Variable | Default | Allowed values |
 | --- | --- | --- |
@@ -39,32 +39,15 @@ make build
 ./bin/apartbot --help
 ```
 
-To resume a user, pass the UUID shown as `User ID` at startup:
-
-```sh
-make run ARGS='--user-id 00000000-0000-4000-8000-000000000001'
-# Or use the compiled binary with process environment settings:
-./bin/apartbot chat --user-id 00000000-0000-4000-8000-000000000001
-```
-
-Replace the example UUID with an existing user's UUID v4. `chat` is optional for
-the binary. `--user-id=UUID` also works. An invalid UUID or a user not found in
-PostgreSQL stops startup without creating a new user.
-
-Describe apartment requirements, then ask to finish. All five fields are optional.
-The complete saved filter, activation question and activation result use the
-conversation language: Russian, English or German. Other languages use English.
-A separate `да`/`нет`, `yes`/`no` or `ja`/`nein` confirms or refuses activation
-in the displayed language. English `yes`/`y` and `no`/`n` also work in all three.
-Other input goes to the model, including `да, но измени цену на 900`.
-`/help`, `/exit`, EOF and Ctrl+C are supported.
-Without `--user-id`, startup creates and saves a new user with a UUID v4. With the
-flag, it loads the existing user and uses that UUID for filters and conversation
-history. The next model turn includes the saved history, and filter tools read
-the saved editable and active filters. Old messages are not replayed in the terminal.
-Users, filters and history survive process restarts. Activation permission stays
-local to each session and requires a new summary and confirmation after restart.
-Telegram mode finds the same user by their numeric Telegram ID.
+Describe apartment requirements in Telegram, then ask to activate the filter.
+All five fields are optional. The complete saved filter, activation question and
+result use Russian, English or German. Other languages use English.
+A separate `да`/`нет`, `yes`/`no` or `ja`/`nein` confirms or refuses activation.
+English `yes`/`y` and `no`/`n` also work in all three languages.
+Input with changes goes to the model and requires a new summary and confirmation.
+Users resume their saved filters and history through their numeric Telegram ID.
+Activation permission stays local to each session and requires a new summary
+after restart.
 
 ## Telegram bot
 
@@ -80,9 +63,9 @@ make telegram
 ```
 
 For the compiled binary, supply process environment settings and run
-`./bin/apartbot telegram`. Console commands remain `make run` and
-`./bin/apartbot chat --user-id UUID`. The user flag is only for console mode.
-`./bin/apartbot telegram --help` works without credentials.
+`./bin/apartbot` or `./bin/apartbot telegram`. Both start the same bot.
+`make run` and `make telegram` are equivalent.
+`./bin/apartbot --help` works without credentials.
 
 Telegram requires `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL` and
 `TELEGRAM_BOT_TOKEN`. Optional settings:
@@ -124,8 +107,7 @@ activation, with a clear action word such as "activate". The same choice is offe
 after an unsupported condition when the saved filter is valid; ambiguous supported
 conditions are clarified first. A request to activate shows the complete summary
 and still needs a separate confirmation.
-The shared model prompt also applies this layout in console mode. Paragraph breaks
-are kept in Telegram replies and saved history. Rebuild and restart after changing
+Paragraph breaks are kept in Telegram replies and saved history. Rebuild and restart after changing
 the embedded prompt.
 
 Users have separate dialogue and activation state. Messages run in order per user;
@@ -141,8 +123,7 @@ restart or failed delivery. Duplicate updates are ignored within a bounded windo
 of 4096 private updates per process. Polling can acknowledge updates before their
 turn is saved; an abrupt stop can lose queued input. This is not a durable message
 queue and does not provide exactly-once delivery. Sessions are kept until shutdown.
-Do not edit the same user through console and Telegram at the same time, or run
-multiple writers for the same user. Database concurrency does not coordinate
+Do not run multiple writers for the same user. Database concurrency does not coordinate
 in-memory session permission between processes.
 
 ## Local PostgreSQL
@@ -182,8 +163,7 @@ mounted at `/var/lib/postgresql`, as described in the
 [official image documentation](https://hub.docker.com/_/postgres).
 
 The application connects to PostgreSQL using `DATABASE_URL`. Apply migrations
-before starting the chat. Database connection and initial user creation failures
-stop startup; there is no fallback to in-memory storage.
+before starting the chat. Database connection failures stop startup; there is no fallback to in-memory storage.
 
 ## Database migrations
 
@@ -259,22 +239,20 @@ Without `TEST_DATABASE_URL`, regular tests skip PostgreSQL integration checks.
 - `cmd/migrate`: standalone Goose migration command.
 - `migrations`: numbered SQL files and their embedded Goose provider.
 - `internal/domain`: user, filter and message entities, validation, deep copies and typed
-  partial changes. No SDK, JSON parsing, console or storage dependencies.
+  partial changes. No SDK, JSON parsing or storage dependencies.
 - `internal/service`: filter and chat use cases, permission checks, tool orchestration,
-  summaries and the interfaces for repositories, the model and the UI.
+  summaries and the interfaces for repositories, the model and reply output.
 - `internal/repository`: PostgreSQL repositories.
 - `internal/adapters/openai`: OpenAI SDK client, tool schemas, Responses API mapping,
   response validation and embedded prompt.
-- `internal/adapters/console`: console input and output.
 - `internal/adapters/telegrambot`: bot polling, per-user queues and reply delivery.
 - `internal/app`: configuration and dependency assembly.
 
 The CLI loads `app.Config` from the environment and passes it to
 `app.NewApplication` with the process context. The constructor validates the
 configuration, opens a PostgreSQL pool and checks connectivity with a ten-second
-startup timeout. It loads the user selected by `--user-id` or creates a new user
-before building the chat session. Lookup and creation errors stop startup and close the pool. `Application.Run`
-starts the chat session; the CLI calls `Application.Close` on exit.
+startup timeout. It builds the Telegram runtime without registering users at startup.
+`Application.Run` starts polling; the CLI calls `Application.Close` on exit.
 
 Repository methods receive a context and return errors, including reads. Single-row
 reads return structures by value. Missing
@@ -287,10 +265,10 @@ Database failures and cancellation keep their original error chain and are not
 treated as missing data. Ctrl+C cancels pending database operations. Failed filter
 checks invalidate activation permission.
 
-`domain.User` also has an optional `TelegramID` string; console users leave it empty.
-`UserService` generates UUID v4 values with `github.com/google/uuid` and a random
-source provided by the app (`crypto/rand.Reader`). The user repository rejects duplicate IDs. Filter and
-conversation repository methods require a `uuid.UUID`. Each user has one
+`domain.User` has a `TelegramID` string used for lookup and private delivery.
+`TelegramUserService` generates UUID v4 values with `github.com/google/uuid` and
+`crypto/rand.Reader`, then registers users through an atomic repository upsert.
+Filter and conversation repository methods require a `uuid.UUID`. Each user has one
 editable filter, one active filter and one message history. A chat session uses
 the owner of its filter service for history as well. Tool arguments do not select
 a user. Prepared summaries, activation permission and tool budgets belong to each
@@ -350,7 +328,7 @@ validation, copies, partial updates, permission, tool budgets, response parsing,
 SDK requests, CLI and dialogue behavior. They also check dependency direction and
 typed partial updates without JSON or an SDK. `make test-integration` additionally
 checks PostgreSQL persistence across connections, ownership, nullable fields,
-atomic upserts, cancellation and full console and Telegram save/prepare/activate dialogues with fake HTTP responses.
+atomic upserts, cancellation and a full Telegram save/prepare/activate dialogue with fake HTTP responses.
 They also check first-message registration and processing without `/start`,
 concurrent Telegram registration, delivery using the Telegram user ID, and removal of the redundant column without losing user data.
 

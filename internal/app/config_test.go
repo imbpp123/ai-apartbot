@@ -8,7 +8,7 @@ import (
 
 func testConfig(t *testing.T) Config {
 	t.Helper()
-	env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test"}
+	env := map[string]string{"TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test"}
 	config, err := LoadConfig(func(name string) string { return env[name] })
 	if err != nil {
 		t.Fatal(err)
@@ -20,6 +20,8 @@ func testConfig(t *testing.T) Config {
 func TestLoadConfigDefaults(t *testing.T) {
 	config, err := LoadConfig(func(name string) string {
 		switch name {
+		case "TELEGRAM_BOT_TOKEN":
+			return " test-token "
 		case "OPENAI_API_KEY":
 			return " test-key\n"
 		case "DATABASE_URL":
@@ -35,7 +37,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 
 	want := Config{
-		DatabaseURL: "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
+		TelegramToken: "test-token",
+		DatabaseURL:   "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
 	}
@@ -46,7 +49,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigOverrides(t *testing.T) {
 	env := map[string]string{
-		"OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ", "DATABASE_URL": " postgresql://user:password@localhost/test ",
+		"TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ", "DATABASE_URL": " postgresql://user:password@localhost/test ",
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
 		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ",
@@ -57,7 +60,8 @@ func TestLoadConfigOverrides(t *testing.T) {
 	}
 
 	want := Config{
-		DatabaseURL: "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
+		TelegramToken: "test-token",
+		DatabaseURL:   "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
 	}
@@ -82,7 +86,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 	} {
 		for _, value := range setting.values {
 			t.Run(setting.name+"/"+value, func(t *testing.T) {
-				env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", setting.name: value}
+				env := map[string]string{"TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", setting.name: value}
 				config, err := LoadConfig(func(name string) string { return env[name] })
 				if err == nil || !strings.Contains(err.Error(), setting.name) {
 					t.Fatal("invalid setting was not reported", err)
@@ -98,7 +102,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 
 func TestLoadConfigMinimumValues(t *testing.T) {
 	env := map[string]string{
-		"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test",
+		"TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test",
 		"OPENAI_REQUEST_TIMEOUT": "1ns", "OPENAI_MAX_RETRIES": "0",
 		"OPENAI_MAX_OUTPUT_TOKENS": "1", "APARTBOT_MAX_TOOL_CALLS": "1",
 		"APARTBOT_MAX_MODEL_ROUNDS": "1",
@@ -116,8 +120,8 @@ func TestLoadConfigMinimumValues(t *testing.T) {
 func TestTelegramConfig(t *testing.T) {
 	env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "test-db", "TELEGRAM_BOT_TOKEN": " token ", "APARTBOT_MAX_CONCURRENT_TURNS": "2", "APARTBOT_USER_QUEUE_SIZE": "3"}
 	getenv := func(key string) string { return env[key] }
-	config, err := LoadTelegramConfig(getenv)
-	if err != nil || !config.Telegram || config.TelegramToken != "token" || config.MaxConcurrentTurns != 2 || config.UserQueueSize != 3 {
+	config, err := LoadConfig(getenv)
+	if err != nil || config.TelegramToken != "token" || config.MaxConcurrentTurns != 2 || config.UserQueueSize != 3 {
 		t.Fatal(config, err)
 	}
 
@@ -128,7 +132,7 @@ func TestTelegramConfig(t *testing.T) {
 				value = " "
 			}
 			env[key] = value
-			if _, err := LoadTelegramConfig(getenv); err == nil || !strings.Contains(err.Error(), key) {
+			if _, err := LoadConfig(getenv); err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatal("invalid Telegram setting accepted", key, err)
 			}
 		}
@@ -136,7 +140,7 @@ func TestTelegramConfig(t *testing.T) {
 	}
 
 	env["TELEGRAM_BOT_TOKEN"] = ""
-	if _, err := LoadConfig(getenv); err != nil {
-		t.Fatal("console requires a Telegram token", err)
+	if _, err := LoadConfig(getenv); err == nil {
+		t.Fatal("missing Telegram token was accepted")
 	}
 }

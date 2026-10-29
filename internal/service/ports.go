@@ -8,11 +8,6 @@ import (
 	"apartbot/internal/domain"
 )
 
-type UserStore interface {
-	Create(context.Context, domain.User) error
-	Get(context.Context, uuid.UUID) (domain.User, error)
-}
-
 type FilterStore interface {
 	ReadEditable(context.Context, uuid.UUID) (domain.ApartmentFilter, error)
 	SaveEditable(context.Context, uuid.UUID, domain.ApartmentFilter) error
@@ -27,11 +22,6 @@ type ConversationStore interface {
 
 type Model interface {
 	Respond(context.Context, []domain.Message, []ModelExchange) (ModelReply, error)
-}
-
-type UI interface {
-	Read(context.Context, string) (string, error)
-	Write(string) error
 }
 
 // Output sends a complete reply before returning success.
