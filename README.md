@@ -9,7 +9,9 @@ From this directory:
 
 ```sh
 make setup
-# Set OPENAI_API_KEY and OPENAI_MODEL in .env.
+# Set OPENAI_API_KEY, OPENAI_MODEL and DATABASE_URL in .env.
+docker compose up -d --wait
+make migrate-up
 make run
 ```
 
@@ -19,7 +21,7 @@ The model must support Responses API function tools. There is no default model.
 Direct `go run ./cmd/apartbot chat` and the compiled binary use process environment.
 Go can download the required toolchain automatically when GOTOOLCHAIN=auto.
 
-`OPENAI_API_KEY` and `OPENAI_MODEL` are required. Optional environment settings:
+`OPENAI_API_KEY`, `OPENAI_MODEL` and `DATABASE_URL` are required. Optional environment settings:
 
 | Variable | Default | Allowed values |
 | --- | --- | --- |
@@ -37,6 +39,18 @@ make build
 ./bin/apartbot --help
 ```
 
+To resume a user, pass the UUID shown as `User ID` at startup:
+
+```sh
+make run ARGS='--user-id 00000000-0000-4000-8000-000000000001'
+# Or use the compiled binary with process environment settings:
+./bin/apartbot chat --user-id 00000000-0000-4000-8000-000000000001
+```
+
+Replace the example UUID with an existing user's UUID v4. `chat` is optional for
+the binary. `--user-id=UUID` also works. An invalid UUID or a user not found in
+PostgreSQL stops startup without creating a new user.
+
 Describe apartment requirements, then ask to finish. All five fields are optional.
 The complete saved filter, activation question and activation result use the
 conversation language: Russian, English or German. Other languages use English.
@@ -44,10 +58,13 @@ A separate `да`/`нет`, `yes`/`no` or `ja`/`nein` confirms or refuses activa
 in the displayed language. English `yes`/`y` and `no`/`n` also work in all three.
 Other input goes to the model, including `да, но измени цену на 900`.
 `/help`, `/exit`, EOF and Ctrl+C are supported.
-Each console start creates and saves a new user with a UUID v4 before the dialogue
-starts. Filters and conversation history belong to that user. All user, filter
-and conversation data stay in memory until the process exits. The next start
-creates a new user with empty filters and history. Telegram is not connected yet.
+Without `--user-id`, startup creates and saves a new user with a UUID v4. With the
+flag, it loads the existing user and uses that UUID for filters and conversation
+history. The next model turn includes the saved history, and filter tools read
+the saved editable and active filters. Old messages are not replayed in the terminal.
+Users, filters and history survive process restarts. Activation permission stays
+local to each session and requires a new summary and confirmation after restart.
+Telegram identity lookup is not connected yet.
 
 ## Local PostgreSQL
 
@@ -85,8 +102,9 @@ want to keep the data: it deletes the volume. For PostgreSQL 18, the volume is
 mounted at `/var/lib/postgresql`, as described in the
 [official image documentation](https://hub.docker.com/_/postgres).
 
-The application still uses in-memory repositories. Starting PostgreSQL does not
-connect the application to it or persist application data.
+The application connects to PostgreSQL using `DATABASE_URL`. Apply migrations
+before starting the chat. Database connection and initial user creation failures
+stop startup; there is no fallback to in-memory storage.
 
 ## Database migrations
 
@@ -125,21 +143,24 @@ The schema contains:
 
 - `users`: UUID primary key and optional `telegram_id` stored as `TEXT`.
   Multiple `NULL` and empty values are allowed; nonempty values must be unique.
-- `filters`: UUID primary key supplied by the caller, a user foreign key and a
+- `filters`: UUID primary key generated on first insert, a user foreign key and a
   unique `(user_id, state)` pair. All five filter conditions are optional; range
   bounds use nullable columns and locations use `TEXT[]`. Checks validate range
   bounds; application code validates state, rental period and location values.
+  Saving uses an atomic upsert and keeps the existing UUID on updates. Editable
+  and active rows are saved independently.
 - `messages`: per-user history with a role and nonblank content. Application code
   validates role values.
   Read history with `WHERE user_id = $1 ORDER BY id`; an index supports this query.
 
 Filters and messages reference their user and are deleted when that user is
 deleted. A conversation is the user's ordered message history, so there is no
-separate conversation table. These migrations prepare the schema only; PostgreSQL
-repositories and Telegram account lookup are not implemented yet.
+separate conversation table. Repositories use direct parameterized SQL through
+pgx, with no ORM. Telegram account lookup is not implemented yet.
 
-PostgreSQL integration tests use a unique temporary schema and remove only that
-schema after the test. Use a test database with schema creation permissions:
+PostgreSQL integration tests cover migrations, repositories and application wiring.
+They use unique temporary schemas and remove only those schemas after the tests.
+Use a test database with schema creation permissions:
 
 ```sh
 TEST_DATABASE_URL='postgresql://apartbot:apartbot@127.0.0.1:5432/apartbot?sslmode=disable' make test-integration
@@ -156,16 +177,27 @@ Without `TEST_DATABASE_URL`, regular tests skip PostgreSQL integration checks.
   partial changes. No SDK, JSON parsing, console or storage dependencies.
 - `internal/service`: filter and chat use cases, permission checks, tool orchestration,
   summaries and the interfaces for repositories, the model and the UI.
-- `internal/repository`: in-memory user, filter and conversation repository implementations.
+- `internal/repository`: PostgreSQL repositories.
 - `internal/adapters/openai`: OpenAI SDK client, tool schemas, Responses API mapping,
   response validation and embedded prompt.
 - `internal/adapters/console`: console input and output.
 - `internal/app`: configuration and dependency assembly.
 
 The CLI loads `app.Config` from the environment and passes it to
-`app.NewApplication`. The constructor validates the configuration and assembles
-the dependencies. It creates and saves the console user before building the chat
-session. User creation errors stop startup. `Application.Run` starts the chat session.
+`app.NewApplication` with the process context. The constructor validates the
+configuration, opens a PostgreSQL pool and checks connectivity with a ten-second
+startup timeout. It loads the user selected by `--user-id` or creates a new user
+before building the chat session. Lookup and creation errors stop startup and close the pool. `Application.Run`
+starts the chat session; the CLI calls `Application.Close` on exit.
+
+Repository methods receive a context and return errors, including reads. Missing
+user rows return `domain.ErrUserNotFound`; missing filter rows return
+`domain.ErrFilterNotFound`. These errors support `errors.Is` through wrapping.
+The filter service treats a missing editable filter as empty and a missing active
+filter as inactive. An empty history returns an empty slice without an error.
+Database failures and cancellation keep their original error chain and are not
+treated as missing data. Ctrl+C cancels pending database operations. Failed filter
+checks invalidate activation permission.
 
 `domain.User` also has an optional `TelegramID` string; console users leave it empty.
 `UserService` generates UUID v4 values with `github.com/google/uuid` and a random
@@ -203,7 +235,10 @@ Default limits are six tool calls per message (including failed calls), eight AP
 Requests use `store=false` and `parallel_tool_calls=false`. Response output items,
 including reasoning, are kept within the current tool loop only. Accepted messages
 and saved filter changes survive API errors. API errors do not print credentials.
-The repositories support separate users but are not safe for concurrent use.
+PostgreSQL repositories share a pool and support concurrent calls. Session and
+permission state remain local to each chat and are not safe for concurrent use.
+Unit tests use local store stubs defined only in `_test.go` files; there are no
+in-memory repository implementations in application code.
 
 ## Checks
 
@@ -218,11 +253,14 @@ make check
 make coverage
 ```
 
-Tests use fake models and an in-memory HTTP transport. No API key or network is
-needed after modules and the Go toolchain have been downloaded. Tests cover filter
+Unit tests use fake repositories, models and an in-memory HTTP transport. No API
+key or running database is needed for unit tests after modules and the Go toolchain
+have been downloaded. Tests cover filter
 validation, copies, partial updates, permission, tool budgets, response parsing,
 SDK requests, CLI and dialogue behavior. They also check dependency direction and
-typed partial updates without JSON or an SDK.
+typed partial updates without JSON or an SDK. `make test-integration` additionally
+checks PostgreSQL persistence across connections, ownership, nullable fields,
+atomic upserts, cancellation and a full save/prepare/activate dialogue with a fake model.
 
 See [architecture](docs/architecture.md) and [implementation plan](docs/plan.md).
 Official versions: [Go releases](https://go.dev/dl/) and

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -24,23 +26,37 @@ func NewFilterService(repository FilterStore, userID uuid.UUID) (*FilterService,
 	return &FilterService{repository: repository, userID: userID}, nil
 }
 
-func (s *FilterService) ReadEditable() domain.ApartmentFilter {
-	return s.repository.ReadEditable(s.userID)
+func (s *FilterService) ReadEditable(ctx context.Context) (domain.ApartmentFilter, error) {
+	f, err := s.repository.ReadEditable(ctx, s.userID)
+	if errors.Is(err, domain.ErrFilterNotFound) {
+		return domain.ApartmentFilter{}, nil
+	}
+
+	return f, err
 }
 
-func (s *FilterService) ReadActive() *domain.ApartmentFilter {
-	return s.repository.ReadActive(s.userID)
+func (s *FilterService) ReadActive(ctx context.Context) (*domain.ApartmentFilter, error) {
+	f, err := s.repository.ReadActive(ctx, s.userID)
+	if errors.Is(err, domain.ErrFilterNotFound) {
+		return nil, nil
+	}
+
+	return f, err
 }
 
-func (s *FilterService) Update(changes domain.FilterChanges) (domain.ApartmentFilter, error) {
-	current := s.ReadEditable()
+func (s *FilterService) Update(ctx context.Context, changes domain.FilterChanges) (domain.ApartmentFilter, error) {
+	current, err := s.ReadEditable(ctx)
+	if err != nil {
+		return domain.ApartmentFilter{}, err
+	}
+
 	updated, err := changes.Apply(current)
 	if err != nil {
 		return domain.ApartmentFilter{}, err
 	}
 
 	if !current.Equal(updated) {
-		if err := s.repository.SaveEditable(s.userID, updated); err != nil {
+		if err := s.repository.SaveEditable(ctx, s.userID, updated); err != nil {
 			return domain.ApartmentFilter{}, err
 		}
 
@@ -51,8 +67,13 @@ func (s *FilterService) Update(changes domain.FilterChanges) (domain.ApartmentFi
 	return updated, nil
 }
 
-func (s *FilterService) Prepare(language string) (string, error) {
-	f := s.ReadEditable()
+func (s *FilterService) Prepare(ctx context.Context, language string) (string, error) {
+	s.prepared = nil
+	f, err := s.ReadEditable(ctx)
+	if err != nil {
+		return "", err
+	}
+
 	if err := f.Validate(); err != nil {
 		return "", err
 	}
@@ -62,12 +83,17 @@ func (s *FilterService) Prepare(language string) (string, error) {
 	return (FilterSummary{language: language}).Format(f), nil
 }
 
-func (s *FilterService) Activate() (domain.ApartmentFilter, error) {
+func (s *FilterService) Activate(ctx context.Context) (domain.ApartmentFilter, error) {
 	if s.prepared == nil {
 		return domain.ApartmentFilter{}, fmt.Errorf("prepare a filter summary before activation")
 	}
 
-	current := s.ReadEditable()
+	current, err := s.ReadEditable(ctx)
+	if err != nil {
+		s.prepared = nil
+		return domain.ApartmentFilter{}, err
+	}
+
 	if err := current.Validate(); err != nil {
 		return domain.ApartmentFilter{}, err
 	}
@@ -78,7 +104,7 @@ func (s *FilterService) Activate() (domain.ApartmentFilter, error) {
 	}
 
 	f := s.prepared.Clone()
-	if err := s.repository.SaveActive(s.userID, f); err != nil {
+	if err := s.repository.SaveActive(ctx, s.userID, f); err != nil {
 		return domain.ApartmentFilter{}, err
 	}
 	s.prepared = nil

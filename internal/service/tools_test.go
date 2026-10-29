@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -8,12 +9,11 @@ import (
 	"github.com/google/uuid"
 
 	"apartbot/internal/domain"
-	"apartbot/internal/repository"
 )
 
-func newTools(t *testing.T, max int) (*repository.InMemoryFilterRepository, *FilterService, *ToolOrchestration) {
+func newTools(t *testing.T, max int) (*filterStoreStub, *FilterService, *ToolOrchestration) {
 	t.Helper()
-	r := &repository.InMemoryFilterRepository{}
+	r := &filterStoreStub{}
 	s := newFilterService(t, r, testUserID)
 	tools, err := NewToolOrchestration(s, &PermissionGuard{}, max)
 	if err != nil {
@@ -25,7 +25,7 @@ func newTools(t *testing.T, max int) (*repository.InMemoryFilterRepository, *Fil
 
 func execute(t *testing.T, tools *ToolOrchestration, name, raw string) ToolResult {
 	t.Helper()
-	return tools.Execute(name, json.RawMessage(raw))
+	return tools.Execute(t.Context(), name, json.RawMessage(raw))
 }
 
 func prepare(t *testing.T, tools *ToolOrchestration) string {
@@ -41,11 +41,11 @@ func prepare(t *testing.T, tools *ToolOrchestration) string {
 func approve(t *testing.T, tools *ToolOrchestration) {
 	t.Helper()
 	summary := prepare(t, tools)
-	if err := tools.RecordSummaryDisplayed(summary); err != nil {
+	if err := tools.RecordSummaryDisplayed(t.Context(), summary); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := tools.ConfirmActivation(true); err != nil {
+	if err := tools.ConfirmActivation(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -62,24 +62,24 @@ func TestToolsActivation(t *testing.T) {
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
 
 	summary := prepare(t, tools)
-	if tools.ConfirmActivation(true) == nil {
+	if tools.ConfirmActivation(t.Context(), true) == nil {
 		t.Fatal("confirmation before display")
 	}
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
 
-	if err := tools.RecordSummaryDisplayed(summary); err != nil {
+	if err := tools.RecordSummaryDisplayed(t.Context(), summary); err != nil {
 		t.Fatal(err)
 	}
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
 
 	approve(t, tools)
 	tools.BeginTurn()
-	if !execute(t, tools, "activate_filter", `{}`).OK || r.ReadActive(testUserID) == nil {
+	if !execute(t, tools, "activate_filter", `{}`).OK || readActive(t, r, testUserID) == nil {
 		t.Fatal("empty activation failed")
 	}
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
 
-	if tools.ConfirmationPending() {
+	if confirmationPending(t, tools) {
 		t.Fatal("permission retained")
 	}
 }
@@ -99,29 +99,29 @@ func TestChangesInvalidatePermission(t *testing.T) {
 			case "new preparation":
 				prepare(t, tools)
 			case "external service":
-				if _, err := s.Update(changes(t, `{"rooms":{"min":2}}`)); err != nil {
+				if _, err := s.Update(t.Context(), changes(t, `{"rooms":{"min":2}}`)); err != nil {
 					t.Fatal(err)
 				}
 
-				if _, err := s.Update(changes(t, `{"rooms":null}`)); err != nil {
+				if _, err := s.Update(t.Context(), changes(t, `{"rooms":null}`)); err != nil {
 					t.Fatal(err)
 				}
 			case "external repository":
-				if err := r.SaveEditable(testUserID, domain.ApartmentFilter{Location: []string{"Mitte"}}); err != nil {
+				if err := r.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{Location: []string{"Mitte"}}); err != nil {
 					t.Fatal(err)
 				}
 			case "wrong summary":
-				if tools.RecordSummaryDisplayed("other") == nil {
+				if tools.RecordSummaryDisplayed(t.Context(), "other") == nil {
 					t.Fatal("wrong summary accepted")
 				}
 			case "refusal":
-				if err := tools.ConfirmActivation(false); err != nil {
+				if err := tools.ConfirmActivation(t.Context(), false); err != nil {
 					t.Fatal(err)
 				}
 			}
 
 			requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
-			if r.ReadActive(testUserID) != nil {
+			if readActive(t, r, testUserID) != nil {
 				t.Fatal("activated without fresh permission")
 			}
 		})
@@ -173,7 +173,7 @@ func TestActivationLanguageValidation(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			_, _, tools := newTools(t, 6)
 			requireCode(t, execute(t, tools, "prepare_activation", raw), "invalid_arguments")
-			if tools.ConfirmationPending() || tools.ConfirmActivation(true) == nil {
+			if confirmationPending(t, tools) || tools.ConfirmActivation(t.Context(), true) == nil {
 				t.Fatal("invalid language prepared a confirmation")
 			}
 		})
@@ -187,14 +187,14 @@ func TestLocalizedSummaryRequiresMatchingDisplay(t *testing.T) {
 		t.Fatal(result.Error)
 	}
 	russian := result.Result.(ActivationSummary)
-	if russian.Language != "ru" || tools.ConfirmActivation(true) == nil {
+	if russian.Language != "ru" || tools.ConfirmActivation(t.Context(), true) == nil {
 		t.Fatal("language was lost or permission was granted before display")
 	}
 
-	if err := tools.RecordSummaryDisplayed(russian.Summary); err != nil {
+	if err := tools.RecordSummaryDisplayed(t.Context(), russian.Summary); err != nil {
 		t.Fatal(err)
 	}
-	if err := tools.ConfirmActivation(true); err != nil {
+	if err := tools.ConfirmActivation(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -206,35 +206,35 @@ func TestLocalizedSummaryRequiresMatchingDisplay(t *testing.T) {
 		t.Fatal("new language was lost")
 	}
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
-	if tools.RecordSummaryDisplayed(russian.Summary) == nil || tools.ConfirmActivation(true) == nil {
+	if tools.RecordSummaryDisplayed(t.Context(), russian.Summary) == nil || tools.ConfirmActivation(t.Context(), true) == nil {
 		t.Fatal("old translated summary granted permission")
 	}
 }
 
 type failingStore struct {
-	repository.InMemoryFilterRepository
+	filterStoreStub
 	failEditable, failActive bool
 }
 
-func (s *failingStore) SaveEditable(id uuid.UUID, f domain.ApartmentFilter) error {
+func (s *failingStore) SaveEditable(ctx context.Context, id uuid.UUID, f domain.ApartmentFilter) error {
 	if s.failEditable {
 		return errors.New("storage failed")
 	}
 
-	return s.InMemoryFilterRepository.SaveEditable(id, f)
+	return s.filterStoreStub.SaveEditable(ctx, id, f)
 }
 
-func (s *failingStore) SaveActive(id uuid.UUID, f domain.ApartmentFilter) error {
+func (s *failingStore) SaveActive(ctx context.Context, id uuid.UUID, f domain.ApartmentFilter) error {
 	if s.failActive {
 		return errors.New("storage failed")
 	}
 
-	return s.InMemoryFilterRepository.SaveActive(id, f)
+	return s.filterStoreStub.SaveActive(ctx, id, f)
 }
 
 func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {
 	store := &failingStore{}
-	if err := store.SaveActive(testUserID, domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(800)}}); err != nil {
+	if err := store.SaveActive(t.Context(), testUserID, domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(800)}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -243,36 +243,36 @@ func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {
 	store.failActive = true
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "execution_error")
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
-	if *store.ReadActive(testUserID).Price.Max != 800 {
+	if *readActive(t, store, testUserID).Price.Max != 800 {
 		t.Fatal("active filter changed on failed activation")
 	}
 
 	store.failEditable = true
 	requireCode(t, execute(t, tools, "save_filter", `{"rooms":{"min":2}}`), "execution_error")
-	if !store.ReadEditable(testUserID).Equal(domain.ApartmentFilter{}) {
+	if !readEditable(t, store, testUserID).Equal(domain.ApartmentFilter{}) {
 		t.Fatal("failed save changed state")
 	}
 }
 
 func TestFilterServiceSnapshots(t *testing.T) {
 	r, s, _ := newTools(t, 10)
-	if _, err := s.Activate(); err == nil {
+	if _, err := s.Activate(t.Context()); err == nil {
 		t.Fatal("activation without preparation")
 	}
 
-	if _, err := s.Update(changes(t, `{"rooms":{"min":2}}`)); err != nil {
+	if _, err := s.Update(t.Context(), changes(t, `{"rooms":{"min":2}}`)); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Prepare("en"); err != nil {
+	if _, err := s.Prepare(t.Context(), "en"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := r.SaveEditable(testUserID, domain.ApartmentFilter{}); err != nil {
+	if err := r.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Activate(); err == nil {
+	if _, err := s.Activate(t.Context()); err == nil {
 		t.Fatal("stale activation")
 	}
 	if s.prepared != nil {
@@ -327,15 +327,98 @@ func TestToolResultIsolation(t *testing.T) {
 	summary := result.Result.(ActivationSummary)
 	summary.Filter.Location[0] = "Spandau"
 
-	if err := tools.RecordSummaryDisplayed(summary.Summary); err != nil {
+	if err := tools.RecordSummaryDisplayed(t.Context(), summary.Summary); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := tools.ConfirmActivation(true); err != nil {
+	if err := tools.ConfirmActivation(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 
 	if !execute(t, tools, "activate_filter", `{}`).OK {
 		t.Fatal("tool result changed snapshot")
+	}
+}
+
+func TestToolsReadFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		tool      string
+		arguments string
+		active    bool
+		read      int
+	}{
+		{"read editable", "read_filter", `{}`, false, 1},
+		{"read active", "read_filter", `{}`, true, 0},
+		{"save first read", "save_filter", `{"rooms":{"min":2}}`, false, 1},
+		{"save second read", "save_filter", `{"rooms":{"min":2}}`, false, 2},
+		{"prepare", "prepare_activation", `{"language":"en"}`, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := errors.New("private database error")
+			store := &readFailingStore{failOnRead: tc.read}
+			if tc.active {
+				store.activeError = want
+			} else {
+				store.editableError = want
+			}
+
+			tools, err := NewToolOrchestration(newFilterService(t, store, testUserID), &PermissionGuard{}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			result := execute(t, tools, tc.tool, tc.arguments)
+			requireCode(t, result, "execution_error")
+			if result.Error.Message != "tool execution failed" || store.writes != 0 || tools.snapshot != nil {
+				t.Fatal("read failure leaked details, wrote data or retained permission", result)
+			}
+		})
+	}
+}
+
+func TestSummaryReadFailureClearsPermission(t *testing.T) {
+	for _, action := range []string{"pending", "record", "confirm", "activate", "activate after check"} {
+		t.Run(action, func(t *testing.T) {
+			store := &readFailingStore{}
+			tools, err := NewToolOrchestration(newFilterService(t, store, testUserID), &PermissionGuard{}, 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			approve(t, tools)
+			want := errors.New("database failed")
+			store.editableError = want
+			store.reads = 0
+			if action == "activate after check" {
+				store.failOnRead = 2
+			}
+			switch action {
+			case "pending":
+				if pending, err := tools.ConfirmationPending(t.Context()); pending || !errors.Is(err, want) {
+					t.Fatal("pending check ignored read failure", pending, err)
+				}
+			case "record":
+				if err := tools.RecordSummaryDisplayed(t.Context(), tools.summary); !errors.Is(err, want) {
+					t.Fatal("display check ignored read failure", err)
+				}
+			case "confirm":
+				if err := tools.ConfirmActivation(t.Context(), true); !errors.Is(err, want) {
+					t.Fatal("confirmation ignored read failure", err)
+				}
+			case "activate", "activate after check":
+				result := execute(t, tools, "activate_filter", `{}`)
+				requireCode(t, result, "execution_error")
+				if result.Error.Message != "tool execution failed" {
+					t.Fatal("activation exposed database details", result)
+				}
+			}
+
+			store.editableError = nil
+			requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+			if store.writes != 0 || tools.guard.approved || tools.snapshot != nil {
+				t.Fatal("read failure retained permission or wrote data")
+			}
+		})
 	}
 }

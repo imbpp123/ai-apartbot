@@ -5,9 +5,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+
+	"apartbot/internal/domain"
 )
 
 type Config struct {
+	UserID          uuid.UUID
+	DatabaseURL     string
 	APIKey          string
 	Model           string
 	RequestTimeout  time.Duration
@@ -19,6 +25,7 @@ type Config struct {
 
 func LoadConfig(getenv func(string) string) (Config, error) {
 	config := Config{
+		DatabaseURL:     strings.TrimSpace(getenv("DATABASE_URL")),
 		APIKey:          strings.TrimSpace(getenv("OPENAI_API_KEY")),
 		Model:           strings.TrimSpace(getenv("OPENAI_MODEL")),
 		RequestTimeout:  30 * time.Second,
@@ -64,12 +71,22 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 }
 
 func (c Config) validate() error {
+	if c.UserID != uuid.Nil {
+		if err := (domain.User{ID: c.UserID}).Validate(); err != nil {
+			return fmt.Errorf("invalid user ID: %w", err)
+		}
+	}
+
 	if strings.TrimSpace(c.APIKey) == "" {
 		return fmt.Errorf("set OPENAI_API_KEY before starting Apartbot")
 	}
 
 	if strings.TrimSpace(c.Model) == "" {
 		return fmt.Errorf("set OPENAI_MODEL before starting Apartbot")
+	}
+
+	if strings.TrimSpace(c.DatabaseURL) == "" {
+		return fmt.Errorf("set DATABASE_URL before starting Apartbot")
 	}
 
 	if c.RequestTimeout <= 0 {

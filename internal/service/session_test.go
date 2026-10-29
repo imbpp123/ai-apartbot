@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"apartbot/internal/domain"
-	"apartbot/internal/repository"
 )
 
 type fakeUI struct {
@@ -77,10 +76,10 @@ func toolReply(id, name, args string) ModelReply {
 	return ModelReply{Calls: []ToolCall{{id, name, json.RawMessage(args)}}, Output: []json.RawMessage{raw}}
 }
 
-func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*repository.InMemoryFilterRepository, *ToolOrchestration, *repository.InMemoryConversationRepository, *fakeUI) {
+func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*filterStoreStub, *ToolOrchestration, *conversationStoreStub, *fakeUI) {
 	t.Helper()
 	r, _, tools := newTools(t, maxCalls)
-	history := &repository.InMemoryConversationRepository{}
+	history := &conversationStoreStub{}
 	ui := &fakeUI{input: inputs}
 	session, err := NewChatSession(model, tools, history, ui, maxRounds)
 	if err != nil {
@@ -98,7 +97,7 @@ func TestChatCompleteActivation(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "save_filter", `{"rooms":{"min":2},"price":{"max":900}}`), toolReply("2", "prepare_activation", `{"language":"en"}`), {Text: "Model summary must be hidden"}}}
 	r, _, history, ui := runChat(t, []string{"two rooms, ready", "YES", "/exit"}, m, 6, 8)
 
-	if r.ReadActive(testUserID) == nil || *r.ReadActive(testUserID).Price.Max != 900 || !ui.contains("Filter activated.") || ui.contains("must be hidden") {
+	if readActive(t, r, testUserID) == nil || *readActive(t, r, testUserID).Price.Max != 900 || !ui.contains("Filter activated.") || ui.contains("must be hidden") {
 		t.Fatal(ui.output)
 	}
 
@@ -110,7 +109,7 @@ func TestChatCompleteActivation(t *testing.T) {
 		t.Fatal("wrong model loop")
 	}
 
-	for _, message := range history.Read(testUserID) {
+	for _, message := range readHistory(t, history, testUserID) {
 		if strings.Contains(message.Content, "function_call") {
 			t.Fatal("technical history leaked")
 		}
@@ -136,11 +135,11 @@ func TestChatLocalizedConfirmation(t *testing.T) {
 			}}
 			r, _, history, ui := runChat(t, []string{"я ищу в бисдорфе долгосрочную до 2 тысячи от 65 квадратов и от 2 комнат", "вроде все", tc.answer}, m, 6, 8)
 
-			if (r.ReadActive(testUserID) != nil) != tc.active || !ui.contains(tc.result) || ui.contains("must be hidden") {
+			if (readActive(t, r, testUserID) != nil) != tc.active || !ui.contains(tc.result) || ui.contains("must be hidden") {
 				t.Fatal(ui.output)
 			}
 
-			if tc.active && !r.ReadActive(testUserID).Equal(r.ReadEditable(testUserID)) {
+			if tc.active && !readActive(t, r, testUserID).Equal(readEditable(t, r, testUserID)) {
 				t.Fatal("activated filter differs from the shown filter")
 			}
 
@@ -148,8 +147,8 @@ func TestChatLocalizedConfirmation(t *testing.T) {
 				t.Fatal("localized confirmation was not handled by the application", ui.prompts, m.calls)
 			}
 
-			want := (FilterSummary{language: tc.language}).Format(r.ReadEditable(testUserID))
-			if ui.output[2] != want || history.Read(testUserID)[3].Content != want {
+			want := (FilterSummary{language: tc.language}).Format(readEditable(t, r, testUserID))
+			if ui.output[2] != want || readHistory(t, history, testUserID)[3].Content != want {
 				t.Fatal("saved filter summary was not displayed and recorded", ui.output)
 			}
 		})
@@ -172,7 +171,7 @@ func TestChatLocalizedChangesNeedNewConfirmation(t *testing.T) {
 				{Text: "Hidden"},
 			}}
 			r, tools, _, ui := runChat(t, []string{"ready", tc.answer}, m, 6, 8)
-			if r.ReadActive(testUserID) != nil || r.ReadEditable(testUserID).Price == nil || *r.ReadEditable(testUserID).Price.Max != 900 || !tools.ConfirmationPending() || m.calls != 5 {
+			if readActive(t, r, testUserID) != nil || readEditable(t, r, testUserID).Price == nil || *readEditable(t, r, testUserID).Price.Max != 900 || !confirmationPending(t, tools) || m.calls != 5 {
 				t.Fatal("changes must require a new confirmation", ui.output)
 			}
 
@@ -187,7 +186,7 @@ func TestChatLocalizedYesWithoutSummary(t *testing.T) {
 	for _, answer := range []string{"да", "ja"} {
 		m := &scriptedModel{}
 		r, _, _, _ := runChat(t, []string{answer}, m, 6, 8)
-		if r.ReadActive(testUserID) != nil || m.calls != 1 {
+		if readActive(t, r, testUserID) != nil || m.calls != 1 {
 			t.Fatal("answer without a summary must go to the model")
 		}
 	}
@@ -197,7 +196,7 @@ func TestChatLocalizedSummaryOutputFailure(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"ru"}`)}}
 	ui := &fakeUI{writeError: true}
-	session, err := NewChatSession(m, tools, &repository.InMemoryConversationRepository{}, ui, 8)
+	session, err := NewChatSession(m, tools, &conversationStoreStub{}, ui, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +205,7 @@ func TestChatLocalizedSummaryOutputFailure(t *testing.T) {
 		t.Fatal("summary output failure was ignored")
 	}
 
-	if tools.ConfirmActivation(true) == nil {
+	if tools.ConfirmActivation(t.Context(), true) == nil {
 		t.Fatal("failed summary output granted permission")
 	}
 }
@@ -217,7 +216,7 @@ func TestChatRefusalAndChanges(t *testing.T) {
 			m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"en"}`), {Text: "Ready"}, toolReply("2", "save_filter", `{"price":{"max":800}}`), toolReply("3", "prepare_activation", `{"language":"en"}`), {Text: "Ready"}}}
 			r, _, _, ui := runChat(t, []string{"ready", answer, "/exit"}, m, 6, 8)
 
-			if r.ReadActive(testUserID) != nil {
+			if readActive(t, r, testUserID) != nil {
 				t.Fatal("confirmation with changes activated filter")
 			}
 
@@ -226,7 +225,7 @@ func TestChatRefusalAndChanges(t *testing.T) {
 					t.Fatal(ui.output)
 				}
 			} else {
-				if r.ReadEditable(testUserID).Price == nil || m.calls != 5 {
+				if readEditable(t, r, testUserID).Price == nil || m.calls != 5 {
 					t.Fatal("changes not processed")
 				}
 			}
@@ -238,7 +237,7 @@ func TestChatModelCannotActivate(t *testing.T) {
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"en"}`), toolReply("2", "activate_filter", `{}`), {Text: "Ready"}}}
 	r, _, _, ui := runChat(t, []string{"ready", "y"}, m, 6, 8)
 
-	if r.ReadActive(testUserID) == nil || !ui.contains("Filter activated.") {
+	if readActive(t, r, testUserID) == nil || !ui.contains("Filter activated.") {
 		t.Fatal(ui.output)
 	}
 
@@ -251,7 +250,7 @@ func TestChatCommandsAndPlainYes(t *testing.T) {
 	m := &scriptedModel{}
 	_, _, history, ui := runChat(t, []string{"/help", "", "/other", "yes", "/exit"}, m, 6, 8)
 
-	if m.calls != 1 || len(history.Read(testUserID)) != 2 || !ui.contains("Please enter") || !ui.contains("Unknown command") || !ui.contains("Goodbye.") {
+	if m.calls != 1 || len(readHistory(t, history, testUserID)) != 2 || !ui.contains("Please enter") || !ui.contains("Unknown command") || !ui.contains("Goodbye.") {
 		t.Fatal(ui.output)
 	}
 }
@@ -260,8 +259,8 @@ func TestChatErrorsKeepChangesAndHistory(t *testing.T) {
 	m := &scriptedModel{failAt: 2, replies: []ModelReply{toolReply("1", "save_filter", `{"price":{"max":900}}`), {Text: "Recovered"}}}
 	r, _, history, ui := runChat(t, []string{"set price", "retry"}, m, 6, 8)
 
-	if r.ReadEditable(testUserID).Price == nil || !ui.contains("request failed") || !ui.contains("Recovered") || len(history.Read(testUserID)) != 3 {
-		t.Fatal(ui.output, history.Read(testUserID))
+	if readEditable(t, r, testUserID).Price == nil || !ui.contains("request failed") || !ui.contains("Recovered") || len(readHistory(t, history, testUserID)) != 3 {
+		t.Fatal(ui.output, readHistory(t, history, testUserID))
 	}
 
 	if len(m.contexts[2]) != 0 {
@@ -288,7 +287,7 @@ func TestChatBudgetsAndRepeatedIDs(t *testing.T) {
 				t.Fatal(ui.output)
 			}
 
-			if tc.name == "repeated" && *r.ReadEditable(testUserID).Price.Max != 900 {
+			if tc.name == "repeated" && *readEditable(t, r, testUserID).Price.Max != 900 {
 				t.Fatal("repeated side effect")
 			}
 		})
@@ -306,7 +305,7 @@ func TestChatNewQuestionAfterSummary(t *testing.T) {
 
 func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 	_, _, tools := newTools(t, 6)
-	history := &repository.InMemoryConversationRepository{}
+	history := &conversationStoreStub{}
 	ui := &fakeUI{writeError: true}
 	m := &scriptedModel{}
 	session, err := NewChatSession(m, tools, history, ui, 8)
@@ -326,7 +325,7 @@ func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 	prepare(t, tools)
 	ui.writeError = true
 
-	if session.say("summary") == nil || len(history.Read(testUserID)) != 0 || tools.ConfirmActivation(true) == nil {
+	if session.say(t.Context(), "summary") == nil || len(readHistory(t, history, testUserID)) != 0 || tools.ConfirmActivation(t.Context(), true) == nil {
 		t.Fatal("failed output recorded")
 	}
 }
@@ -343,7 +342,7 @@ func TestChatRejectsEmptyMessages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, tools := newTools(t, 6)
-			history := &repository.InMemoryConversationRepository{}
+			history := &conversationStoreStub{}
 			model := &scriptedModel{}
 			ui := &fakeUI{}
 			session, err := NewChatSession(model, tools, history, ui, 8)
@@ -352,7 +351,7 @@ func TestChatRejectsEmptyMessages(t *testing.T) {
 			}
 
 			if tc.agent {
-				err = session.say(tc.text)
+				err = session.say(t.Context(), tc.text)
 			} else {
 				err = session.handleMessage(context.Background(), tc.text)
 			}
@@ -360,7 +359,7 @@ func TestChatRejectsEmptyMessages(t *testing.T) {
 				t.Fatal("empty message accepted")
 			}
 
-			if len(history.Read(testUserID)) != 0 || len(ui.output) != 0 || model.calls != 0 {
+			if len(readHistory(t, history, testUserID)) != 0 || len(ui.output) != 0 || model.calls != 0 {
 				t.Fatal("empty message changed the conversation")
 			}
 		})
@@ -369,11 +368,13 @@ func TestChatRejectsEmptyMessages(t *testing.T) {
 
 type failingConversation struct{}
 
-func (failingConversation) Append(uuid.UUID, domain.Message) error {
+func (failingConversation) Append(context.Context, uuid.UUID, domain.Message) error {
 	return errors.New("history write failed")
 }
 
-func (failingConversation) Read(uuid.UUID) []domain.Message { return nil }
+func (failingConversation) Read(context.Context, uuid.UUID) ([]domain.Message, error) {
+	return nil, nil
+}
 
 func TestChatUsesConversationInterface(t *testing.T) {
 	_, _, tools := newTools(t, 6)
@@ -393,9 +394,38 @@ func TestChatUsesConversationInterface(t *testing.T) {
 	}
 }
 
+type readFailingConversation struct {
+	conversationStoreStub
+	err error
+}
+
+func (s *readFailingConversation) Read(context.Context, uuid.UUID) ([]domain.Message, error) {
+	return nil, s.err
+}
+
+func TestChatStopsOnHistoryReadFailure(t *testing.T) {
+	_, _, tools := newTools(t, 6)
+	want := errors.New("history read failed")
+	history := &readFailingConversation{err: want}
+	model := &scriptedModel{}
+	ui := &fakeUI{input: []string{"hello"}}
+	session, err := NewChatSession(model, tools, history, ui, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := session.Run(t.Context()); !errors.Is(err, want) || model.calls != 0 {
+		t.Fatal("history error was lost or model called without history", err)
+	}
+
+	if messages := readHistory(t, &history.conversationStoreStub, testUserID); len(messages) != 1 || messages[0].Content != "hello" {
+		t.Fatal("accepted user message was lost", messages)
+	}
+}
+
 func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
-	filters := &repository.InMemoryFilterRepository{}
-	history := &repository.InMemoryConversationRepository{}
+	filters := &filterStoreStub{}
+	history := &conversationStoreStub{}
 	ids := []uuid.UUID{testUserID, uuid.MustParse("00000000-0000-4000-8000-000000000002")}
 	models := []*scriptedModel{
 		{replies: []ModelReply{
@@ -432,11 +462,11 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 	}
 
 	denied := models[1].contexts[1][0].Results[0].Result
-	if denied.OK || denied.Error.Code != "permission_denied" || filters.ReadActive(ids[1]) != nil {
+	if denied.OK || denied.Error.Code != "permission_denied" || readActive(t, filters, ids[1]) != nil {
 		t.Fatal("another user's summary granted permission")
 	}
 
-	if *filters.ReadEditable(ids[0]).Price.Max != 900 || *filters.ReadEditable(ids[1]).Price.Max != 1200 {
+	if *readEditable(t, filters, ids[0]).Price.Max != 900 || *readEditable(t, filters, ids[1]).Price.Max != 1200 {
 		t.Fatal("user filters were mixed")
 	}
 
@@ -453,17 +483,17 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 		}
 	}
 
-	secondHistory := history.Read(ids[1])
+	secondHistory := readHistory(t, history, ids[1])
 	if err := sessions[0].handleMessage(context.Background(), "yes"); err != nil {
 		t.Fatal(err)
 	}
 
-	active := filters.ReadActive(ids[0])
-	if active == nil || *active.Price.Max != 900 || filters.ReadActive(ids[1]) != nil {
+	active := readActive(t, filters, ids[0])
+	if active == nil || *active.Price.Max != 900 || readActive(t, filters, ids[1]) != nil {
 		t.Fatal("confirmation activated another user's filter")
 	}
 
-	if !sessions[1].tools.ConfirmationPending() || !slices.Equal(history.Read(ids[1]), secondHistory) {
+	if !confirmationPending(t, sessions[1].tools) || !slices.Equal(readHistory(t, history, ids[1]), secondHistory) {
 		t.Fatal("confirmation changed another user's state")
 	}
 
@@ -471,7 +501,7 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if filters.ReadActive(ids[1]) != nil || !filters.ReadActive(ids[0]).Equal(*active) {
+	if readActive(t, filters, ids[1]) != nil || !readActive(t, filters, ids[0]).Equal(*active) {
 		t.Fatal("refusal changed another user's active filter")
 	}
 

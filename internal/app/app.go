@@ -3,14 +3,19 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
 	"apartbot/internal/adapters/console"
 	openaiadapter "apartbot/internal/adapters/openai"
+	"apartbot/internal/domain"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
@@ -18,18 +23,55 @@ import (
 type Application struct {
 	session *service.ChatSession
 	users   service.UserStore
+	db      *pgxpool.Pool
 }
 
-func NewApplication(config Config, input io.Reader, output io.Writer) (*Application, error) {
-	return newApplication(config, input, output, &repository.InMemoryUserRepository{}, rand.Reader)
-}
-
-func newApplication(config Config, input io.Reader, output io.Writer, users service.UserStore, random io.Reader) (*Application, error) {
+func NewApplication(ctx context.Context, config Config, input io.Reader, output io.Writer) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
 
-	user, err := service.NewUserService(users, random).Create()
+	dbConfig, err := pgxpool.ParseConfig(strings.TrimSpace(config.DatabaseURL))
+	if err != nil {
+		return nil, fmt.Errorf("DATABASE_URL must be a valid PostgreSQL connection string")
+	}
+	dbConfig.ConnConfig.ConnectTimeout = 10 * time.Second
+	startupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	db, err := pgxpool.NewWithConfig(startupCtx, dbConfig)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open PostgreSQL connection pool")
+	}
+
+	if err := db.Ping(startupCtx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("cannot connect to PostgreSQL; check DATABASE_URL and server availability")
+	}
+
+	application, err := newApplication(startupCtx, config, input, output,
+		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), rand.Reader)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	application.db = db
+	return application, nil
+}
+
+func newApplication(ctx context.Context, config Config, input io.Reader, output io.Writer, users service.UserStore, filterStore service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
+	if err := config.validate(); err != nil {
+		return nil, err
+	}
+
+	userService := service.NewUserService(users, random)
+	var user domain.User
+	var err error
+	if config.UserID == uuid.Nil {
+		user, err = userService.Create(ctx)
+	} else {
+		user, err = userService.Get(ctx, config.UserID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +82,7 @@ func newApplication(config Config, input io.Reader, output io.Writer, users serv
 		return nil, err
 	}
 
-	filters, err := service.NewFilterService(&repository.InMemoryFilterRepository{}, user.ID)
+	filters, err := service.NewFilterService(filterStore, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +92,7 @@ func newApplication(config Config, input io.Reader, output io.Writer, users serv
 		return nil, err
 	}
 
-	session, err := service.NewChatSession(modelClient, tools, &repository.InMemoryConversationRepository{}, console.NewConsoleUI(input, output), config.MaxModelRounds)
+	session, err := service.NewChatSession(modelClient, tools, conversation, console.NewConsoleUI(input, output), config.MaxModelRounds)
 	if err != nil {
 		return nil, err
 	}
@@ -60,4 +102,10 @@ func newApplication(config Config, input io.Reader, output io.Writer, users serv
 
 func (a Application) Run(ctx context.Context) error {
 	return a.session.Run(ctx)
+}
+
+func (a Application) Close() {
+	if a.db != nil {
+		a.db.Close()
+	}
 }

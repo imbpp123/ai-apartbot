@@ -31,13 +31,17 @@ func NewChatSession(model Model, tools *ToolOrchestration, conversation Conversa
 }
 
 func (s *ChatSession) Run(ctx context.Context) error {
-	if err := s.ui.Write("Apartbot: describe your filter. Use /help or /exit."); err != nil {
+	if err := s.ui.Write(fmt.Sprintf("Apartbot: describe your filter. Use /help or /exit.\nUser ID: %s", s.userID)); err != nil {
 		return err
 	}
 
 	for {
 		prompt := "You: "
-		if s.tools.ConfirmationPending() {
+		pending, err := s.tools.ConfirmationPending(ctx)
+		if err != nil {
+			return err
+		}
+		if pending {
 			prompt = s.activation.messages().prompt
 		}
 
@@ -72,7 +76,7 @@ func (s *ChatSession) Run(ctx context.Context) error {
 	return s.ui.Write("Goodbye.")
 }
 
-func (s *ChatSession) say(text string) error {
+func (s *ChatSession) say(ctx context.Context, text string) error {
 	message := domain.Message{Role: domain.RoleAgent, Content: text}
 	if err := message.Validate(); err != nil {
 		return err
@@ -82,7 +86,7 @@ func (s *ChatSession) say(text string) error {
 		return err
 	}
 
-	return s.conversation.Append(s.userID, message)
+	return s.conversation.Append(ctx, s.userID, message)
 }
 
 func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
@@ -91,34 +95,42 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 		return err
 	}
 
-	if err := s.conversation.Append(s.userID, message); err != nil {
+	if err := s.conversation.Append(ctx, s.userID, message); err != nil {
 		return err
 	}
 	s.tools.BeginTurn()
 	approved, recognized := s.activation.confirmation(text)
-	if s.tools.ConfirmationPending() && recognized {
+	pending, err := s.tools.ConfirmationPending(ctx)
+	if err != nil {
+		return err
+	}
+	if pending && recognized {
 		messages := s.activation.messages()
-		if err := s.tools.ConfirmActivation(approved); err != nil {
-			return s.say(messages.failed + err.Error())
+		if err := s.tools.ConfirmActivation(ctx, approved); err != nil {
+			return s.say(ctx, messages.failed+err.Error())
 		}
 
 		if !approved {
-			return s.say(messages.declined)
+			return s.say(ctx, messages.declined)
 		}
 
-		result := s.tools.Execute("activate_filter", json.RawMessage(`{}`))
+		result := s.tools.Execute(ctx, "activate_filter", json.RawMessage(`{}`))
 		if !result.OK {
-			return s.say(messages.failed + result.Error.Message)
+			return s.say(ctx, messages.failed+result.Error.Message)
 		}
 
-		return s.say(messages.activated)
+		return s.say(ctx, messages.activated)
 	}
 
 	return s.modelTurn(ctx)
 }
 
 func (s *ChatSession) modelTurn(ctx context.Context) error {
-	history := s.conversation.Read(s.userID)
+	history, err := s.conversation.Read(ctx, s.userID)
+	if err != nil {
+		return err
+	}
+
 	technical := []ModelExchange{}
 	seen := map[string]bool{}
 	summaryDisplayed := false
@@ -130,11 +142,15 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 		}
 
 		if len(reply.Calls) == 0 {
-			if summaryDisplayed && s.tools.ConfirmationPending() {
+			pending, err := s.tools.ConfirmationPending(ctx)
+			if err != nil {
+				return err
+			}
+			if summaryDisplayed && pending {
 				return nil
 			}
 
-			return s.say(reply.Text)
+			return s.say(ctx, reply.Text)
 		}
 
 		for _, call := range reply.Calls {
@@ -146,17 +162,17 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 		technical = append(technical, ModelExchange{Output: reply.Output})
 		for _, call := range reply.Calls {
 			seen[call.ID] = true
-			result := s.tools.Execute(call.Name, call.Arguments)
+			result := s.tools.Execute(ctx, call.Name, call.Arguments)
 			exchange := &technical[len(technical)-1]
 			exchange.Results = append(exchange.Results, ToolOutput{CallID: call.ID, Result: result})
 
 			if result.OK && call.Name == "prepare_activation" {
 				activation := result.Result.(ActivationSummary)
-				if err := s.say(activation.Summary); err != nil {
+				if err := s.say(ctx, activation.Summary); err != nil {
 					return err
 				}
 
-				if err := s.tools.RecordSummaryDisplayed(activation.Summary); err != nil {
+				if err := s.tools.RecordSummaryDisplayed(ctx, activation.Summary); err != nil {
 					return err
 				}
 
@@ -165,10 +181,10 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 			}
 
 			if !result.OK && result.Error.Code == "call_limit" {
-				return s.say("Tool call limit reached. Please send another message.")
+				return s.say(ctx, "Tool call limit reached. Please send another message.")
 			}
 		}
 	}
 
-	return s.say("Model tool round limit reached. Please send another message.")
+	return s.say(ctx, "Model tool round limit reached. Please send another message.")
 }

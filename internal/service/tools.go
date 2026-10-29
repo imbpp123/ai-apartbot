@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -50,34 +51,52 @@ func (t *ToolOrchestration) clearPermission() {
 	t.revision = 0
 }
 
-func (t *ToolOrchestration) checkSummary() error {
-	if t.snapshot == nil || t.revision != t.service.revision || !t.snapshot.Equal(t.service.ReadEditable()) {
-		t.clearPermission()
+func (t *ToolOrchestration) checkSummary(ctx context.Context) error {
+	pending, err := t.ConfirmationPending(ctx)
+	if err != nil {
+		return err
+	}
+	if !pending {
 		return fmt.Errorf("prepare and display a new filter summary")
 	}
 
 	return nil
 }
 
-func (t *ToolOrchestration) ConfirmationPending() bool {
-	return t.snapshot != nil && t.checkSummary() == nil
+func (t *ToolOrchestration) ConfirmationPending(ctx context.Context) (bool, error) {
+	if t.snapshot == nil || t.revision != t.service.revision {
+		t.clearPermission()
+		return false, nil
+	}
+
+	current, err := t.service.ReadEditable(ctx)
+	if err != nil {
+		t.clearPermission()
+		return false, err
+	}
+	if !t.snapshot.Equal(current) {
+		t.clearPermission()
+		return false, nil
+	}
+
+	return true, nil
 }
 
-func (t *ToolOrchestration) RecordSummaryDisplayed(summary string) error {
+func (t *ToolOrchestration) RecordSummaryDisplayed(ctx context.Context, summary string) error {
 	if summary != t.summary {
 		t.clearPermission()
 		return fmt.Errorf("display the current complete filter summary")
 	}
 
-	if err := t.checkSummary(); err != nil {
+	if err := t.checkSummary(ctx); err != nil {
 		return err
 	}
 
 	return t.guard.Record(*t.snapshot, t.revision)
 }
 
-func (t *ToolOrchestration) ConfirmActivation(approved bool) error {
-	if err := t.checkSummary(); err != nil {
+func (t *ToolOrchestration) ConfirmActivation(ctx context.Context, approved bool) error {
+	if err := t.checkSummary(ctx); err != nil {
 		return err
 	}
 
@@ -96,7 +115,7 @@ func (t *ToolOrchestration) failure(code string, err error) ToolResult {
 	return ToolResult{Error: &ToolError{Code: code, Message: err.Error()}}
 }
 
-func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) ToolResult {
+func (t *ToolOrchestration) Execute(ctx context.Context, name string, arguments json.RawMessage) ToolResult {
 	if t.callsUsed >= t.maxCalls {
 		return t.failure("call_limit", fmt.Errorf("tool call limit reached for this user turn"))
 	}
@@ -121,21 +140,35 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 	var err error
 	switch name {
 	case "read_filter":
+		var editable domain.ApartmentFilter
+		var active *domain.ApartmentFilter
+		editable, err = t.service.ReadEditable(ctx)
+		if err != nil {
+			break
+		}
+
+		active, err = t.service.ReadActive(ctx)
 		result = struct {
 			Editable domain.ApartmentFilter  `json:"editable"`
 			Active   *domain.ApartmentFilter `json:"active"`
-		}{t.service.ReadEditable(), t.service.ReadActive()}
+		}{editable, active}
 	case "save_filter":
 		changes, parseErr := args.changes()
 		if parseErr != nil {
 			return t.failure("invalid_arguments", parseErr)
 		}
 
-		if _, err := changes.Apply(t.service.ReadEditable()); err != nil {
+		var current domain.ApartmentFilter
+		current, err = t.service.ReadEditable(ctx)
+		if err != nil {
+			break
+		}
+
+		if _, err := changes.Apply(current); err != nil {
 			return t.failure("invalid_arguments", err)
 		}
 		revision := t.service.revision
-		result, err = t.service.Update(changes)
+		result, err = t.service.Update(ctx, changes)
 		if revision != t.service.revision {
 			t.clearPermission()
 		}
@@ -146,23 +179,28 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		}
 
 		t.clearPermission()
-		t.summary, err = t.service.Prepare(language)
+		t.summary, err = t.service.Prepare(ctx, language)
 		if err == nil {
-			f := t.service.ReadEditable()
+			f := t.service.prepared.Clone()
 			t.snapshot = &f
 			t.revision = t.service.revision
 			result = ActivationSummary{Summary: t.summary, Filter: f.Clone(), Language: language}
 		}
 	case "activate_filter":
-		if err := t.checkSummary(); err != nil {
-			return t.failure("permission_denied", err)
+		var pending bool
+		pending, err = t.ConfirmationPending(ctx)
+		if err != nil {
+			break
+		}
+		if !pending {
+			return t.failure("permission_denied", fmt.Errorf("prepare and display a new filter summary"))
 		}
 
 		if err := t.guard.Require(*t.snapshot, t.revision); err != nil {
 			return t.failure("permission_denied", err)
 		}
 
-		result, err = t.service.Activate()
+		result, err = t.service.Activate(ctx)
 		t.clearPermission()
 	}
 

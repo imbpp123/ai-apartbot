@@ -9,20 +9,20 @@ import (
 )
 
 type UserStore interface {
-	Create(domain.User) error
-	Get(uuid.UUID) (domain.User, bool)
+	Create(context.Context, domain.User) error
+	Get(context.Context, uuid.UUID) (domain.User, error)
 }
 
 type FilterStore interface {
-	ReadEditable(uuid.UUID) domain.ApartmentFilter
-	SaveEditable(uuid.UUID, domain.ApartmentFilter) error
-	ReadActive(uuid.UUID) *domain.ApartmentFilter
-	SaveActive(uuid.UUID, domain.ApartmentFilter) error
+	ReadEditable(context.Context, uuid.UUID) (domain.ApartmentFilter, error)
+	SaveEditable(context.Context, uuid.UUID, domain.ApartmentFilter) error
+	ReadActive(context.Context, uuid.UUID) (*domain.ApartmentFilter, error)
+	SaveActive(context.Context, uuid.UUID, domain.ApartmentFilter) error
 }
 
 type ConversationStore interface {
-	Append(uuid.UUID, domain.Message) error
-	Read(uuid.UUID) []domain.Message
+	Append(context.Context, uuid.UUID, domain.Message) error
+	Read(context.Context, uuid.UUID) ([]domain.Message, error)
 }
 
 type Model interface {

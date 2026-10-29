@@ -1,0 +1,99 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"apartbot/internal/domain"
+)
+
+type PostgresFilterRepository struct {
+	db rowDatabase
+}
+
+func NewPostgresFilterRepository(db rowDatabase) *PostgresFilterRepository {
+	return &PostgresFilterRepository{db: db}
+}
+
+func (r *PostgresFilterRepository) ReadEditable(ctx context.Context, id uuid.UUID) (domain.ApartmentFilter, error) {
+	f, err := r.read(ctx, id, "editable")
+	if err != nil {
+		return domain.ApartmentFilter{}, err
+	}
+
+	return *f, nil
+}
+
+func (r *PostgresFilterRepository) ReadActive(ctx context.Context, id uuid.UUID) (*domain.ApartmentFilter, error) {
+	return r.read(ctx, id, "active")
+}
+
+func (r *PostgresFilterRepository) SaveEditable(ctx context.Context, id uuid.UUID, f domain.ApartmentFilter) error {
+	return r.save(ctx, id, "editable", f)
+}
+
+func (r *PostgresFilterRepository) SaveActive(ctx context.Context, id uuid.UUID, f domain.ApartmentFilter) error {
+	return r.save(ctx, id, "active", f)
+}
+
+func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state string) (*domain.ApartmentFilter, error) {
+	var f domain.ApartmentFilter
+	var rooms, price, space domain.IntRange
+	err := r.db.QueryRow(ctx, `
+		SELECT rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max
+		FROM filters WHERE user_id = $1 AND state = $2`, id.String(), state).
+		Scan(&f.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &f.Location, &space.Min, &space.Max)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("read %s filter for user %s: %w", state, id, domain.ErrFilterNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s filter: %w", state, err)
+	}
+
+	if rooms.Min != nil || rooms.Max != nil {
+		f.Rooms = &rooms
+	}
+	if price.Min != nil || price.Max != nil {
+		f.Price = &price
+	}
+	if space.Min != nil || space.Max != nil {
+		f.Space = &space
+	}
+
+	copy := f.Clone()
+	return &copy, nil
+}
+
+func (r *PostgresFilterRepository) save(ctx context.Context, id uuid.UUID, state string, f domain.ApartmentFilter) error {
+	f = f.Clone()
+	var rooms, price, space domain.IntRange
+	if f.Rooms != nil {
+		rooms = *f.Rooms
+	}
+	if f.Price != nil {
+		price = *f.Price
+	}
+	if f.Space != nil {
+		space = *f.Space
+	}
+
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO filters (id, user_id, state, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (user_id, state) DO UPDATE SET
+		    rental_period = EXCLUDED.rental_period,
+		    rooms_min = EXCLUDED.rooms_min, rooms_max = EXCLUDED.rooms_max,
+		    price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
+		    location = EXCLUDED.location,
+		    space_min = EXCLUDED.space_min, space_max = EXCLUDED.space_max`,
+		id.String(), state, f.RentalPeriod, rooms.Min, rooms.Max, price.Min, price.Max, f.Location, space.Min, space.Max)
+	if err != nil {
+		return fmt.Errorf("save %s filter: %w", state, err)
+	}
+
+	return nil
+}

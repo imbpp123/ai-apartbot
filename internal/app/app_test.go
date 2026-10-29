@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 
 	"apartbot/internal/domain"
-	"apartbot/internal/repository"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -36,8 +35,10 @@ func TestNewApplicationInvalidConfig(t *testing.T) {
 		name   string
 		change func(*Config)
 	}{
+		{"user ID", func(c *Config) { c.UserID = uuid.MustParse("00000000-0000-1000-8000-000000000001") }},
 		{"OPENAI_API_KEY", func(c *Config) { c.APIKey = " " }},
 		{"OPENAI_MODEL", func(c *Config) { c.Model = " " }},
+		{"DATABASE_URL", func(c *Config) { c.DatabaseURL = " " }},
 		{"OPENAI_REQUEST_TIMEOUT", func(c *Config) { c.RequestTimeout = 0 }},
 		{"OPENAI_MAX_RETRIES", func(c *Config) { c.MaxRetries = -1 }},
 		{"OPENAI_MAX_OUTPUT_TOKENS", func(c *Config) { c.MaxOutputTokens = 0 }},
@@ -48,7 +49,7 @@ func TestNewApplicationInvalidConfig(t *testing.T) {
 			config := testConfig(t)
 			tc.change(&config)
 
-			application, err := NewApplication(config, strings.NewReader("/exit\n"), io.Discard)
+			application, err := NewApplication(t.Context(), config, strings.NewReader("/exit\n"), io.Discard)
 			if err == nil || application != nil || !strings.Contains(err.Error(), tc.name) {
 				t.Fatal("invalid injected configuration was not rejected", err)
 			}
@@ -103,7 +104,7 @@ func TestApplicationRequestSettings(t *testing.T) {
 			})
 
 			var out bytes.Buffer
-			application, err := NewApplication(config, strings.NewReader("hello\n/exit\n"), &out)
+			application, err := newTestApplication(t, config, strings.NewReader("hello\n/exit\n"), &out)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +142,7 @@ func TestApplicationToolLimits(t *testing.T) {
 			})
 
 			var out bytes.Buffer
-			application, err := NewApplication(config, strings.NewReader("hello\n/exit\n"), &out)
+			application, err := newTestApplication(t, config, strings.NewReader("hello\n/exit\n"), &out)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,22 +159,31 @@ func TestApplicationToolLimits(t *testing.T) {
 }
 
 type userStore struct {
-	repository.InMemoryUserRepository
-	created []domain.User
-	err     error
+	userStoreStub
+	created     []domain.User
+	err         error
+	lookupError error
 }
 
-func (s *userStore) Create(user domain.User) error {
+func (s *userStore) Create(ctx context.Context, user domain.User) error {
 	if s.err != nil {
 		return s.err
 	}
 
-	if err := s.InMemoryUserRepository.Create(user); err != nil {
+	if err := s.userStoreStub.Create(ctx, user); err != nil {
 		return err
 	}
 
 	s.created = append(s.created, user)
 	return nil
+}
+
+func (s *userStore) Get(ctx context.Context, id uuid.UUID) (domain.User, error) {
+	if s.lookupError != nil {
+		return domain.User{}, s.lookupError
+	}
+
+	return s.userStoreStub.Get(ctx, id)
 }
 
 type checkedInput struct {
@@ -195,7 +205,7 @@ func TestApplicationCreatesUserBeforeInput(t *testing.T) {
 				t.Error("input read before user creation")
 			}
 		}}
-		application, err := newApplication(testConfig(t), input, io.Discard, users, bytes.NewReader(bytes.Repeat([]byte{value}, 16)))
+		application, err := newApplication(t.Context(), testConfig(t), input, io.Discard, users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(bytes.Repeat([]byte{value}, 16)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +216,7 @@ func TestApplicationCreatesUserBeforeInput(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if saved, exists := application.users.Get(user.ID); !exists || saved != user {
+		if saved, err := application.users.Get(t.Context(), user.ID); err != nil || saved != user {
 			t.Fatal("application did not keep the user repository")
 		}
 
@@ -244,10 +254,84 @@ func TestApplicationUserCreationFailure(t *testing.T) {
 			})
 
 			var output bytes.Buffer
-			application, err := newApplication(testConfig(t), input, &output, tc.users, tc.random)
+			application, err := newApplication(t.Context(), testConfig(t), input, &output, tc.users, &filterStoreStub{}, &conversationStoreStub{}, tc.random)
 			if !errors.Is(err, tc.want) || application != nil || output.Len() != 0 || len(tc.users.created) != 0 {
 				t.Fatalf("user creation failure was ignored: application %v, error %v", application, err)
 			}
 		})
+	}
+}
+
+func newTestApplication(t *testing.T, config Config, input io.Reader, output io.Writer) (*Application, error) {
+	t.Helper()
+	return newApplication(t.Context(), config, input, output, &userStoreStub{}, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(make([]byte, 16)))
+}
+
+func TestNewApplicationDatabaseErrors(t *testing.T) {
+	for _, invalid := range []bool{false, true} {
+		t.Run(fmt.Sprintf("invalid=%v", invalid), func(t *testing.T) {
+			config := testConfig(t)
+			config.DatabaseURL = "postgresql://user:private-password@127.0.0.1:1/db?sslmode=disable"
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cancel()
+			want := "cannot connect to PostgreSQL"
+			if invalid {
+				config.DatabaseURL = "postgresql://user:private-password@localhost:bad/db"
+				want = "DATABASE_URL must be a valid PostgreSQL connection string"
+			}
+
+			application, err := NewApplication(ctx, config, strings.NewReader("/exit\n"), io.Discard)
+			if err == nil || application != nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "private-password") {
+				t.Fatal("database startup failure was ignored or exposed credentials", err)
+			}
+		})
+	}
+}
+
+func TestApplicationSelectsExistingUser(t *testing.T) {
+	config := testConfig(t)
+	config.UserID = uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	user := domain.User{ID: config.UserID, TelegramID: "12345"}
+	users := &userStore{userStoreStub: userStoreStub{users: map[uuid.UUID]domain.User{user.ID: user}}}
+	var output bytes.Buffer
+	input := checkedInput{reader: strings.NewReader("/exit\n"), check: func() {
+		if len(users.created) != 0 {
+			t.Error("resume created another user")
+		}
+	}}
+	application, err := newApplication(t.Context(), config, input, &output, users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := application.Run(t.Context()); err != nil || !strings.Contains(output.String(), "User ID: "+user.ID.String()) {
+		t.Fatal("resumed session did not use the selected ID", output.String(), err)
+	}
+
+	if len(users.users) != 1 || len(users.created) != 0 || users.users[user.ID] != user {
+		t.Fatal("resume changed the existing user")
+	}
+}
+
+func TestApplicationUserLookupFailure(t *testing.T) {
+	want := errors.New("lookup failed")
+	for _, failure := range []error{nil, want, context.Canceled} {
+		config := testConfig(t)
+		config.UserID = uuid.MustParse("00000000-0000-4000-8000-000000000001")
+		users := &userStore{lookupError: failure}
+		input := checkedInput{reader: strings.NewReader("/exit\n"), check: func() { t.Error("input read after lookup failed") }}
+		var output bytes.Buffer
+		application, err := newApplication(t.Context(), config, input, &output, users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(make([]byte, 16)))
+		if err == nil || application != nil || len(users.created) != 0 || len(users.users) != 0 || output.Len() != 0 {
+			t.Fatal("failed lookup created a user or started a session", err)
+		}
+
+		if failure != nil && !errors.Is(err, failure) {
+			t.Fatal("lookup error was lost", err)
+		}
+		if failure == nil && !errors.Is(err, domain.ErrUserNotFound) {
+			t.Fatal("missing user was not reported", err)
+		}
 	}
 }

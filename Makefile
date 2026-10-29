@@ -2,6 +2,7 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := help
 
 GOLANGCI_LINT ?= golangci-lint
+ARGS ?=
 
 .PHONY: help setup env run chat build test test-integration coverage lint format format-check check migrate-up migrate-down migrate-status
 help:
@@ -14,7 +15,7 @@ env:
 	@if [ ! -e .env ]; then umask 077; cp .env.example .env; fi
 
 run chat:
-	@set -a; if [ -f .env ]; then . ./.env || exit $$?; fi; set +a; exec go run ./cmd/apartbot chat
+	@set -a; if [ -f .env ]; then . ./.env || exit $$?; fi; set +a; exec go run ./cmd/apartbot chat $(ARGS)
 
 build:
 	go build -o bin/apartbot ./cmd/apartbot
@@ -28,7 +29,7 @@ test:
 
 test-integration:
 	@test -n "$$TEST_DATABASE_URL" || { printf '%s\n' 'Set TEST_DATABASE_URL to a test PostgreSQL database.'; exit 1; }
-	go test -race -count=1 ./migrations
+	go test -race -count=1 ./migrations ./internal/repository ./internal/app
 
 coverage:
 	go test -coverprofile=coverage.out ./...

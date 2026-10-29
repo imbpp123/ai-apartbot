@@ -1,0 +1,291 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+
+	"apartbot/internal/domain"
+	"apartbot/migrations"
+)
+
+type postgresTestDatabase struct {
+	pool   *pgxpool.Pool
+	config *pgxpool.Config
+}
+
+func newPostgresTestDatabase(t *testing.T) *postgresTestDatabase {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("set TEST_DATABASE_URL to run PostgreSQL repository tests")
+	}
+
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal("invalid TEST_DATABASE_URL")
+	}
+
+	admin, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
+	if err != nil {
+		t.Fatal("cannot connect to test PostgreSQL")
+	}
+
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	schema := "repository_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := admin.Exec(t.Context(), "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	db := stdlib.OpenDB(*config.ConnConfig)
+	defer func() { _ = db.Close() }()
+	provider, err := migrations.NewProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(pool.Close)
+	return &postgresTestDatabase{pool: pool, config: config}
+}
+
+func TestPostgresRepositoryPersistence(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	users := NewPostgresUserRepository(db.pool)
+	filters := NewPostgresFilterRepository(db.pool)
+	history := NewPostgresConversationRepository(db.pool)
+	user := domain.User{ID: uuid.New(), TelegramID: "12345678901234567890"}
+	other := domain.User{ID: uuid.New()}
+	for _, value := range []domain.User{user, other, {ID: uuid.New()}} {
+		if err := users.Create(t.Context(), value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := users.Create(t.Context(), user); err == nil {
+		t.Fatal("duplicate user accepted")
+	}
+
+	if err := users.Create(t.Context(), domain.User{ID: uuid.New(), TelegramID: user.TelegramID}); err == nil {
+		t.Fatal("duplicate Telegram ID accepted")
+	}
+
+	var nullTelegram bool
+	if err := db.pool.QueryRow(t.Context(), "SELECT telegram_id IS NULL FROM users WHERE id = $1", other.ID.String()).Scan(&nullTelegram); err != nil || !nullTelegram {
+		t.Fatal("empty Telegram ID was not saved as NULL", err)
+	}
+
+	if got, err := users.Get(t.Context(), uuid.New()); !errors.Is(err, domain.ErrUserNotFound) || got != (domain.User{}) {
+		t.Fatal("missing user returned a value", got, err)
+	}
+
+	if f, err := filters.ReadEditable(t.Context(), user.ID); !errors.Is(err, domain.ErrFilterNotFound) || !f.Equal(domain.ApartmentFilter{}) {
+		t.Fatal("missing editable filter did not return a domain error", f, err)
+	}
+
+	if f, err := filters.ReadActive(t.Context(), user.ID); !errors.Is(err, domain.ErrFilterNotFound) || f != nil {
+		t.Fatal("missing active filter did not return a domain error", f, err)
+	}
+
+	if len(readHistory(t, history, user.ID)) != 0 {
+		t.Fatal("new user has history")
+	}
+
+	full := domain.ApartmentFilter{RentalPeriod: stringPtr("long"), Rooms: &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Min: intPtr(0), Max: intPtr(1200)}, Location: []string{"Pankow", "Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(10), Max: intPtr(80)}}
+	if err := filters.SaveEditable(t.Context(), user.ID, full); err != nil {
+		t.Fatal(err)
+	}
+
+	var filterID string
+	if err := db.pool.QueryRow(t.Context(), "SELECT id FROM filters WHERE user_id = $1 AND state = 'editable'", user.ID.String()).Scan(&filterID); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readEditable(t, filters, user.ID); !got.Equal(full) || !slices.Equal(got.Location, []string{"Mitte", "Pankow"}) {
+		t.Fatal("full filter did not round trip", got)
+	}
+
+	if err := filters.SaveActive(t.Context(), user.ID, full); err != nil {
+		t.Fatal(err)
+	}
+
+	got := readEditable(t, filters, user.ID)
+	*got.Rooms.Min = 9
+	got.Location[0] = "Spandau"
+	if !readEditable(t, filters, user.ID).Equal(full) || !readActive(t, filters, user.ID).Equal(full) {
+		t.Fatal("read changed stored filters")
+	}
+
+	partial := domain.ApartmentFilter{Rooms: &domain.IntRange{Max: intPtr(2)}, Price: &domain.IntRange{Min: intPtr(0)}, Space: &domain.IntRange{Max: intPtr(60)}}
+	if err := filters.SaveEditable(t.Context(), user.ID, partial); err != nil {
+		t.Fatal(err)
+	}
+
+	if !readEditable(t, filters, user.ID).Equal(partial) || !readActive(t, filters, user.ID).Equal(full) {
+		t.Fatal("optional bounds or active filter changed")
+	}
+
+	if err := filters.SaveEditable(t.Context(), user.ID, domain.ApartmentFilter{}); err != nil {
+		t.Fatal(err)
+	}
+
+	var savedID string
+	if err := db.pool.QueryRow(t.Context(), "SELECT id FROM filters WHERE user_id = $1 AND state = 'editable'", user.ID.String()).Scan(&savedID); err != nil || savedID != filterID {
+		t.Fatal("upsert replaced the filter UUID", savedID, err)
+	}
+
+	if !readEditable(t, filters, user.ID).Equal(domain.ApartmentFilter{}) {
+		t.Fatal("cleared filter was not empty")
+	}
+
+	if f, err := filters.ReadActive(t.Context(), other.ID); !errors.Is(err, domain.ErrFilterNotFound) || f != nil {
+		t.Fatal("new user inherited an active filter", f, err)
+	}
+
+	if err := filters.SaveActive(t.Context(), other.ID, domain.ApartmentFilter{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if active := readActive(t, filters, other.ID); active == nil || !active.Equal(domain.ApartmentFilter{}) {
+		t.Fatal("empty active filter was confused with a missing filter")
+	}
+
+	messages := []domain.Message{{Role: domain.RoleUser, Content: "  Hello'; DROP TABLE messages; --  "}, {Role: domain.RoleAgent, Content: "Ответ\nAntwort"}}
+	for i, message := range messages {
+		if err := history.Append(t.Context(), user.ID, message); err != nil {
+			t.Fatal(err)
+		}
+
+		if i == 0 {
+			if err := history.Append(t.Context(), other.ID, domain.Message{Role: domain.RoleUser, Content: "Other user"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	db.pool.Close()
+	reopened, err := pgxpool.NewWithConfig(t.Context(), db.config.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer reopened.Close()
+	users = NewPostgresUserRepository(reopened)
+	filters = NewPostgresFilterRepository(reopened)
+	history = NewPostgresConversationRepository(reopened)
+	if got, err := users.Get(t.Context(), user.ID); err != nil || got != user {
+		t.Fatal("user was lost after reconnect", got, err)
+	}
+
+	if !readEditable(t, filters, user.ID).Equal(domain.ApartmentFilter{}) || !readActive(t, filters, user.ID).Equal(full) || !slices.Equal(readHistory(t, history, user.ID), messages) {
+		t.Fatal("filters or history were lost after reconnect")
+	}
+
+	if messages := readHistory(t, history, other.ID); len(messages) != 1 || messages[0].Content != "Other user" {
+		t.Fatal("user histories were mixed", messages)
+	}
+}
+
+func TestPostgresRepositoryFailures(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	users := NewPostgresUserRepository(db.pool)
+	filters := NewPostgresFilterRepository(db.pool)
+	history := NewPostgresConversationRepository(db.pool)
+	id := uuid.New()
+	for _, write := range []func() error{
+		func() error { return filters.SaveEditable(t.Context(), id, domain.ApartmentFilter{}) },
+		func() error { return filters.SaveActive(t.Context(), id, domain.ApartmentFilter{}) },
+		func() error {
+			return history.Append(t.Context(), id, domain.Message{Role: domain.RoleUser, Content: "Hello"})
+		},
+	} {
+		if err := write(); err == nil {
+			t.Fatal("write without an owner was accepted")
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, write := range []func() error{
+		func() error { return users.Create(ctx, domain.User{ID: id}) },
+		func() error { return filters.SaveEditable(ctx, id, domain.ApartmentFilter{}) },
+		func() error { return filters.SaveActive(ctx, id, domain.ApartmentFilter{}) },
+		func() error { return history.Append(ctx, id, domain.Message{Role: domain.RoleUser, Content: "Hello"}) },
+	} {
+		if err := write(); !errors.Is(err, context.Canceled) {
+			t.Fatal("canceled write error was lost", err)
+		}
+	}
+
+	if _, err := users.Get(ctx, id); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled user read error was lost", err)
+	}
+
+	if _, err := filters.ReadEditable(ctx, id); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled editable read error was lost", err)
+	}
+
+	if _, err := filters.ReadActive(ctx, id); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled active read error was lost", err)
+	}
+
+	if _, err := history.Read(ctx, id); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled history read error was lost", err)
+	}
+}
+
+func TestPostgresFilterConcurrentUpsert(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	id := uuid.New()
+	if err := NewPostgresUserRepository(db.pool).Create(t.Context(), domain.User{ID: id}); err != nil {
+		t.Fatal(err)
+	}
+
+	filters := NewPostgresFilterRepository(db.pool)
+	var group sync.WaitGroup
+	failures := make(chan error, 8)
+	for range 8 {
+		group.Go(func() {
+			failures <- filters.SaveEditable(t.Context(), id, domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(900)}})
+		})
+	}
+
+	group.Wait()
+	close(failures)
+	for err := range failures {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var count int
+	if err := db.pool.QueryRow(t.Context(), "SELECT count(*) FROM filters WHERE user_id = $1", id.String()).Scan(&count); err != nil || count != 1 {
+		t.Fatal("concurrent upsert created duplicate filters", count, err)
+	}
+}

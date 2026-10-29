@@ -8,7 +8,7 @@ import (
 
 func testConfig(t *testing.T) Config {
 	t.Helper()
-	env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model"}
+	env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test"}
 	config, err := LoadConfig(func(name string) string { return env[name] })
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +22,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 		switch name {
 		case "OPENAI_API_KEY":
 			return " test-key\n"
+		case "DATABASE_URL":
+			return " postgresql://user:password@localhost/test "
 		case "OPENAI_MODEL":
 			return "\ttest-model "
 		default:
@@ -33,7 +35,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 
 	want := Config{
-		APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
+		DatabaseURL: "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
 	}
 	if config != want {
@@ -43,7 +45,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigOverrides(t *testing.T) {
 	env := map[string]string{
-		"OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ",
+		"OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ", "DATABASE_URL": " postgresql://user:password@localhost/test ",
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
 		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ",
@@ -54,7 +56,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 	}
 
 	want := Config{
-		APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
+		DatabaseURL: "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
 	}
 	if config != want {
@@ -69,6 +71,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 	}{
 		{"OPENAI_API_KEY", []string{"", " \t"}},
 		{"OPENAI_MODEL", []string{"", " \t"}},
+		{"DATABASE_URL", []string{"", " \t"}},
 		{"OPENAI_REQUEST_TIMEOUT", []string{"30", "bad-value", "0s", "-1s", "999999999999999999999h"}},
 		{"OPENAI_MAX_RETRIES", []string{"-1", "bad-value", "1.5", "999999999999999999999"}},
 		{"OPENAI_MAX_OUTPUT_TOKENS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
@@ -77,7 +80,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 	} {
 		for _, value := range setting.values {
 			t.Run(setting.name+"/"+value, func(t *testing.T) {
-				env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", setting.name: value}
+				env := map[string]string{"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", setting.name: value}
 				config, err := LoadConfig(func(name string) string { return env[name] })
 				if err == nil || !strings.Contains(err.Error(), setting.name) {
 					t.Fatal("invalid setting was not reported", err)
@@ -93,7 +96,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 
 func TestLoadConfigMinimumValues(t *testing.T) {
 	env := map[string]string{
-		"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model",
+		"OPENAI_API_KEY": "test-key", "OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test",
 		"OPENAI_REQUEST_TIMEOUT": "1ns", "OPENAI_MAX_RETRIES": "0",
 		"OPENAI_MAX_OUTPUT_TOKENS": "1", "APARTBOT_MAX_TOOL_CALLS": "1",
 		"APARTBOT_MAX_MODEL_ROUNDS": "1",
