@@ -15,14 +15,15 @@ func TestInMemoryUserRepository(t *testing.T) {
 	}
 
 	for _, id := range []uuid.UUID{testUserID, uuid.MustParse("00000000-0000-4000-8000-000000000002")} {
-		user := domain.User{ID: id}
+		user := domain.User{ID: id, TelegramID: "1234567890123456789"}
 		if err := r.Create(user); err != nil {
 			t.Fatal(err)
 		}
 
 		user.ID[15]++
+		user.TelegramID = "changed"
 		got, exists := r.Get(id)
-		if !exists || got.ID != id {
+		if !exists || got.ID != id || got.TelegramID != "1234567890123456789" {
 			t.Fatal("user was not saved independently")
 		}
 
@@ -31,7 +32,8 @@ func TestInMemoryUserRepository(t *testing.T) {
 		}
 
 		got.ID[15]++
-		if saved, exists := r.Get(id); !exists || saved.ID != id {
+		got.TelegramID = "changed"
+		if saved, exists := r.Get(id); !exists || saved.ID != id || saved.TelegramID != "1234567890123456789" {
 			t.Fatal("read changed the saved user")
 		}
 	}

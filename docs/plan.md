@@ -5,6 +5,8 @@ for package boundaries and behavior.
 
 Completed:
 
+- Goose SQL migrations for users, editable/active filters and message history,
+  a standalone migration command, and an optional string Telegram ID on users.
 - UUID v4 users created on console startup, with an in-memory user repository.
 - User-owned filters and conversation histories, with separate session permission.
 - Domain filters, messages, validation and typed partial changes.

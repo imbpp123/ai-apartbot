@@ -7,7 +7,8 @@ import (
 )
 
 type User struct {
-	ID uuid.UUID
+	ID         uuid.UUID
+	TelegramID string
 }
 
 func (u User) Validate() error {

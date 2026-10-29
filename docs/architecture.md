@@ -6,6 +6,8 @@ memory until the process exits.
 ## Packages
 
 - `cmd/apartbot`: CLI arguments, signals and process exit codes.
+- `cmd/migrate`: standalone migration CLI using Goose and pgx.
+- `migrations`: embedded SQL migrations and a Goose provider with PostgreSQL advisory locking.
 - `internal/app`: environment configuration and dependency assembly.
 - `internal/domain`: user, filter and message entities, validation and deep copies.
 - `internal/service`: user creation, filter updates, summaries, permission checks, tool execution
@@ -22,7 +24,9 @@ Tests live beside their packages.
 
 ## Users and ownership
 
-`domain.User` contains only an `ID` of type `uuid.UUID` (a 16-byte value).
+`domain.User` contains an `ID` of type `uuid.UUID` (a 16-byte value) and an optional
+`TelegramID` string. Console users leave `TelegramID` empty. The PostgreSQL schema
+allows `NULL` and empty Telegram IDs; nonempty `TEXT` values must be unique.
 `UserService` generates UUID v4 values with `uuid.NewRandomFromReader`
 and an injected random reader and saves the user through `UserStore`.
 The app supplies `crypto/rand.Reader`. `InMemoryUserRepository` stores users by ID,

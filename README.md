@@ -88,9 +88,70 @@ mounted at `/var/lib/postgresql`, as described in the
 The application still uses in-memory repositories. Starting PostgreSQL does not
 connect the application to it or persist application data.
 
+## Database migrations
+
+Migrations use Goose v3.29.0 and the pgx v5.11.0 PostgreSQL driver. Set
+`DATABASE_URL` in `.env`; the local default is in `.env.example`. If the database
+name, user, password or port changes, update the URL too. URL-encode special
+characters in URL credentials. Migration commands do not need OpenAI settings.
+
+```sh
+make migrate-up
+make migrate-status
+```
+
+`make migrate-up` applies pending SQL files in numeric order and records their
+versions in `goose_db_version`. Each migration runs in a transaction. A PostgreSQL
+advisory lock prevents concurrent migration runs. Run migrations before starting
+the application; chat startup does not run them automatically.
+
+`make build` also creates `bin/migrate`. SQL files are embedded in that binary, so
+it works from any directory. The binary reads `DATABASE_URL` from the process
+environment, while Make targets load `.env`. Connections have a 10-second timeout;
+each command has a five-minute limit and supports Ctrl+C.
+
+```sh
+./bin/migrate --help
+./bin/migrate up
+./bin/migrate status
+```
+
+`make migrate-down` or `./bin/migrate down` rolls back **one** migration. The
+initial Down migrations drop their tables and delete their data. Rollbacks do not
+restore data. Never edit a migration already applied to a shared database; add the
+next numbered SQL file with `-- +goose Up` and `-- +goose Down` sections instead.
+
+The schema contains:
+
+- `users`: UUID primary key and optional `telegram_id` stored as `TEXT`.
+  Multiple `NULL` and empty values are allowed; nonempty values must be unique.
+- `filters`: UUID primary key supplied by the caller, a user foreign key and a
+  unique `(user_id, state)` pair. All five filter conditions are optional; range
+  bounds use nullable columns and locations use `TEXT[]`. Checks validate range
+  bounds; application code validates state, rental period and location values.
+- `messages`: per-user history with a role and nonblank content. Application code
+  validates role values.
+  Read history with `WHERE user_id = $1 ORDER BY id`; an index supports this query.
+
+Filters and messages reference their user and are deleted when that user is
+deleted. A conversation is the user's ordered message history, so there is no
+separate conversation table. These migrations prepare the schema only; PostgreSQL
+repositories and Telegram account lookup are not implemented yet.
+
+PostgreSQL integration tests use a unique temporary schema and remove only that
+schema after the test. Use a test database with schema creation permissions:
+
+```sh
+TEST_DATABASE_URL='postgresql://apartbot:apartbot@127.0.0.1:5432/apartbot?sslmode=disable' make test-integration
+```
+
+Without `TEST_DATABASE_URL`, regular tests skip PostgreSQL integration checks.
+
 ## Structure and behavior
 
 - `cmd/apartbot`: CLI entry point and signal handling.
+- `cmd/migrate`: standalone Goose migration command.
+- `migrations`: numbered SQL files and their embedded Goose provider.
 - `internal/domain`: user, filter and message entities, validation, deep copies and typed
   partial changes. No SDK, JSON parsing, console or storage dependencies.
 - `internal/service`: filter and chat use cases, permission checks, tool orchestration,
@@ -106,6 +167,7 @@ The CLI loads `app.Config` from the environment and passes it to
 the dependencies. It creates and saves the console user before building the chat
 session. User creation errors stop startup. `Application.Run` starts the chat session.
 
+`domain.User` also has an optional `TelegramID` string; console users leave it empty.
 `UserService` generates UUID v4 values with `github.com/google/uuid` and a random
 source provided by the app (`crypto/rand.Reader`). The user repository rejects duplicate IDs. Filter and
 conversation repository methods require a `uuid.UUID`. Each user has one
