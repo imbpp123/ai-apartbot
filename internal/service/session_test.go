@@ -116,6 +116,49 @@ func TestChatCompleteActivation(t *testing.T) {
 	}
 }
 
+func TestChatExactRoomsActivation(t *testing.T) {
+	for _, tc := range []struct {
+		language, request, answer, summary string
+	}{
+		{"ru", "двухкомнатную в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: 2\nЦена (€/месяц): до 2000\nРайоны: Pankow\nПлощадь (м²): без ограничений"},
+		{"en", "two rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: 2\nPrice (€/month): up to 2000\nLocation (Bezirk): Pankow\nArea (m²): no restrictions"},
+		{"de", "2 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: 2\nPreis (€/Monat): bis 2000\nBezirke: Pankow\nFläche (m²): keine Einschränkungen"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			model := &scriptedModel{replies: []ModelReply{
+				toolReply("1", "read_filter", `{}`),
+				toolReply("2", "save_filter", `{"rental_period":"long","rooms":{"min":2,"max":2},"price":{"max":2000},"location":["Pankow"]}`),
+				toolReply("3", "prepare_activation", `{"language":"`+tc.language+`"}`),
+				{Text: "Hidden"},
+			}}
+			store, _, history, ui := runChat(t, []string{tc.request, tc.answer, "/exit"}, model, 6, 8)
+			want := domain.ApartmentFilter{
+				RentalPeriod: stringPtr("long"),
+				Rooms:        &domain.IntRange{Min: intPtr(2), Max: intPtr(2)},
+				Price:        &domain.IntRange{Max: intPtr(2000)},
+				Location:     []string{"Pankow"},
+			}
+			if !readEditable(t, store, testUserID).Equal(want) {
+				t.Fatal("saved filter lost the exact room count or other conditions")
+			}
+
+			active := readActive(t, store, testUserID)
+			if active == nil || !active.Equal(want) {
+				t.Fatal("activated filter differs from the exact room requirement")
+			}
+
+			if !slices.Contains(ui.output, tc.summary) || ui.contains("Hidden") {
+				t.Fatal("exact room summary was not displayed", ui.output)
+			}
+
+			messages := readHistory(t, history, testUserID)
+			if len(messages) < 2 || messages[1].Content != tc.summary {
+				t.Fatal("exact room summary was not saved in history", messages)
+			}
+		})
+	}
+}
+
 func TestChatLocalizedConfirmation(t *testing.T) {
 	for _, tc := range []struct {
 		language, answer, prompt, result string

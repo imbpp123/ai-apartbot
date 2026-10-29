@@ -3,3 +3,5 @@
 !.env.example
 /bin/
 coverage.out
+.vscode
+/*.session.sql

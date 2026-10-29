@@ -53,6 +53,49 @@ func TestPatchValidationAndAtomicity(t *testing.T) {
 	}
 }
 
+func TestRoomRangeReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current *domain.IntRange
+		patch   string
+		want    *domain.IntRange
+	}{
+		{"new exact count", nil, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
+		{"minimum to exact", &domain.IntRange{Min: intPtr(3)}, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
+		{"maximum to exact", &domain.IntRange{Max: intPtr(1)}, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
+		{"interval to exact", &domain.IntRange{Min: intPtr(1), Max: intPtr(4)}, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
+		{"exact to minimum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":3}}`, &domain.IntRange{Min: intPtr(3)}},
+		{"exact to maximum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"max":1}}`, &domain.IntRange{Max: intPtr(1)}},
+		{"exact to interval", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":1,"max":3}}`, &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}},
+		{"clear exact count", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":null}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := domain.ApartmentFilter{
+				RentalPeriod: stringPtr("long"),
+				Rooms:        tc.current,
+				Price:        &domain.IntRange{Max: intPtr(2000)},
+				Location:     []string{"Pankow"},
+			}
+			before := current.Clone()
+			want := current.Clone()
+			want.Rooms = tc.want
+
+			updated, err := applyPatch(tc.patch, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !updated.Equal(want) {
+				t.Fatalf("wrong updated filter: %+v, want %+v", updated, want)
+			}
+
+			if !current.Equal(before) {
+				t.Fatal("room update changed the input filter")
+			}
+		})
+	}
+}
+
 func TestSummary(t *testing.T) {
 	for _, tc := range []struct {
 		r    *domain.IntRange
