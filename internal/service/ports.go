@@ -3,19 +3,26 @@ package service
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"apartbot/internal/domain"
 )
 
+type UserStore interface {
+	Create(domain.User) error
+	Get(uuid.UUID) (domain.User, bool)
+}
+
 type FilterStore interface {
-	ReadEditable() domain.ApartmentFilter
-	SaveEditable(domain.ApartmentFilter) error
-	ReadActive() *domain.ApartmentFilter
-	SaveActive(domain.ApartmentFilter) error
+	ReadEditable(uuid.UUID) domain.ApartmentFilter
+	SaveEditable(uuid.UUID, domain.ApartmentFilter) error
+	ReadActive(uuid.UUID) *domain.ApartmentFilter
+	SaveActive(uuid.UUID, domain.ApartmentFilter) error
 }
 
 type ConversationStore interface {
-	Append(domain.Message) error
-	Read() []domain.Message
+	Append(uuid.UUID, domain.Message) error
+	Read(uuid.UUID) []domain.Message
 }
 
 type Model interface {

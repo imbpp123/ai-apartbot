@@ -1,14 +1,24 @@
 package repository
 
-import "apartbot/internal/domain"
+import (
+	"github.com/google/uuid"
 
-type InMemoryConversationRepository struct{ messages []domain.Message }
+	"apartbot/internal/domain"
+)
 
-func (r *InMemoryConversationRepository) Append(m domain.Message) error {
-	r.messages = append(r.messages, m)
+type InMemoryConversationRepository struct {
+	messages map[uuid.UUID][]domain.Message
+}
+
+func (r *InMemoryConversationRepository) Append(id uuid.UUID, m domain.Message) error {
+	if r.messages == nil {
+		r.messages = make(map[uuid.UUID][]domain.Message)
+	}
+
+	r.messages[id] = append(r.messages[id], m)
 	return nil
 }
 
-func (r *InMemoryConversationRepository) Read() []domain.Message {
-	return append([]domain.Message(nil), r.messages...)
+func (r *InMemoryConversationRepository) Read(id uuid.UUID) []domain.Message {
+	return append([]domain.Message(nil), r.messages[id]...)
 }

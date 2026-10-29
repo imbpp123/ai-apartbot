@@ -2,7 +2,10 @@ module apartbot
 
 go 1.27.3
 
-require github.com/openai/openai-go/v3 v3.89.0
+require (
+	github.com/google/uuid v1.6.0
+	github.com/openai/openai-go/v3 v3.89.0
+)
 
 require (
 	github.com/coder/websocket v1.8.15 // indirect

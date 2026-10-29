@@ -44,16 +44,19 @@ A separate `да`/`нет`, `yes`/`no` or `ja`/`nein` confirms or refuses activa
 in the displayed language. English `yes`/`y` and `no`/`n` also work in all three.
 Other input goes to the model, including `да, но измени цену на 900`.
 `/help`, `/exit`, EOF and Ctrl+C are supported.
-All filter and conversation data stay in memory until the process exits.
+Each console start creates and saves a new user with a UUID v4 before the dialogue
+starts. Filters and conversation history belong to that user. All user, filter
+and conversation data stay in memory until the process exits. The next start
+creates a new user with empty filters and history. Telegram is not connected yet.
 
 ## Structure and behavior
 
 - `cmd/apartbot`: CLI entry point and signal handling.
-- `internal/domain`: filter and message entities, validation, deep copies and typed
+- `internal/domain`: user, filter and message entities, validation, deep copies and typed
   partial changes. No SDK, JSON parsing, console or storage dependencies.
 - `internal/service`: filter and chat use cases, permission checks, tool orchestration,
   summaries and the interfaces for repositories, the model and the UI.
-- `internal/repository`: in-memory filter and conversation repository implementations.
+- `internal/repository`: in-memory user, filter and conversation repository implementations.
 - `internal/adapters/openai`: OpenAI SDK client, tool schemas, Responses API mapping,
   response validation and embedded prompt.
 - `internal/adapters/console`: console input and output.
@@ -61,7 +64,16 @@ All filter and conversation data stay in memory until the process exits.
 
 The CLI loads `app.Config` from the environment and passes it to
 `app.NewApplication`. The constructor validates the configuration and assembles
-the dependencies. `Application.Run` starts the chat session.
+the dependencies. It creates and saves the console user before building the chat
+session. User creation errors stop startup. `Application.Run` starts the chat session.
+
+`UserService` generates UUID v4 values with `github.com/google/uuid` and a random
+source provided by the app (`crypto/rand.Reader`). The user repository rejects duplicate IDs. Filter and
+conversation repository methods require a `uuid.UUID`. Each user has one
+editable filter, one active filter and one message history. A chat session uses
+the owner of its filter service for history as well. Tool arguments do not select
+a user. Prepared summaries, activation permission and tool budgets belong to each
+session. Separate users must use separate sessions with their own service and guard.
 
 Dependencies point inward: `service` and `repository` depend on `domain`;
 external adapters implement interfaces owned by `service`. Only `app` assembles
@@ -90,7 +102,7 @@ Default limits are six tool calls per message (including failed calls), eight AP
 Requests use `store=false` and `parallel_tool_calls=false`. Response output items,
 including reasoning, are kept within the current tool loop only. Accepted messages
 and saved filter changes survive API errors. API errors do not print credentials.
-The repositories are intended for the single console session, not concurrent use.
+The repositories support separate users but are not safe for concurrent use.
 
 ## Checks
 

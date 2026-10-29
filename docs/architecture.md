@@ -1,23 +1,49 @@
 # Architecture
 
-Apartbot is a Go console application. All filter and conversation data live in
+Apartbot is a Go console application. All user, filter and conversation data live in
 memory until the process exits.
 
 ## Packages
 
 - `cmd/apartbot`: CLI arguments, signals and process exit codes.
 - `internal/app`: environment configuration and dependency assembly.
-- `internal/domain`: filter and message entities, validation and deep copies.
-- `internal/service`: filter updates, summaries, permission checks, tool execution
+- `internal/domain`: user, filter and message entities, validation and deep copies.
+- `internal/service`: user creation, filter updates, summaries, permission checks, tool execution
   and the chat session. This layer owns repository, model and UI interfaces.
-- `internal/repository`: in-memory storage implementations.
+- `internal/repository`: in-memory user, filter and conversation storage implementations.
 - `internal/adapters/openai`: OpenAI SDK, Responses API mapping, tool schemas and prompt.
 - `internal/adapters/console`: console input and output.
 
-Dependencies point inward. Domain has no external dependencies. Services depend
-on domain, not on concrete repositories or SDK types. Only app assembles concrete
+Dependencies point inward. Domain and services use `github.com/google/uuid` for
+UUID values; other external dependencies are not allowed in these layers. Services
+depend on domain, not on concrete repositories or SDK types. Only app assembles concrete
 components. `internal/architecture_test.go` checks production imports.
 Tests live beside their packages.
+
+## Users and ownership
+
+`domain.User` contains only an `ID` of type `uuid.UUID` (a 16-byte value).
+`UserService` generates UUID v4 values with `uuid.NewRandomFromReader`
+and an injected random reader and saves the user through `UserStore`.
+The app supplies `crypto/rand.Reader`. `InMemoryUserRepository` stores users by ID,
+returns an explicit found flag on reads and rejects duplicate IDs.
+
+Every console start creates a new user before the dialogue starts. A generation
+or storage error stops startup before console input or model calls. User data is
+not restored between runs. Telegram identity mapping is outside this change.
+
+Filter and conversation repositories use `uuid.UUID` keys. Each user has one editable
+filter, one optional active filter and one history. Missing entries return an empty
+editable filter, no active filter and an empty history. Filter and message values
+do not carry owner fields; their repository keys define ownership.
+
+`FilterService` validates and keeps its user ID. `ChatSession` takes its owner from
+the filter service in its tools, so history and filters always use the same ID.
+Tools read filters through that service and cannot choose a user through arguments.
+Each user session needs its own filter service, tool orchestration and permission
+guard. Prepared snapshots, revisions, activation permission and call budgets stay
+inside that session. Repositories can be shared between users in sequential use;
+they do not validate user existence or support concurrent access.
 
 ## Apartment filter
 
@@ -83,4 +109,4 @@ are required. See [README](../README.md) for optional settings.
 Defaults: six tool calls and eight API rounds per message, 4096 output tokens,
 30-second request timeout and no retries. Accepted messages and saved filter
 changes survive model errors within the process. `/exit`, EOF and Ctrl+C end the
-session. Repositories support one console session, not concurrent access.
+session. Repositories support separate users, not concurrent access.

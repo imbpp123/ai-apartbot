@@ -51,7 +51,7 @@ func (t *ToolOrchestration) clearPermission() {
 }
 
 func (t *ToolOrchestration) checkSummary() error {
-	if t.snapshot == nil || t.revision != t.service.revision || !t.snapshot.Equal(t.service.repository.ReadEditable()) {
+	if t.snapshot == nil || t.revision != t.service.revision || !t.snapshot.Equal(t.service.ReadEditable()) {
 		t.clearPermission()
 		return fmt.Errorf("prepare and display a new filter summary")
 	}
@@ -124,14 +124,14 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		result = struct {
 			Editable domain.ApartmentFilter  `json:"editable"`
 			Active   *domain.ApartmentFilter `json:"active"`
-		}{t.service.repository.ReadEditable(), t.service.repository.ReadActive()}
+		}{t.service.ReadEditable(), t.service.ReadActive()}
 	case "save_filter":
 		changes, parseErr := args.changes()
 		if parseErr != nil {
 			return t.failure("invalid_arguments", parseErr)
 		}
 
-		if _, err := changes.Apply(t.service.repository.ReadEditable()); err != nil {
+		if _, err := changes.Apply(t.service.ReadEditable()); err != nil {
 			return t.failure("invalid_arguments", err)
 		}
 		revision := t.service.revision
@@ -148,7 +148,7 @@ func (t *ToolOrchestration) Execute(name string, arguments json.RawMessage) Tool
 		t.clearPermission()
 		t.summary, err = t.service.Prepare(language)
 		if err == nil {
-			f := t.service.repository.ReadEditable()
+			f := t.service.ReadEditable()
 			t.snapshot = &f
 			t.revision = t.service.revision
 			result = ActivationSummary{Summary: t.summary, Filter: f.Clone(), Language: language}

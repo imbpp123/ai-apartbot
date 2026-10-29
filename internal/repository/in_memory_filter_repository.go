@@ -1,30 +1,44 @@
 package repository
 
-import "apartbot/internal/domain"
+import (
+	"github.com/google/uuid"
+
+	"apartbot/internal/domain"
+)
 
 type InMemoryFilterRepository struct {
-	editable domain.ApartmentFilter
-	active   *domain.ApartmentFilter
+	editable map[uuid.UUID]domain.ApartmentFilter
+	active   map[uuid.UUID]domain.ApartmentFilter
 }
 
-func (r *InMemoryFilterRepository) ReadEditable() domain.ApartmentFilter { return r.editable.Clone() }
+func (r *InMemoryFilterRepository) ReadEditable(id uuid.UUID) domain.ApartmentFilter {
+	return r.editable[id].Clone()
+}
 
-func (r *InMemoryFilterRepository) SaveEditable(f domain.ApartmentFilter) error {
-	r.editable = f.Clone()
+func (r *InMemoryFilterRepository) SaveEditable(id uuid.UUID, f domain.ApartmentFilter) error {
+	if r.editable == nil {
+		r.editable = make(map[uuid.UUID]domain.ApartmentFilter)
+	}
+
+	r.editable[id] = f.Clone()
 	return nil
 }
 
-func (r *InMemoryFilterRepository) ReadActive() *domain.ApartmentFilter {
-	if r.active == nil {
+func (r *InMemoryFilterRepository) ReadActive(id uuid.UUID) *domain.ApartmentFilter {
+	active, exists := r.active[id]
+	if !exists {
 		return nil
 	}
 
-	f := r.active.Clone()
+	f := active.Clone()
 	return &f
 }
 
-func (r *InMemoryFilterRepository) SaveActive(f domain.ApartmentFilter) error {
-	copy := f.Clone()
-	r.active = &copy
+func (r *InMemoryFilterRepository) SaveActive(id uuid.UUID, f domain.ApartmentFilter) error {
+	if r.active == nil {
+		r.active = make(map[uuid.UUID]domain.ApartmentFilter)
+	}
+
+	r.active[id] = f.Clone()
 	return nil
 }

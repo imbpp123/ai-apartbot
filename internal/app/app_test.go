@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"apartbot/internal/domain"
+	"apartbot/internal/repository"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -146,6 +152,101 @@ func TestApplicationToolLimits(t *testing.T) {
 
 			if calls != tc.calls || !strings.Contains(out.String(), tc.want) {
 				t.Fatal(calls, out.String())
+			}
+		})
+	}
+}
+
+type userStore struct {
+	repository.InMemoryUserRepository
+	created []domain.User
+	err     error
+}
+
+func (s *userStore) Create(user domain.User) error {
+	if s.err != nil {
+		return s.err
+	}
+
+	if err := s.InMemoryUserRepository.Create(user); err != nil {
+		return err
+	}
+
+	s.created = append(s.created, user)
+	return nil
+}
+
+type checkedInput struct {
+	reader io.Reader
+	check  func()
+}
+
+func (r checkedInput) Read(data []byte) (int, error) {
+	r.check()
+	return r.reader.Read(data)
+}
+
+func TestApplicationCreatesUserBeforeInput(t *testing.T) {
+	var ids []uuid.UUID
+	for _, value := range []byte{0, 1} {
+		users := &userStore{}
+		input := checkedInput{reader: strings.NewReader("/exit\n"), check: func() {
+			if len(users.created) != 1 {
+				t.Error("input read before user creation")
+			}
+		}}
+		application, err := newApplication(testConfig(t), input, io.Discard, users, bytes.NewReader(bytes.Repeat([]byte{value}, 16)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		user := users.created[len(users.created)-1]
+		ids = append(ids, user.ID)
+		if err := user.Validate(); err != nil {
+			t.Fatal(err)
+		}
+
+		if saved, exists := application.users.Get(user.ID); !exists || saved != user {
+			t.Fatal("application did not keep the user repository")
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		if err := application.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if ids[0] == ids[1] {
+		t.Fatal("application reused the previous user")
+	}
+}
+
+func TestApplicationUserCreationFailure(t *testing.T) {
+	storageError := errors.New("storage failed")
+	for _, tc := range []struct {
+		name   string
+		random io.Reader
+		users  *userStore
+		want   error
+	}{
+		{"random", bytes.NewReader(nil), &userStore{}, io.EOF},
+		{"storage", bytes.NewReader(make([]byte, 16)), &userStore{err: storageError}, storageError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := checkedInput{reader: strings.NewReader("hello\n"), check: func() {
+				t.Error("input read after user creation failed")
+			}}
+			setTransport(t, func(*http.Request) (*http.Response, error) {
+				t.Error("model called after user creation failed")
+				return nil, errors.New("unexpected request")
+			})
+
+			var output bytes.Buffer
+			application, err := newApplication(testConfig(t), input, &output, tc.users, tc.random)
+			if !errors.Is(err, tc.want) || application != nil || output.Len() != 0 || len(tc.users.created) != 0 {
+				t.Fatalf("user creation failure was ignored: application %v, error %v", application, err)
 			}
 		})
 	}

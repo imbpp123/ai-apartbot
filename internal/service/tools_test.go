@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"apartbot/internal/domain"
 	"apartbot/internal/repository"
 )
@@ -12,7 +14,7 @@ import (
 func newTools(t *testing.T, max int) (*repository.InMemoryFilterRepository, *FilterService, *ToolOrchestration) {
 	t.Helper()
 	r := &repository.InMemoryFilterRepository{}
-	s := NewFilterService(r)
+	s := newFilterService(t, r, testUserID)
 	tools, err := NewToolOrchestration(s, &PermissionGuard{}, max)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +74,7 @@ func TestToolsActivation(t *testing.T) {
 
 	approve(t, tools)
 	tools.BeginTurn()
-	if !execute(t, tools, "activate_filter", `{}`).OK || r.ReadActive() == nil {
+	if !execute(t, tools, "activate_filter", `{}`).OK || r.ReadActive(testUserID) == nil {
 		t.Fatal("empty activation failed")
 	}
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
@@ -105,7 +107,7 @@ func TestChangesInvalidatePermission(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "external repository":
-				if err := r.SaveEditable(domain.ApartmentFilter{Location: []string{"Mitte"}}); err != nil {
+				if err := r.SaveEditable(testUserID, domain.ApartmentFilter{Location: []string{"Mitte"}}); err != nil {
 					t.Fatal(err)
 				}
 			case "wrong summary":
@@ -119,7 +121,7 @@ func TestChangesInvalidatePermission(t *testing.T) {
 			}
 
 			requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
-			if r.ReadActive() != nil {
+			if r.ReadActive(testUserID) != nil {
 				t.Fatal("activated without fresh permission")
 			}
 		})
@@ -214,40 +216,40 @@ type failingStore struct {
 	failEditable, failActive bool
 }
 
-func (s *failingStore) SaveEditable(f domain.ApartmentFilter) error {
+func (s *failingStore) SaveEditable(id uuid.UUID, f domain.ApartmentFilter) error {
 	if s.failEditable {
 		return errors.New("storage failed")
 	}
 
-	return s.InMemoryFilterRepository.SaveEditable(f)
+	return s.InMemoryFilterRepository.SaveEditable(id, f)
 }
 
-func (s *failingStore) SaveActive(f domain.ApartmentFilter) error {
+func (s *failingStore) SaveActive(id uuid.UUID, f domain.ApartmentFilter) error {
 	if s.failActive {
 		return errors.New("storage failed")
 	}
 
-	return s.InMemoryFilterRepository.SaveActive(f)
+	return s.InMemoryFilterRepository.SaveActive(id, f)
 }
 
 func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {
 	store := &failingStore{}
-	if err := store.SaveActive(domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(800)}}); err != nil {
+	if err := store.SaveActive(testUserID, domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(800)}}); err != nil {
 		t.Fatal(err)
 	}
 
-	tools, _ := NewToolOrchestration(NewFilterService(store), &PermissionGuard{}, 20)
+	tools, _ := NewToolOrchestration(newFilterService(t, store, testUserID), &PermissionGuard{}, 20)
 	approve(t, tools)
 	store.failActive = true
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "execution_error")
 	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
-	if *store.ReadActive().Price.Max != 800 {
+	if *store.ReadActive(testUserID).Price.Max != 800 {
 		t.Fatal("active filter changed on failed activation")
 	}
 
 	store.failEditable = true
 	requireCode(t, execute(t, tools, "save_filter", `{"rooms":{"min":2}}`), "execution_error")
-	if !store.ReadEditable().Equal(domain.ApartmentFilter{}) {
+	if !store.ReadEditable(testUserID).Equal(domain.ApartmentFilter{}) {
 		t.Fatal("failed save changed state")
 	}
 }
@@ -266,7 +268,7 @@ func TestFilterServiceSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := r.SaveEditable(domain.ApartmentFilter{}); err != nil {
+	if err := r.SaveEditable(testUserID, domain.ApartmentFilter{}); err != nil {
 		t.Fatal(err)
 	}
 

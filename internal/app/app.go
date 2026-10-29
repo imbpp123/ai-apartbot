@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"io"
 	"strings"
 
@@ -16,10 +17,20 @@ import (
 
 type Application struct {
 	session *service.ChatSession
+	users   service.UserStore
 }
 
 func NewApplication(config Config, input io.Reader, output io.Writer) (*Application, error) {
+	return newApplication(config, input, output, &repository.InMemoryUserRepository{}, rand.Reader)
+}
+
+func newApplication(config Config, input io.Reader, output io.Writer, users service.UserStore, random io.Reader) (*Application, error) {
 	if err := config.validate(); err != nil {
+		return nil, err
+	}
+
+	user, err := service.NewUserService(users, random).Create()
+	if err != nil {
 		return nil, err
 	}
 
@@ -29,7 +40,12 @@ func NewApplication(config Config, input io.Reader, output io.Writer) (*Applicat
 		return nil, err
 	}
 
-	tools, err := service.NewToolOrchestration(service.NewFilterService(&repository.InMemoryFilterRepository{}), &service.PermissionGuard{}, config.MaxToolCalls)
+	filters, err := service.NewFilterService(&repository.InMemoryFilterRepository{}, user.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	tools, err := service.NewToolOrchestration(filters, &service.PermissionGuard{}, config.MaxToolCalls)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +55,7 @@ func NewApplication(config Config, input io.Reader, output io.Writer) (*Applicat
 		return nil, err
 	}
 
-	return &Application{session: session}, nil
+	return &Application{session: session, users: users}, nil
 }
 
 func (a Application) Run(ctx context.Context) error {

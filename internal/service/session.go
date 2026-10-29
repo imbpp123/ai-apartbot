@@ -7,10 +7,13 @@ import (
 	"io"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"apartbot/internal/domain"
 )
 
 type ChatSession struct {
+	userID       uuid.UUID
 	model        Model
 	tools        *ToolOrchestration
 	conversation ConversationStore
@@ -24,7 +27,7 @@ func NewChatSession(model Model, tools *ToolOrchestration, conversation Conversa
 		return nil, fmt.Errorf("max_rounds must be positive")
 	}
 
-	return &ChatSession{model: model, tools: tools, conversation: conversation, ui: ui, maxRounds: maxRounds}, nil
+	return &ChatSession{userID: tools.service.userID, model: model, tools: tools, conversation: conversation, ui: ui, maxRounds: maxRounds}, nil
 }
 
 func (s *ChatSession) Run(ctx context.Context) error {
@@ -79,7 +82,7 @@ func (s *ChatSession) say(text string) error {
 		return err
 	}
 
-	return s.conversation.Append(message)
+	return s.conversation.Append(s.userID, message)
 }
 
 func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
@@ -88,7 +91,7 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 		return err
 	}
 
-	if err := s.conversation.Append(message); err != nil {
+	if err := s.conversation.Append(s.userID, message); err != nil {
 		return err
 	}
 	s.tools.BeginTurn()
@@ -115,7 +118,7 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 }
 
 func (s *ChatSession) modelTurn(ctx context.Context) error {
-	history := s.conversation.Read()
+	history := s.conversation.Read(s.userID)
 	technical := []ModelExchange{}
 	seen := map[string]bool{}
 	summaryDisplayed := false

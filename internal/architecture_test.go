@@ -61,7 +61,7 @@ func TestLayerDependencies(t *testing.T) {
 				if !rules[dependency] {
 					t.Errorf("%s must not import %s", layer, dependency)
 				}
-			} else if strings.Contains(strings.Split(imported, "/")[0], ".") && (layer == "domain" || layer == "service") {
+			} else if strings.Contains(strings.Split(imported, "/")[0], ".") && (layer == "domain" || layer == "service") && imported != "github.com/google/uuid" {
 				t.Errorf("%s must not import external dependency %s", layer, imported)
 			}
 

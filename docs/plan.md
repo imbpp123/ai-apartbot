@@ -5,6 +5,8 @@ for package boundaries and behavior.
 
 Completed:
 
+- UUID v4 users created on console startup, with an in-memory user repository.
+- User-owned filters and conversation histories, with separate session permission.
 - Domain filters, messages, validation and typed partial changes.
 - In-memory repositories with independent copies.
 - Filter editing, canonical summaries and prepared activation snapshots.
