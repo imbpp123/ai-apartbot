@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"slices"
 	"testing"
 
 	"apartbot/internal/domain"
@@ -10,8 +11,8 @@ func intPtr(n int) *int { return &n }
 
 func stringPtr(s string) *string { return &s }
 
-func TestFilterRepositoryCopiesAndValidation(t *testing.T) {
-	r := &FilterRepository{}
+func TestInMemoryFilterRepositoryCopies(t *testing.T) {
+	r := &InMemoryFilterRepository{}
 	if r.ReadActive() != nil {
 		t.Fatal("active should be absent")
 	}
@@ -40,33 +41,68 @@ func TestFilterRepositoryCopiesAndValidation(t *testing.T) {
 	if *r.ReadEditable().Rooms.Min != 1 || *r.ReadActive().Rooms.Min != 1 {
 		t.Fatal("read did not copy")
 	}
+}
 
-	if err := r.SaveEditable(domain.ApartmentFilter{Rooms: &domain.IntRange{}}); err == nil {
-		t.Fatal("invalid save")
-	}
+func TestInMemoryFilterRepositoryDoesNotValidate(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		filter domain.ApartmentFilter
+	}{
+		{"invalid rental period", domain.ApartmentFilter{RentalPeriod: stringPtr("invalid")}},
+		{"empty range", domain.ApartmentFilter{Rooms: &domain.IntRange{}}},
+		{"negative bound", domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(-1)}}},
+		{"empty location", domain.ApartmentFilter{Location: []string{}}},
+		{"unknown district", domain.ApartmentFilter{Location: []string{"unknown"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &InMemoryFilterRepository{}
+			if err := r.SaveEditable(tc.filter); err != nil {
+				t.Fatal(err)
+			}
 
-	if err := r.SaveActive(domain.ApartmentFilter{Rooms: &domain.IntRange{}}); err == nil || *r.ReadActive().Rooms.Min != 1 {
-		t.Fatal("invalid save changed active")
+			if !r.ReadEditable().Equal(tc.filter) {
+				t.Fatal("editable filter was not stored")
+			}
+
+			if err := r.SaveActive(tc.filter); err != nil {
+				t.Fatal(err)
+			}
+
+			if active := r.ReadActive(); active == nil || !active.Equal(tc.filter) {
+				t.Fatal("active filter was not stored")
+			}
+		})
 	}
 }
 
-func TestConversationRepository(t *testing.T) {
-	r := &ConversationRepository{}
-	for _, m := range []domain.Message{{Role: domain.RoleUser, Content: ""}, {Role: domain.RoleAgent, Content: " \n"}, {Role: "system", Content: "text"}} {
-		if r.Append(m) == nil {
-			t.Fatal("invalid message accepted")
-		}
+func TestInMemoryConversationRepository(t *testing.T) {
+	r := &InMemoryConversationRepository{}
+	if len(r.Read()) != 0 {
+		t.Fatal("history should be empty")
 	}
 
-	for _, m := range []domain.Message{{Role: domain.RoleUser, Content: "  original  "}, {Role: domain.RoleAgent, Content: "answer"}} {
+	messages := []domain.Message{
+		{Role: domain.RoleUser, Content: "  original  "},
+		{Role: domain.RoleAgent, Content: "answer"},
+		{},
+		{Role: domain.RoleUser, Content: ""},
+		{Role: domain.RoleAgent, Content: " \n"},
+		{Role: "system", Content: "text"},
+	}
+
+	for _, m := range messages {
 		if err := r.Append(m); err != nil {
 			t.Fatal(err)
 		}
 	}
 
+	if !slices.Equal(r.Read(), messages) {
+		t.Fatal("messages were not stored in order")
+	}
+
 	copy := r.Read()
 	copy[0].Content = "changed"
-	if r.Read()[0].Content != "  original  " || r.Read()[1].Role != domain.RoleAgent {
+	if !slices.Equal(r.Read(), messages) {
 		t.Fatal("history changed")
 	}
 }

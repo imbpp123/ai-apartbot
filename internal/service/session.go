@@ -83,7 +83,12 @@ func (s *ChatSession) say(text string) error {
 }
 
 func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
-	if err := s.conversation.Append(domain.Message{Role: domain.RoleUser, Content: text}); err != nil {
+	message := domain.Message{Role: domain.RoleUser, Content: text}
+	if err := message.Validate(); err != nil {
+		return err
+	}
+
+	if err := s.conversation.Append(message); err != nil {
 		return err
 	}
 	s.tools.BeginTurn()

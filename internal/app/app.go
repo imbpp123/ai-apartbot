@@ -29,12 +29,12 @@ func NewApplication(config Config, input io.Reader, output io.Writer) (*Applicat
 		return nil, err
 	}
 
-	tools, err := service.NewToolOrchestration(service.NewFilterService(&repository.FilterRepository{}), &service.PermissionGuard{}, config.MaxToolCalls)
+	tools, err := service.NewToolOrchestration(service.NewFilterService(&repository.InMemoryFilterRepository{}), &service.PermissionGuard{}, config.MaxToolCalls)
 	if err != nil {
 		return nil, err
 	}
 
-	session, err := service.NewChatSession(modelClient, tools, &repository.ConversationRepository{}, console.NewConsoleUI(input, output), config.MaxModelRounds)
+	session, err := service.NewChatSession(modelClient, tools, &repository.InMemoryConversationRepository{}, console.NewConsoleUI(input, output), config.MaxModelRounds)
 	if err != nil {
 		return nil, err
 	}

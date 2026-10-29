@@ -9,9 +9,9 @@ import (
 	"apartbot/internal/repository"
 )
 
-func newTools(t *testing.T, max int) (*repository.FilterRepository, *FilterService, *ToolOrchestration) {
+func newTools(t *testing.T, max int) (*repository.InMemoryFilterRepository, *FilterService, *ToolOrchestration) {
 	t.Helper()
-	r := &repository.FilterRepository{}
+	r := &repository.InMemoryFilterRepository{}
 	s := NewFilterService(r)
 	tools, err := NewToolOrchestration(s, &PermissionGuard{}, max)
 	if err != nil {
@@ -210,7 +210,7 @@ func TestLocalizedSummaryRequiresMatchingDisplay(t *testing.T) {
 }
 
 type failingStore struct {
-	repository.FilterRepository
+	repository.InMemoryFilterRepository
 	failEditable, failActive bool
 }
 
@@ -219,7 +219,7 @@ func (s *failingStore) SaveEditable(f domain.ApartmentFilter) error {
 		return errors.New("storage failed")
 	}
 
-	return s.FilterRepository.SaveEditable(f)
+	return s.InMemoryFilterRepository.SaveEditable(f)
 }
 
 func (s *failingStore) SaveActive(f domain.ApartmentFilter) error {
@@ -227,7 +227,7 @@ func (s *failingStore) SaveActive(f domain.ApartmentFilter) error {
 		return errors.New("storage failed")
 	}
 
-	return s.FilterRepository.SaveActive(f)
+	return s.InMemoryFilterRepository.SaveActive(f)
 }
 
 func TestStorageFailuresConsumePermissionAndPreserveState(t *testing.T) {

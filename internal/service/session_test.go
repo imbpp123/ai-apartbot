@@ -74,10 +74,10 @@ func toolReply(id, name, args string) ModelReply {
 	return ModelReply{Calls: []ToolCall{{id, name, json.RawMessage(args)}}, Output: []json.RawMessage{raw}}
 }
 
-func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*repository.FilterRepository, *ToolOrchestration, *repository.ConversationRepository, *fakeUI) {
+func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxRounds int) (*repository.InMemoryFilterRepository, *ToolOrchestration, *repository.InMemoryConversationRepository, *fakeUI) {
 	t.Helper()
 	r, _, tools := newTools(t, maxCalls)
-	history := &repository.ConversationRepository{}
+	history := &repository.InMemoryConversationRepository{}
 	ui := &fakeUI{input: inputs}
 	session, err := NewChatSession(model, tools, history, ui, maxRounds)
 	if err != nil {
@@ -194,7 +194,7 @@ func TestChatLocalizedSummaryOutputFailure(t *testing.T) {
 	_, _, tools := newTools(t, 6)
 	m := &scriptedModel{replies: []ModelReply{toolReply("1", "prepare_activation", `{"language":"ru"}`)}}
 	ui := &fakeUI{writeError: true}
-	session, err := NewChatSession(m, tools, &repository.ConversationRepository{}, ui, 8)
+	session, err := NewChatSession(m, tools, &repository.InMemoryConversationRepository{}, ui, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestChatNewQuestionAfterSummary(t *testing.T) {
 
 func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 	_, _, tools := newTools(t, 6)
-	history := &repository.ConversationRepository{}
+	history := &repository.InMemoryConversationRepository{}
 	ui := &fakeUI{writeError: true}
 	m := &scriptedModel{}
 	session, err := NewChatSession(m, tools, history, ui, 8)
@@ -325,6 +325,42 @@ func TestChatOutputFailureDoesNotGrantPermission(t *testing.T) {
 
 	if session.say("summary") == nil || len(history.Read()) != 0 || tools.ConfirmActivation(true) == nil {
 		t.Fatal("failed output recorded")
+	}
+}
+
+func TestChatRejectsEmptyMessages(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		agent      bool
+	}{
+		{"empty user", "", false},
+		{"blank user", " \n", false},
+		{"empty agent", "", true},
+		{"blank agent", " \n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, tools := newTools(t, 6)
+			history := &repository.InMemoryConversationRepository{}
+			model := &scriptedModel{}
+			ui := &fakeUI{}
+			session, err := NewChatSession(model, tools, history, ui, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.agent {
+				err = session.say(tc.text)
+			} else {
+				err = session.handleMessage(context.Background(), tc.text)
+			}
+			if err == nil {
+				t.Fatal("empty message accepted")
+			}
+
+			if len(history.Read()) != 0 || len(ui.output) != 0 || model.calls != 0 {
+				t.Fatal("empty message changed the conversation")
+			}
+		})
 	}
 }
 

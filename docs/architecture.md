@@ -30,6 +30,8 @@ All five fields are optional:
 - Space: minimum and/or maximum integer square meters.
 
 Nil values mean no restriction. An empty filter allows all incoming messages.
+`InMemoryFilterRepository` and `InMemoryConversationRepository` store values
+without validation. Calling services validate data before writing it.
 Repositories copy values on reads, writes and activation, including nested ranges
 and district slices. Editable and active filters stay independent.
 
