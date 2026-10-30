@@ -1,7 +1,7 @@
 # Development Rules
 
 - Write simple, clear, and concise code.
-- Use OOP without extra abstractions. Use standalone functions only where OOP cannot be applied.
+- Use structs and methods for stateful behavior; use functions for stateless logic.
 - Choose the smallest solution that meets the requirements.
 - Define Go interfaces in the package that uses them, not in the package that implements them.
 - Keep interfaces limited to the methods their users need. Do not import implementation packages only to use their interfaces.
@@ -13,7 +13,7 @@
 
 ## Workflow
 
-1. Read the project instructions, [documentation files](docs/), and code related to the task.
+1. Read [README](README.md), [architecture](docs/architecture.md), and code related to the task.
 2. Describe a short implementation plan before making changes.
 3. Implement the solution.
 4. Run tests and available checks. If they cannot run, explain why.
@@ -24,3 +24,10 @@
 
 - Communication: Russian, short and direct.
 - Code, comments, and commit messages: simple English.
+
+## Documentation
+
+- Keep setup, configuration, commands and runtime limits in README.
+- Keep package boundaries and state rules in docs/architecture.md.
+- Update documentation when a change affects these facts. Link to the source instead
+  of repeating dependency versions, code details or completed work.

@@ -1,203 +1,90 @@
 # Architecture
 
-Apartbot uses a Telegram bot transport. Users, filters and conversation history are
-stored in PostgreSQL using direct SQL queries through pgx.
+## Package boundaries
 
-## Packages
+| Package | Responsibility |
+| --- | --- |
+| `cmd/apartbot` | CLI, logging setup and shutdown signals |
+| `cmd/migrate` | Standalone migration CLI |
+| `migrations` | Embedded SQL and Goose provider |
+| `internal/app` | Configuration, PostgreSQL pool and dependency assembly |
+| `internal/domain` | Entities, validation and typed filter changes |
+| `internal/service` | Registration, filter editing, activation and dialogue |
+| `internal/repository` | PostgreSQL repositories using pgx and direct SQL |
+| `internal/adapters/openai` | Responses API mapping, tool schemas and prompt |
+| `internal/adapters/telegrambot` | Polling, per-user queues and reply delivery |
 
-- `cmd/apartbot`: CLI arguments, signals and process exit codes.
-- `cmd/migrate`: standalone migration CLI using Goose and pgx.
-- `migrations`: embedded SQL migrations and a Goose provider with PostgreSQL advisory locking.
-- `internal/app`: environment configuration and dependency assembly.
-- `internal/domain`: user, filter and message entities, validation and deep copies.
-- `internal/service`: user creation, filter updates, summaries, permission checks, tool execution
-  and the chat session. This layer owns repository, model and output interfaces.
-- `internal/repository`: PostgreSQL storage implementations.
-- `internal/adapters/openai`: OpenAI SDK, Responses API mapping, tool schemas and prompt.
-- `internal/adapters/telegrambot`: bot updates, per-user queues and Telegram delivery.
+Services depend on domain and own the interfaces they consume. Adapters implement
+those interfaces; only app assembles concrete components. Domain and service allow
+no external dependencies except `google/uuid`; domain does not parse JSON.
+[Architecture tests](../internal/architecture_test.go) enforce production imports.
+Tests live beside the code they cover.
 
-Dependencies point inward. Domain and services use `github.com/google/uuid` for
-UUID values; other external dependencies are not allowed in these layers. Services
-depend on domain, not on concrete repositories or SDK types. Only app assembles concrete
-components. `internal/architecture_test.go` checks production imports.
-Tests live beside their packages.
+## Ownership and persistence
 
-## Users and ownership
+The numeric Telegram ID identifies a private user for lookup and reply delivery.
+Registration generates a UUID v4 and uses an atomic upsert to keep the existing
+UUID on repeated registration. Startup does not register users.
 
-`domain.User` contains a UUID v4 and a Telegram ID used for lookup and private
-message delivery. The app supplies `crypto/rand.Reader` to `TelegramUserService`.
-Registration generates a candidate UUID and uses an atomic repository upsert.
-Startup does not create users. A user's first message registers or resumes them
-by their numeric Telegram ID. Saved filters and history survive process restarts;
-activation permission requires a new summary after restart.
-The existing schema still allows NULL and empty Telegram IDs for stored data.
+Each UUID owns one editable filter, one optional active filter and an ordered
+message history. Tools cannot select another user. PostgreSQL stores users,
+filters and messages; deleting a user cascades to their filters and history.
+Filter upserts preserve row IDs. Repository calls use contexts and parameterized
+SQL; failures keep their error chain.
 
-Filter and conversation repositories use `uuid.UUID` keys. Each user has one editable
-filter, one optional active filter and one history. At the service boundary, missing
-filters mean an empty editable filter or no active filter. An empty history is a
-successful empty result. Filter and message values
-do not carry owner fields; their repository keys define ownership.
+Missing users and filters return domain errors. Services treat a missing editable
+filter as empty and a missing active filter as inactive. An active empty filter
+has no restrictions and differs from an absent filter. Empty history is a
+successful empty result; database failures are never treated as missing data.
 
-`FilterService` validates and keeps its user ID. `ChatSession` takes its owner from
-the filter service in its tools, so history and filters always use the same ID.
-Tools read filters through that service and cannot choose a user through arguments.
-Each user session needs its own filter service, tool orchestration and permission
-guard. Prepared snapshots, revisions, activation permission and call budgets stay
-inside that session. PostgreSQL repositories share a connection pool and support
-concurrent calls. Foreign keys require an existing user for filter and history
-writes. Session state is not safe for concurrent use.
+## Filter changes and activation
 
-## Apartment filter
+`FilterChanges` distinguishes omitted fields from explicit removal: omitted values
+stay unchanged, `null` clears a condition, and a supplied range replaces the whole
+range. Locations use the canonical Berlin districts and set semantics. Copies
+isolate returned filters, saved values and prepared snapshots.
 
-All five fields are optional:
+The model tools are `read_filter`, `save_filter`, `prepare_activation` and
+`activate_filter`. JSON arguments are validated in the service layer. The normal
+activation flow is:
 
-- Rental period: `long`, `short` or no restriction.
-- Rooms: minimum and/or maximum integer count.
-- Price: minimum and/or maximum monthly rent in whole euros.
-- Location: any of the 12 canonical Berlin districts (Bezirk).
-- Space: minimum and/or maximum integer square meters.
+1. Save changes to the editable filter; keep the previous active filter.
+2. Prepare a snapshot and a canonical summary from saved values.
+3. Deliver and save that summary before recording it as displayed.
+4. Ask for a separate confirmation; the application handles the answer.
+5. Check permission against the snapshot and revision, then save it as active.
 
-Nil values mean no restriction. An empty filter allows all incoming messages.
-Services validate data before writing it. PostgreSQL stores nullable range bounds
-in separate columns and locations in `TEXT[]`. A filter row has a generated UUID
-and a unique `(user_id, state)` pair. A single `INSERT ... ON CONFLICT` saves or
-replaces the condition fields without changing the existing UUID. Editable and
-active filters stay independent. Reads and writes preserve canonical district
-set semantics and do not expose shared mutable values.
+Model prose cannot grant activation permission. Changing and restoring conditions
+still requires a new summary. Permission is consumed before the active filter is
+saved, including when storage fails. Empty filters require the same confirmation.
 
-Repository methods accept a context and return errors. Single-row reads return
-structures by value, including active filters. They map
-`pgx.ErrNoRows` to `domain.ErrUserNotFound` or `domain.ErrFilterNotFound` and add
-context with `%w`. Callers use `errors.Is`; services do not depend on pgx errors.
-The filter service converts only `ErrFilterNotFound` to its empty or inactive
-default. `FilterService.ReadActive` returns an optional pointer: nil for an absent
-filter and a non-nil pointer for every saved active filter, including an empty one.
-Other read failures and cancellation propagate through their original error chain;
-`ReadActive` returns nil on these errors. A missing active row differs from an existing
-active row with no conditions. Histories use `WHERE user_id = $1 ORDER BY id`.
-Unit tests use local store stubs defined in `_test.go` files. Application code
-contains no in-memory repository implementations.
+## Dialogue and concurrency
 
-`domain.FilterChanges` uses `Change.Present` to distinguish an omitted field from
-explicit removal. Tool JSON is parsed at the service boundary. Omitted fields keep
-their values; null clears a field. Supplied ranges replace the complete range.
+Each user has a separate chat session, filter service, tool state and permission
+guard. The session owner also owns its history. A worker serializes that user's
+messages; a shared limit allows different users to run in parallel. Repositories
+share a connection pool; mutable session state must not be used concurrently.
 
-## Activation and tools
+PostgreSQL holds accepted user messages, saved replies and filters. Prepared
+summaries, permissions, queues, duplicate IDs and stopped/blocked flags stay in
+memory. A failed reply or history write drops the dialogue. A new session resumes
+saved data but requires a new activation summary. Sending replies and saving
+history are separate operations, so delivery is not transactional.
 
-The model can call `read_filter`, `save_filter`, `prepare_activation` and
-`activate_filter`. Definitions are in `internal/adapters/openai/tool_definitions.json`
-and embedded at build time. Rebuild when this file changes.
-`save_filter` uses `strict: false` for optional patch fields. `prepare_activation`
-requires `language` (`en`, `ru` or `de`); the prompt selects it from the conversation,
-using English for other languages. Other tools use strict empty argument schemas.
-The service validates arguments before execution.
+Introductions use a separate model request without tools or previous history.
+The generated reply is delivered and saved as an agent message. This does not
+reset tool state or pending activation confirmation. The Telegram language tag
+selects the introduction language; an absent tag uses English.
 
-1. Edit a filter while the previous active filter remains in use.
-2. Prepare and display a canonical summary of all five fields in the chosen language.
-3. Record the displayed summary with `RecordSummaryDisplayed`.
-4. Accept a separate `да`, `yes` or `ja` in the displayed language through `ConfirmActivation`.
-5. Activate the prepared snapshot through the guarded tool.
+The OpenAI adapter maps domain messages and tool results to the Responses API.
+Requests disable response storage and parallel tool calls. Technical output,
+including reasoning, stays within the current tool loop and is not saved in
+history. Tool calls and model rounds have per-message limits. Model errors do not
+roll back already saved messages or filter changes.
 
-`нет`, `no` or `nein` in the displayed language refuses activation. English
-`yes`/`y` and `no`/`n` work in every supported language. Input containing changes
-is a new model message.
-Model prose cannot replace the canonical summary. Permission is tied to a copy of
-the displayed filter and its revision. Changing and restoring conditions requires
-new permission. Every activation attempt consumes permission, even if storage fails.
+The [embedded prompt](../internal/adapters/openai/prompts/system.txt) guides model
+wording and tool use; Go code enforces validation and activation permission.
+Replies retain paragraph breaks; the application does not rewrite model prose.
+Listing ingestion, matching and notification delivery are not implemented.
 
-`BeginTurn` resets the tool budget once per user message. The default limit is six
-calls, including failures. Tool failures return structured error codes.
-
-## Model and dialogue
-
-`internal/adapters/openai/prompts/system.txt` is embedded at build time. Rebuild
-when it changes. Tests check that the embedded prompt is not empty and uses valid UTF-8.
-
-The shared model prompt asks for short plain text paragraphs, with information
-first and a follow-up question in a separate final paragraph after one empty line.
-The OpenAI adapter, chat session and Telegram sender keep these paragraph breaks.
-The final paragraph offers editing or moving on to activation after saved conditions,
-including after an unsupported condition when the saved filter is valid. Supported
-conditions that are ambiguous or conflicting must be clarified first. A user's
-request to activate starts `prepare_activation`; activation still needs a separate
-confirmation after the complete summary.
-These rules are part of the prompt; the application does not guess sentence
-boundaries or rewrite model prose. Canonical filter summaries keep their existing line layout.
-
-Requests use `store=false` and `parallel_tool_calls=false`. Stored agent messages
-map to the assistant API role. Response output items, including reasoning, stay
-within the current tool loop and are not stored in conversation history.
-The adapter validates completed replies, function arguments and call IDs.
-
-`app.LoadConfig` reads process environment. `app.NewApplication` validates config
-and assembles the session. `make run` loads the project root `.env` first; direct
-Go commands and the compiled binary use process environment. API key, model, bot token and
-`DATABASE_URL` are required. The constructor opens and pings a PostgreSQL pool
-with a ten-second startup timeout. Failed startup closes the pool; the CLI closes
-it on exit. All repository calls use the caller's context. Migrations run separately
-before chat startup. See [README](../README.md) for optional settings.
-
-Defaults: six tool calls and eight API rounds per message, 4096 output tokens,
-30-second request timeout and no retries. Accepted messages and saved filter
-changes survive model errors within the process. `/exit` ends a user dialogue; Ctrl+C stops the bot. PostgreSQL data survive process restarts. Session and permission state
-remain local to each chat; a read failure during an activation check clears permission.
-Resuming a user does not restore a prepared summary or activation permission.
-
-## Telegram transport
-
-`apartbot telegram` uses `github.com/go-telegram/bot` with long polling. Startup
-checks authentication and rejects an active webhook. Unauthorized or conflicting
-polling stops the runtime; other polling errors use the library reconnect loop.
-A single synchronous library handler dispatches updates in their received order.
-Only private messages from human users with matching sender/chat IDs are accepted.
-
-When no dialogue is active, the adapter looks up the user by Telegram ID. Only
-`domain.ErrUserNotFound` triggers registration; other lookup errors stop the turn.
-The bot introduces itself after registration, then passes the first text message
-to the new dialogue in the same turn. The user does not need to resend it. Commands and attachments use their normal handlers after
-registration; `/exit` only closes the dialogue. A known user keeps the same UUID,
-filters and history. Explicit `/exit` and blocked chats still require `/start` to
-resume within the current process.
-
-`TelegramUserService` owns a narrow `TelegramUserStore` interface. Registration
-creates a candidate UUID and calls a single PostgreSQL upsert on the partial unique
-Telegram ID index. On a conflict it keeps the existing UUID and Telegram ID.
-The same numeric Telegram ID is used for lookup and private replies; the adapter
-checks that the incoming private chat ID matches the sender ID. There is no
-separate delivery ID.
-Migration 00005 removes the redundant `telegram_chat_id` column added by 00004
-without changing users, filters or history. Its rollback adds a nullable column
-without restoring the dropped values. Applied migrations remain unchanged.
-
-`ChatSession.Handle` processes one message. `NewDialogue` needs only an `Output`
-with a context-aware `Write`.
-Only `app` builds concrete repositories, model adapters and per-user sessions.
-Each Telegram session has its own filter service, tool state and permission guard.
-The confirmation question is sent after the summary. A failed reply or history
-write drops the Telegram session, so a later confirmation needs a new summary.
-Each `/start` sends the same introduction and keeps a healthy session; `/exit`
-drops it without deleting data. The introduction is static text selected from the
-Telegram account language (Russian, German, or English as the fallback). It explains
-the purpose, search conditions, confirmation and commands, with an example request.
-It does not call the model or enter the saved conversation history. If delivery
-fails, the first message is not sent to the model. Existing users resume without
-an introduction unless they send `/start`.
-
-A worker owns a bounded queue for each private chat. Workers and session state live
-until process shutdown. A shared semaphore limits concurrent turns. Queue overflow
-drops new input and sends one notice after processing a turn. The dispatcher keeps
-a bounded window of recent update IDs to ignore duplicate updates in this process.
-PostgreSQL repositories use the shared pool without extra in-memory repositories.
-
-The sender uses plain text chunks of at most 4096 UTF-16 units, preserving Unicode
-characters. It reserves one send per second per chat and at most 25 sends per
-second globally. Only explicit 429 errors are retried (up to three attempts using
-`retry_after`). Network errors have no automatic retry because delivery may already
-have happened. A 403 marks the current worker as blocked until `/start`.
-Logs and user-facing runtime errors do not include raw SDK or database errors.
-
-Shutdown cancels polling, model/database requests, send waits and workers before
-closing PostgreSQL. Queued input is not durable: the SDK can confirm updates before
-the application saves a turn. No exactly-once guarantee is made for crashes.
-Use one bot process and one active writer per internal user.
-Channel reading is not part of this adapter.
+See [README](../README.md) for setup, settings, commands, checks and runtime limits.

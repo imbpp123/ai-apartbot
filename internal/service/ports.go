@@ -22,6 +22,7 @@ type ConversationStore interface {
 
 type Model interface {
 	Respond(context.Context, []domain.Message, []ModelExchange) (ModelReply, error)
+	Introduce(context.Context, string) (string, error)
 }
 
 // Output sends a complete reply before returning success.

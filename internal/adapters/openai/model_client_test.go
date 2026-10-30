@@ -254,3 +254,50 @@ func TestSDKPreservesReplyParagraphs(t *testing.T) {
 		}
 	}
 }
+
+func TestIntroductionRequest(t *testing.T) {
+	for _, tc := range []struct{ language, want string }{
+		{"ru", "ru"}, {" de-DE ", "de-DE"}, {"fr", "fr"}, {"", "en"}, {"  ", "en"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			model := fakeClient(t, func(r *http.Request) (*http.Response, error) {
+				var body struct {
+					Instructions string                           `json:"instructions"`
+					Tools        []any                            `json:"tools"`
+					Store        bool                             `json:"store"`
+					Input        []struct{ Role, Content string } `json:"input"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				if len(body.Tools) != 0 || body.Store || body.Instructions != introductionPrompt || len(body.Input) != 1 || body.Input[0].Role != "user" || !strings.Contains(body.Input[0].Content, `"`+tc.want+`"`) {
+					t.Fatal("wrong introduction request", body)
+				}
+				return httpReply(textResponse), nil
+			})
+			text, err := model.Introduce(t.Context(), tc.language)
+			if err != nil || text != "Answer" {
+				t.Fatal("generated introduction was lost", text, err)
+			}
+		})
+	}
+}
+
+func TestIntroductionRejectsFailedOrToolResponse(t *testing.T) {
+	for _, body := range []string{
+		`{"status":"incomplete","output":[]}`,
+		`{"status":"completed","output":[{"type":"function_call","call_id":"c","name":"save_filter","arguments":"{}"}]}`,
+		textResponse,
+	} {
+		model := fakeClient(t, func(*http.Request) (*http.Response, error) {
+			if body == textResponse {
+				return nil, errors.New("private transport failure")
+			}
+			return httpReply(body), nil
+		})
+		text, err := model.Introduce(t.Context(), "en")
+		if err == nil || text != "" || strings.Contains(err.Error(), "private transport failure") {
+			t.Fatal("invalid introduction was accepted or error leaked", text, err)
+		}
+	}
+}

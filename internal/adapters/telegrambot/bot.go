@@ -24,6 +24,7 @@ type userService interface {
 
 type Dialogue interface {
 	Handle(context.Context, string) error
+	Introduce(context.Context, string) error
 	ConfirmationPrompt(context.Context) (string, error)
 }
 
@@ -252,8 +253,10 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 		worker.stopped = false
 		worker.blocked = false
 		if command == "/start" || registered {
-			r.reply(ctx, worker, telegramID, (greeting{language: message.From.LanguageCode}).text())
-			if command == "/start" || worker.dialogue == nil {
+			if !r.introduce(ctx, worker, telegramID, message.From.LanguageCode) {
+				return
+			}
+			if command == "/start" {
 				return
 			}
 		}

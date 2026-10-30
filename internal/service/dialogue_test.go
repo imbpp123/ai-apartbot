@@ -147,3 +147,71 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 		})
 	}
 }
+
+func TestIntroductionKeepsPendingActivationAndHistory(t *testing.T) {
+	store, _, tools := newTools(t, 6)
+	model := &scriptedModel{replies: []ModelReply{
+		toolReply("prepare", "prepare_activation", `{"language":"ru"}`),
+		{Text: "Hidden"},
+		{Text: "Привет!"},
+	}}
+	history := &conversationStoreStub{}
+	output := &replyOutput{}
+	session, err := NewDialogue(model, tools, history, output, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Handle(t.Context(), "готово"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := session.ConfirmationPrompt(t.Context())
+	if err != nil || before == "" {
+		t.Fatal("missing confirmation", err)
+	}
+	if err := session.Introduce(t.Context(), "ru"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := session.ConfirmationPrompt(t.Context())
+	if err != nil || after != before || readActive(t, store, testUserID) != nil {
+		t.Fatal("introduction changed activation state", after, err)
+	}
+	messages := readHistory(t, history, testUserID)
+	if len(messages) != 3 || messages[2].Role != domain.RoleAgent || messages[2].Content != "Привет!" {
+		t.Fatal("introduction was not saved", messages)
+	}
+	if err := session.Handle(t.Context(), "да"); err != nil || readActive(t, store, testUserID) == nil || model.calls != 3 {
+		t.Fatal("introduction lost confirmation permission", err)
+	}
+}
+
+func TestIntroductionFailures(t *testing.T) {
+	for _, stage := range []string{"model", "empty reply", "delivery", "history"} {
+		t.Run(stage, func(t *testing.T) {
+			_, _, tools := newTools(t, 6)
+			model := &scriptedModel{replies: []ModelReply{{Text: "Hello"}}}
+			history := &conversationStoreStub{}
+			var conversation ConversationStore = history
+			output := &replyOutput{}
+			switch stage {
+			case "model":
+				model.failAt = 1
+			case "empty reply":
+				model.replies[0].Text = " "
+			case "delivery":
+				output.failAt = 1
+			case "history":
+				conversation = &agentFailingHistory{}
+			}
+			session, err := NewDialogue(model, tools, conversation, output, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Introduce(t.Context(), "en"); err == nil {
+				t.Fatal("introduction failure was ignored")
+			}
+			if len(readHistory(t, history, testUserID)) != 0 {
+				t.Fatal("failed introduction was saved")
+			}
+		})
+	}
+}

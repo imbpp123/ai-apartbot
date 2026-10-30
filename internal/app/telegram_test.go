@@ -48,6 +48,10 @@ type dialogueModelStub struct {
 	calls int
 }
 
+func (m *dialogueModelStub) Introduce(context.Context, string) (string, error) {
+	return "Introduction", nil
+}
+
 func (m *dialogueModelStub) Respond(context.Context, []domain.Message, []service.ModelExchange) (service.ModelReply, error) {
 	m.calls++
 	if m.calls == 1 {

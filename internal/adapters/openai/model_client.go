@@ -29,6 +29,28 @@ func NewModelClient(client openai.Client, model string, maxTokens int) (*ModelCl
 }
 
 func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, technical []service.ModelExchange) (service.ModelReply, error) {
+	return m.respond(ctx, history, technical, defaultPrompt, true)
+}
+
+func (m *ModelClient) Introduce(ctx context.Context, language string) (string, error) {
+	language = strings.TrimSpace(language)
+	if language == "" {
+		language = "en"
+	}
+
+	history := []domain.Message{{Role: domain.RoleUser, Content: fmt.Sprintf("Introduce yourself in the language with IETF tag %q.", language)}}
+	reply, err := m.respond(ctx, history, nil, introductionPrompt, false)
+	if err != nil {
+		return "", err
+	}
+	if len(reply.Calls) != 0 {
+		return "", fmt.Errorf("unexpected tool call in introduction")
+	}
+
+	return reply.Text, nil
+}
+
+func (m *ModelClient) respond(ctx context.Context, history []domain.Message, technical []service.ModelExchange, instructions string, withTools bool) (service.ModelReply, error) {
 	if len(history) == 0 {
 		return service.ModelReply{}, fmt.Errorf("conversation history must not be empty")
 	}
@@ -61,8 +83,10 @@ func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, tec
 	}
 
 	var rawTools []json.RawMessage
-	if err := json.Unmarshal(toolDefinitions(), &rawTools); err != nil {
-		return service.ModelReply{}, err
+	if withTools {
+		if err := json.Unmarshal(toolDefinitions(), &rawTools); err != nil {
+			return service.ModelReply{}, err
+		}
 	}
 
 	tools := make([]responses.ToolUnionParam, 0, len(rawTools))
@@ -71,7 +95,7 @@ func (m *ModelClient) Respond(ctx context.Context, history []domain.Message, tec
 	}
 
 	response, err := m.client.Responses.New(ctx, responses.ResponseNewParams{
-		Model: m.model, Instructions: openai.String(defaultPrompt), Input: responses.ResponseNewParamsInputUnion{OfInputItemList: inputs},
+		Model: m.model, Instructions: openai.String(instructions), Input: responses.ResponseNewParamsInputUnion{OfInputItemList: inputs},
 		Tools: tools, Store: openai.Bool(false), ParallelToolCalls: openai.Bool(false), MaxOutputTokens: openai.Int(int64(m.maxTokens)),
 	})
 	if err != nil {

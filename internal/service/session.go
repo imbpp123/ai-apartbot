@@ -158,6 +158,15 @@ func (s *ChatSession) Handle(ctx context.Context, text string) error {
 	}
 }
 
+func (s *ChatSession) Introduce(ctx context.Context, language string) error {
+	text, err := s.model.Introduce(ctx, language)
+	if err != nil {
+		return err
+	}
+
+	return s.say(ctx, text)
+}
+
 func (s *ChatSession) ConfirmationPrompt(ctx context.Context) (string, error) {
 	pending, err := s.tools.ConfirmationPending(ctx)
 	if err != nil || !pending {

@@ -38,6 +38,11 @@ type scriptedModel struct {
 	contexts  [][]ModelExchange
 }
 
+func (m *scriptedModel) Introduce(ctx context.Context, language string) (string, error) {
+	reply, err := m.Respond(ctx, []domain.Message{{Role: domain.RoleUser, Content: language}}, nil)
+	return reply.Text, err
+}
+
 func (m *scriptedModel) Respond(_ context.Context, history []domain.Message, technical []ModelExchange) (ModelReply, error) {
 	m.calls++
 	m.histories = append(m.histories, history)
