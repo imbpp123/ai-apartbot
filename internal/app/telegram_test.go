@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"testing"
 
 	"github.com/google/uuid"
@@ -29,7 +28,7 @@ func (s *telegramUsersStub) RegisterTelegram(_ context.Context, user domain.User
 
 func TestTelegramAssemblyDoesNotRegisterUsers(t *testing.T) {
 	users := &telegramUsersStub{}
-	application, err := newApplication(testConfig(t), io.Discard, users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(nil))
+	application, err := newApplication(testConfig(t), users, &filterStoreStub{}, &conversationStoreStub{}, bytes.NewReader(nil))
 	if err != nil || application.telegram == nil || users.calls != 0 {
 		t.Fatal("startup registered a user before a message", application, err)
 	}

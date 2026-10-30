@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -50,11 +51,12 @@ func TestTelegramCLI(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output, errorOutput bytes.Buffer
+			setLogOutput(t, &errorOutput)
 			instance := &fakeApplication{}
 			created := false
-			cli := command{newApplication: func(ctx context.Context, config app.Config, logs io.Writer) (application, error) {
+			cli := command{newApplication: func(ctx context.Context, config app.Config) (application, error) {
 				created = true
-				if ctx != t.Context() || config.TelegramToken != "token" || config.APIKey != "key" || config.Model != "model" || config.DatabaseURL != "db" || logs != &output {
+				if ctx != t.Context() || config.TelegramToken != "token" || config.APIKey != "key" || config.Model != "model" || config.DatabaseURL != "db" {
 					t.Fatal("wrong application configuration")
 				}
 				return instance, nil
@@ -77,6 +79,21 @@ func TestTelegramCLI(t *testing.T) {
 			if help && !strings.Contains(output.String(), usage) || tc.code == 2 && !strings.Contains(errorOutput.String(), usage) || tc.code == 1 && !strings.Contains(errorOutput.String(), tc.missing) {
 				t.Fatal("missing command output", output.String(), errorOutput.String())
 			}
+			if wantCreated {
+				start := strings.Index(errorOutput.String(), `level=INFO msg="starting apartbot"`)
+				stop := strings.Index(errorOutput.String(), `level=INFO msg="apartbot stopped"`)
+				if start < 0 || stop <= start {
+					t.Fatal("missing lifecycle logs", errorOutput.String())
+				}
+			} else if strings.Contains(errorOutput.String(), "apartbot stopped") {
+				t.Fatal("logged shutdown without an application", errorOutput.String())
+			}
+			if help && errorOutput.Len() != 0 {
+				t.Fatal("help produced logs", errorOutput.String())
+			}
+			if tc.code == 1 && !strings.Contains(errorOutput.String(), "level=ERROR") {
+				t.Fatal("configuration failure has no error level", errorOutput.String())
+			}
 		})
 	}
 }
@@ -85,18 +102,22 @@ func TestApplicationFailures(t *testing.T) {
 	for _, startup := range []bool{false, true} {
 		want := errors.New("application failed")
 		instance := &fakeApplication{err: want}
-		cli := command{newApplication: func(context.Context, app.Config, io.Writer) (application, error) {
+		cli := command{newApplication: func(context.Context, app.Config) (application, error) {
 			if startup {
 				return nil, want
 			}
 			return instance, nil
 		}}
-		var errorOutput bytes.Buffer
+		var output, errorOutput bytes.Buffer
+		setLogOutput(t, &errorOutput)
 		getenv := func(key string) string {
 			return map[string]string{"TELEGRAM_BOT_TOKEN": "token", "OPENAI_API_KEY": "key", "OPENAI_MODEL": "model", "DATABASE_URL": "db"}[key]
 		}
-		if code := cli.run(t.Context(), nil, getenv, io.Discard, &errorOutput); code != 1 || !strings.Contains(errorOutput.String(), want.Error()) || instance.closed == startup {
+		if code := cli.run(t.Context(), nil, getenv, &output, &errorOutput); code != 1 || !strings.Contains(errorOutput.String(), want.Error()) || instance.closed == startup {
 			t.Fatal("failure or cleanup was lost", code, errorOutput.String(), instance.closed)
+		}
+		if !strings.Contains(errorOutput.String(), "level=ERROR") || strings.Contains(errorOutput.String(), "apartbot stopped") == startup {
+			t.Fatal("wrong failure lifecycle logs", output.String(), errorOutput.String())
 		}
 	}
 }
@@ -110,4 +131,11 @@ func TestHelpWithoutConfiguration(t *testing.T) {
 	if code != 0 || !strings.Contains(output.String(), usage) {
 		t.Fatal(code, output.String())
 	}
+}
+
+func setLogOutput(t *testing.T, output io.Writer) {
+	t.Helper()
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 }

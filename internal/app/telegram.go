@@ -34,13 +34,13 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
 }
 
-func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader, logs io.Writer) (*Application, error) {
+func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
 	factory, err := newDialogueFactory(config, filters, conversation)
 	if err != nil {
 		return nil, err
 	}
 
-	runtime, err := telegrambot.New(config.TelegramToken, service.NewTelegramUserService(users, random), factory, config.MaxConcurrentTurns, config.UserQueueSize, logs)
+	runtime, err := telegrambot.New(config.TelegramToken, service.NewTelegramUserService(users, random), factory, config.MaxConcurrentTurns, config.UserQueueSize)
 	if err != nil {
 		return nil, err
 	}

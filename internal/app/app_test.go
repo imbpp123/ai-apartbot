@@ -50,7 +50,7 @@ func TestNewApplicationInvalidConfig(t *testing.T) {
 			config := testConfig(t)
 			tc.change(&config)
 
-			application, err := NewApplication(t.Context(), config, io.Discard)
+			application, err := NewApplication(t.Context(), config)
 			if err == nil || application != nil || !strings.Contains(err.Error(), tc.name) {
 				t.Fatal("invalid injected configuration was not rejected", err)
 			}
@@ -173,7 +173,7 @@ func TestNewApplicationDatabaseErrors(t *testing.T) {
 				want = "DATABASE_URL must be a valid PostgreSQL connection string"
 			}
 
-			application, err := NewApplication(ctx, config, io.Discard)
+			application, err := NewApplication(ctx, config)
 			if err == nil || application != nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "private-password") {
 				t.Fatal("database startup failure was ignored or exposed credentials", err)
 			}

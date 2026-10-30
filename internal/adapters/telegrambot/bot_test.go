@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
@@ -166,7 +167,7 @@ func newRuntime(t *testing.T, concurrency, queue int) (*Runtime, *clientStub, *u
 	t.Helper()
 	users := &usersStub{users: make(map[int64]domain.User)}
 	factory := &factoryStub{}
-	r, err := New("123:test-token", users, factory, concurrency, queue, io.Discard)
+	r, err := New("123:test-token", users, factory, concurrency, queue)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +214,8 @@ func TestProcessErrorsArePrivate(t *testing.T) {
 	for _, stage := range []string{"storage", "factory", "dialogue"} {
 		t.Run(stage, func(t *testing.T) {
 			r, client, users, factory := newRuntime(t, 1, 1)
+			var logs bytes.Buffer
+			setLogOutput(t, &logs)
 			secret := errors.New("password=test-secret")
 			worker := &chatWorker{}
 			switch stage {
@@ -230,6 +233,9 @@ func TestProcessErrorsArePrivate(t *testing.T) {
 			r.process(t.Context(), worker, privateUpdate(1, 42, text).Message)
 			if strings.Contains(client.texts(), "test-secret") || !strings.Contains(client.texts(), "Request failed") || worker.dialogue != nil {
 				t.Fatal("internal failure leaked or kept permission", client.texts())
+			}
+			if strings.Contains(logs.String(), "test-secret") || !strings.Contains(logs.String(), `level=ERROR msg="dialogue failed"`) {
+				t.Fatal("failure log is missing or leaked private data", logs.String())
 			}
 		})
 	}
@@ -329,6 +335,8 @@ func TestRuntimeStartupAndFatalPolling(t *testing.T) {
 	for _, stage := range []string{"auth", "webhook", "conflict", "cancel"} {
 		t.Run(stage, func(t *testing.T) {
 			r, client, _, _ := newRuntime(t, 1, 1)
+			var logs bytes.Buffer
+			setLogOutput(t, &logs)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			switch stage {
@@ -337,7 +345,13 @@ func TestRuntimeStartupAndFatalPolling(t *testing.T) {
 			case "webhook":
 				client.webhook = "https://example.test/secret"
 			case "conflict":
-				client.start = func(ctx context.Context) { r.pollError(bot.ErrorConflict); <-ctx.Done() }
+				client.start = func(ctx context.Context) {
+					if !strings.Contains(logs.String(), "Telegram bot ready; starting long polling") {
+						t.Fatal("polling started without a ready log", logs.String())
+					}
+					r.pollError(bot.ErrorConflict)
+					<-ctx.Done()
+				}
 			case "cancel":
 				client.start = func(context.Context) { cancel() }
 			}
@@ -348,6 +362,13 @@ func TestRuntimeStartupAndFatalPolling(t *testing.T) {
 				}
 			} else if err == nil || strings.Contains(err.Error(), "test-secret") {
 				t.Fatal("startup error was ignored or leaked", err)
+			}
+			ready := strings.Contains(logs.String(), "Telegram bot ready; starting long polling")
+			if ready != (stage == "cancel" || stage == "conflict") || !strings.Contains(logs.String(), `level=INFO msg="checking Telegram connection"`) || strings.Contains(logs.String(), "secret") {
+				t.Fatal("wrong startup logs", logs.String())
+			}
+			if stage == "conflict" && !strings.Contains(logs.String(), `level=ERROR msg="polling failed; stopping bot"`) {
+				t.Fatal("fatal polling error has no error log", logs.String())
 			}
 		})
 	}
@@ -421,21 +442,22 @@ func TestLimiterCancellationAndPacing(t *testing.T) {
 
 func TestConstructorValidationAndSafeLogs(t *testing.T) {
 	for _, pair := range [][2]int{{0, 1}, {1, 0}, {-1, 1}} {
-		if _, err := New("token", nil, nil, pair[0], pair[1], io.Discard); err == nil {
+		if _, err := New("token", nil, nil, pair[0], pair[1]); err == nil {
 			t.Fatal("invalid worker settings accepted")
 		}
 	}
-	if _, err := New("", nil, nil, 1, 1, io.Discard); err == nil {
+	if _, err := New("", nil, nil, 1, 1); err == nil {
 		t.Fatal("empty token accepted")
 	}
 	var logs bytes.Buffer
-	r, err := New("123:secret", nil, nil, 1, 1, &logs)
+	setLogOutput(t, &logs)
+	r, err := New("123:secret", nil, nil, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.pollError(errors.New("secret database password"))
 	r.pollError(context.Canceled)
-	if strings.Contains(logs.String(), "secret") || strings.Count(logs.String(), "polling failed") != 1 {
+	if strings.Contains(logs.String(), "secret") || strings.Count(logs.String(), "polling failed") != 1 || !strings.Contains(logs.String(), "level=WARN") {
 		t.Fatal("logs leaked credentials", logs.String())
 	}
 }
@@ -570,4 +592,11 @@ func TestSenderPreservesParagraphs(t *testing.T) {
 			t.Fatal("Telegram paragraph breaks changed", sent.String())
 		}
 	}
+}
+
+func setLogOutput(t *testing.T, output io.Writer) {
+	t.Helper()
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 }

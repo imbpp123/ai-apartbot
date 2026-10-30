@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -52,7 +51,6 @@ type Runtime struct {
 	users       userService
 	factory     SessionFactory
 	sender      *sender
-	logger      *log.Logger
 	limit       chan struct{}
 	queueSize   int
 	mu          sync.Mutex
@@ -65,12 +63,12 @@ type Runtime struct {
 	fatal       bool
 }
 
-func New(token string, users userService, factory SessionFactory, concurrency, queueSize int, logs io.Writer) (*Runtime, error) {
+func New(token string, users userService, factory SessionFactory, concurrency, queueSize int) (*Runtime, error) {
 	if concurrency < 1 || queueSize < 1 {
 		return nil, fmt.Errorf("telegram concurrency and queue size must be positive")
 	}
 
-	r := &Runtime{users: users, factory: factory, logger: log.New(logs, "telegram: ", log.LstdFlags), limit: make(chan struct{}, concurrency), queueSize: queueSize, chats: make(map[int64]*chatWorker), seen: make(map[int64]bool)}
+	r := &Runtime{users: users, factory: factory, limit: make(chan struct{}, concurrency), queueSize: queueSize, chats: make(map[int64]*chatWorker), seen: make(map[int64]bool)}
 	client, err := bot.New(token, bot.WithSkipGetMe(), bot.WithWorkers(1), bot.WithNotAsyncHandlers(), bot.WithAllowedUpdates(bot.AllowedUpdates{"message"}), bot.WithDefaultHandler(r.handleUpdate), bot.WithErrorsHandler(r.pollError))
 	if err != nil {
 		return nil, fmt.Errorf("cannot create Telegram bot; check TELEGRAM_BOT_TOKEN")
@@ -90,6 +88,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 
 	startup, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
+	slog.Info("checking Telegram connection", "component", "telegram")
 	if _, err := r.client.GetMe(startup); err != nil {
 		return fmt.Errorf("cannot authenticate Telegram bot; check token and connection")
 	}
@@ -102,6 +101,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		return fmt.Errorf("telegram webhook is active; remove it before using long polling")
 	}
 
+	slog.Info("Telegram bot ready; starting long polling", "component", "telegram")
 	r.client.Start(ctx)
 	cancel()
 	r.workers.Wait()
@@ -120,15 +120,18 @@ func (r *Runtime) pollError(err error) {
 		return
 	}
 
-	r.logger.Print("polling failed; waiting for reconnect")
 	if errors.Is(err, bot.ErrorUnauthorized) || errors.Is(err, bot.ErrorConflict) {
+		slog.Error("polling failed; stopping bot", "component", "telegram")
 		r.mu.Lock()
 		r.fatal = true
 		if r.cancel != nil {
 			r.cancel()
 		}
 		r.mu.Unlock()
+		return
 	}
+
+	slog.Warn("polling failed; waiting for reconnect", "component", "telegram")
 }
 
 func (r *Runtime) handleUpdate(ctx context.Context, _ *bot.Bot, update *models.Update) {
@@ -284,7 +287,7 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 
 func (r *Runtime) failed(ctx context.Context, worker *chatWorker, chatID int64) {
 	worker.dialogue = nil
-	r.logger.Print("dialogue failed")
+	slog.Error("dialogue failed", "component", "telegram")
 	r.reply(ctx, worker, chatID, "Request failed. Please try again. Filter activation may need a new summary.")
 }
 
@@ -295,6 +298,6 @@ func (r *Runtime) reply(ctx context.Context, worker *chatWorker, chatID int64, t
 			worker.blocked = true
 		}
 
-		r.logger.Print("message delivery failed")
+		slog.Error("message delivery failed", "component", "telegram")
 	}
 }

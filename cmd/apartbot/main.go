@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -47,10 +48,12 @@ type application interface {
 }
 
 type command struct {
-	newApplication func(context.Context, app.Config, io.Writer) (application, error)
+	newApplication func(context.Context, app.Config) (application, error)
 }
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -58,8 +61,8 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, output, errors io.Writer) int {
-	cli := command{newApplication: func(ctx context.Context, config app.Config, output io.Writer) (application, error) {
-		return app.NewApplication(ctx, config, output)
+	cli := command{newApplication: func(ctx context.Context, config app.Config) (application, error) {
+		return app.NewApplication(ctx, config)
 	}}
 	return cli.run(ctx, args, getenv, output, errors)
 }
@@ -76,21 +79,26 @@ func (c command) run(ctx context.Context, args []string, getenv func(string) str
 		return 0
 	}
 
+	slog.Info("starting apartbot")
+
 	config, err := app.LoadConfig(getenv)
 	if err != nil {
-		_, _ = fmt.Fprintln(errors, "Error:", err)
+		slog.Error("configuration failed", "error", err)
 		return 1
 	}
 
-	application, err := c.newApplication(ctx, config, output)
+	application, err := c.newApplication(ctx, config)
 	if err != nil {
-		_, _ = fmt.Fprintln(errors, "Error:", err)
+		slog.Error("application startup failed", "error", err)
 		return 1
 	}
-	defer application.Close()
+	defer func() {
+		application.Close()
+		slog.Info("apartbot stopped")
+	}()
 
 	if err := application.Run(ctx); err != nil {
-		_, _ = fmt.Fprintln(errors, "Error:", err)
+		slog.Error("application failed", "error", err)
 		return 1
 	}
 

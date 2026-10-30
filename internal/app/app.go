@@ -20,7 +20,7 @@ type Application struct {
 	db       *pgxpool.Pool
 }
 
-func NewApplication(ctx context.Context, config Config, logs io.Writer) (*Application, error) {
+func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func NewApplication(ctx context.Context, config Config, logs io.Writer) (*Applic
 		return nil, fmt.Errorf("cannot connect to PostgreSQL; check DATABASE_URL and server availability")
 	}
 
-	application, err := newApplication(config, logs,
+	application, err := newApplication(config,
 		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), rand.Reader)
 	if err != nil {
 		db.Close()
@@ -53,12 +53,12 @@ func NewApplication(ctx context.Context, config Config, logs io.Writer) (*Applic
 	return application, nil
 }
 
-func newApplication(config Config, logs io.Writer, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
+func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
 
-	return newTelegramApplication(config, users, filters, conversation, random, logs)
+	return newTelegramApplication(config, users, filters, conversation, random)
 }
 
 func (a Application) Run(ctx context.Context) error {

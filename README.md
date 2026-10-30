@@ -67,6 +67,12 @@ For the compiled binary, supply process environment settings and run
 `make run` and `make telegram` are equivalent.
 `./bin/apartbot --help` works without credentials.
 
+Console logs use the default `slog` logger, configured once at startup. All logs
+go to stderr in text format with timestamps and levels. `Telegram bot ready; starting long
+polling` means the database connection, bot authentication and webhook checks passed.
+Telegram polling, dialogue and delivery failures are logged without message text
+or credentials.
+
 Telegram requires `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL` and
 `TELEGRAM_BOT_TOKEN`. Optional settings:
 

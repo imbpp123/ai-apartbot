@@ -139,7 +139,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 
-	application, err := NewApplication(ctx, config, io.Discard)
+	application, err := NewApplication(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
