@@ -34,6 +34,9 @@ func TestNewApplicationInvalidConfig(t *testing.T) {
 		name   string
 		change func(*Config)
 	}{
+		{"TELEGRAM_API_ID", func(c *Config) { c.TelegramAccount.APIID = 0 }},
+		{"TELEGRAM_API_HASH", func(c *Config) { c.TelegramAccount.APIHash = " " }},
+		{"TELEGRAM_SESSION_PATH", func(c *Config) { c.TelegramAccount.SessionPath = " " }},
 		{"TELEGRAM_BOT_TOKEN", func(c *Config) { c.TelegramToken = " " }},
 		{"APARTBOT_MAX_CONCURRENT_TURNS", func(c *Config) { c.MaxConcurrentTurns = 0 }},
 		{"APARTBOT_USER_QUEUE_SIZE", func(c *Config) { c.UserQueueSize = 0 }},

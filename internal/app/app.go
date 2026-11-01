@@ -3,25 +3,34 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 
-	"apartbot/internal/adapters/telegrambot"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
 
+type runner interface {
+	Run(context.Context) error
+}
+
 type Application struct {
-	telegram *telegrambot.Runtime
+	telegram runner
+	account  runner
 	db       *pgxpool.Pool
 }
 
 func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	if err := config.validate(); err != nil {
+		return nil, err
+	}
+	if err := config.TelegramAccount.validate(); err != nil {
 		return nil, err
 	}
 
@@ -57,12 +66,28 @@ func newApplication(config Config, users service.TelegramUserStore, filters serv
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
+	if err := config.TelegramAccount.validate(); err != nil {
+		return nil, err
+	}
 
 	return newTelegramApplication(config, users, filters, conversation, introductions, random)
 }
 
 func (a Application) Run(ctx context.Context) error {
-	return a.telegram.Run(ctx)
+	group, runCtx := errgroup.WithContext(ctx)
+	for _, client := range []runner{a.telegram, a.account} {
+		group.Go(func() error {
+			err := client.Run(runCtx)
+			if err == nil && runCtx.Err() == nil {
+				return fmt.Errorf("a Telegram client stopped unexpectedly")
+			}
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil && !errors.Is(err, ctx.Err()) {
+		return err
+	}
+	return nil
 }
 
 func (a Application) Close() {

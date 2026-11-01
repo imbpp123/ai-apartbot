@@ -5,7 +5,7 @@ GOLANGCI_LINT ?= golangci-lint
 
 .PHONY: help setup env run telegram build test test-integration coverage lint format format-check check migrate-up migrate-down migrate-status
 help:
-	@printf '%s\n' 'make setup    Download modules and create .env' 'make run      Start the Telegram bot' 'make telegram Start the Telegram bot' 'make build    Build bin/apartbot and bin/migrate' 'make check    Run tests, golangci-lint and format checks' 'make coverage Show test coverage' 'make lint     Run golangci-lint' 'make migrate-up      Apply pending migrations' 'make migrate-down    Roll back the last migration (deletes its data)' 'make migrate-status  Show migration status' 'make test-integration Run PostgreSQL tests using TEST_DATABASE_URL'
+	@printf '%s\n' 'make setup    Download modules and create .env' 'make run      Start Apartbot with both Telegram clients' 'make telegram Alias for make run' 'make build    Build bin/apartbot and bin/migrate' 'make check    Run tests, golangci-lint and format checks' 'make coverage Show test coverage' 'make lint     Run golangci-lint' 'make migrate-up      Apply pending migrations' 'make migrate-down    Roll back the last migration (deletes its data)' 'make migrate-status  Show migration status' 'make test-integration Run PostgreSQL tests using TEST_DATABASE_URL'
 
 setup: env
 	go mod download

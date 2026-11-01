@@ -1,13 +1,15 @@
 # Apartbot
 
 A Go Telegram bot that saves and activates apartment search filters for Berlin
-using OpenAI and PostgreSQL. Listing collection and notifications are not
-implemented yet.
+using OpenAI and PostgreSQL. One process runs two Telegram clients: the bot for
+user dialogues and a personal MTProto account for future listing sources. Listing
+collection and notifications are not implemented yet.
 
 ## Quick start
 
 Requirements: Go (version in [go.mod](go.mod)), Docker with Compose, an OpenAI API
-key and a Telegram bot token from `@BotFather`.
+key, a Telegram bot token from `@BotFather`, and personal Telegram API credentials
+from [my.telegram.org/apps](https://my.telegram.org/apps).
 
 ```sh
 make setup
@@ -15,7 +17,7 @@ make setup
 
 This downloads Go modules and creates `.env` from [.env.example](.env.example)
 without replacing an existing file. Set `OPENAI_API_KEY`, `OPENAI_MODEL` and
-`TELEGRAM_BOT_TOKEN`; check `DATABASE_URL`. The model must support Responses API
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`; check `DATABASE_URL`. The model must support Responses API
 function tools; there is no default model. Use shell syntax in `.env` and quote
 values with spaces or special characters.
 
@@ -42,11 +44,13 @@ tool schemas and SQL migrations are embedded; rebuild after changing them.
 
 ## Configuration
 
-Required: `OPENAI_API_KEY`, `OPENAI_MODEL`, `TELEGRAM_BOT_TOKEN`, `DATABASE_URL`.
+Required: `OPENAI_API_KEY`, `OPENAI_MODEL`, `TELEGRAM_BOT_TOKEN`, `DATABASE_URL`,
+`TELEGRAM_API_ID` and `TELEGRAM_API_HASH`.
 Optional settings:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `TELEGRAM_SESSION_PATH` | `.telegram/account.json` | Private local session file for the personal account |
 | `OPENAI_REQUEST_TIMEOUT` | `30s` | Positive Go duration, such as `500ms` or `1m` |
 | `OPENAI_MAX_RETRIES` | `0` | API retries; zero or greater |
 | `OPENAI_MAX_OUTPUT_TOKENS` | `4096` | Output token limit per model response |
@@ -57,6 +61,26 @@ Optional settings:
 
 Integer limits must be positive, except retries may be zero. Values are trimmed;
 empty optional values use defaults. Invalid configuration stops startup.
+
+## Personal Telegram account
+
+The normal `make run` starts both clients in one application. On the first run,
+enter your phone number in international format, the login code sent by Telegram,
+and your 2FA password if requested. Code and password input is hidden. Login needs
+an interactive terminal; do it once before starting the application as a service.
+Existing accounts only are supported; the application does not register accounts.
+
+The session survives restarts. With a valid session, startup needs no input.
+Keep the API hash and session private: the session grants access to your account.
+The default `.telegram/` directory is ignored by Git, uses owner-only permissions,
+and stores the session file with mode `0600`. If you change the session path, keep
+it outside version control and back it up only in private storage. Run one process
+per session. You can revoke access in Telegram under Settings > Devices.
+
+`Telegram account ready` confirms that the personal account is connected.
+Both clients remain connected until shutdown. An error in either client stops the
+application. This step only connects the account; group selection, message
+collection, database storage and matching will be added separately.
 
 ## Using the bot
 
@@ -116,7 +140,7 @@ Data remain in the `postgres_data` volume after stopping or recreating container
 
 ## Runtime limits and logs
 
-Run one bot instance per token and one writer per user. Long polling needs
+Run one application instance per bot token and personal session, and one writer per user. Long polling needs
 outgoing HTTPS access, with no public server. Startup checks PostgreSQL, Telegram
 authentication and the absence of an active webhook. Remove an old webhook before
 switching to polling.
@@ -147,6 +171,7 @@ make build       # Both binaries
 ```
 
 Unit tests use stubs and fake HTTP responses; no API credentials are needed.
+The two-client lifecycle and personal-account authentication use test doubles.
 PostgreSQL integration tests are skipped unless `TEST_DATABASE_URL` is set. Use a
 test database with schema creation permissions; tests create and remove their
 own temporary schemas.

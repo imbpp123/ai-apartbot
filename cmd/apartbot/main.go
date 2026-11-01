@@ -75,7 +75,7 @@ func (c command) run(ctx context.Context, args []string, getenv func(string) str
 		return 2
 	}
 	if opts.help {
-		_, _ = fmt.Fprintln(output, usage+"\nStart the Telegram bot for Berlin apartment filters.")
+		_, _ = fmt.Fprintln(output, usage+"\nStart Apartbot with both Telegram clients.")
 		return 0
 	}
 

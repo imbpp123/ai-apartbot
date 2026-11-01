@@ -9,6 +9,7 @@ import (
 	"github.com/openai/openai-go/v3/option"
 
 	openaiadapter "apartbot/internal/adapters/openai"
+	"apartbot/internal/adapters/telegramaccount"
 	"apartbot/internal/adapters/telegrambot"
 	"apartbot/internal/service"
 )
@@ -45,7 +46,8 @@ func newTelegramApplication(config Config, users service.TelegramUserStore, filt
 		return nil, err
 	}
 
-	return &Application{telegram: runtime}, nil
+	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath)
+	return &Application{telegram: runtime, account: account}, nil
 }
 
 func newDialogueFactory(config Config, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore) (*dialogueFactory, error) {

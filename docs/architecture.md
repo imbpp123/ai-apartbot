@@ -7,18 +7,37 @@
 | `cmd/apartbot` | CLI, logging setup and shutdown signals |
 | `cmd/migrate` | Standalone migration CLI |
 | `migrations` | Embedded SQL and Goose provider |
-| `internal/app` | Configuration, PostgreSQL pool and dependency assembly |
+| `internal/app` | Configuration, PostgreSQL pool, dependency assembly and client lifecycle |
 | `internal/domain` | Entities, validation and typed filter changes |
 | `internal/service` | Registration, filter editing, activation and dialogue |
 | `internal/repository` | PostgreSQL repositories using pgx and direct SQL |
 | `internal/adapters/openai` | Responses API mapping, tool schemas and prompt |
 | `internal/adapters/telegrambot` | Polling, per-user queues and reply delivery |
+| `internal/adapters/telegramaccount` | Personal MTProto account login and session storage |
 
 Services depend on domain and own the interfaces they consume. Adapters implement
 those interfaces; only app assembles concrete components. Domain and service allow
 no external dependencies except `google/uuid`; domain does not parse JSON.
 [Architecture tests](../internal/architecture_test.go) enforce production imports.
 Tests live beside the code they cover.
+
+## Telegram clients
+
+One application starts the bot transport and personal-account client concurrently,
+with one shared cancellation context. A failure or unexpected exit of either
+client stops the other; shutdown waits for both before closing PostgreSQL.
+There is no separate source binary or account subcommand.
+
+The bot owns user dialogues and outgoing bot replies. The personal account uses
+MTProto through gotd/td and persists its authorization in a private local file.
+The first startup signs in interactively; later startups reuse the session.
+The adapter rejects bot accounts and does not create new Telegram accounts.
+Session data, phone numbers, login codes and passwords are not logged.
+
+The personal client currently connects without subscribing to updates. Reading
+selected source groups, storing their messages, extracting listings and matching
+active filters are the next steps. They belong to the same application; account
+messages must not enter the user dialogue handler.
 
 ## Ownership and persistence
 

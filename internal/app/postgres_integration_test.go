@@ -147,6 +147,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer application.Close()
+	application.account = waitingRunner{}
 	if application.telegram == nil {
 		t.Fatal("Telegram runtime was not created")
 	}

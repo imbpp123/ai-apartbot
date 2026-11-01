@@ -9,6 +9,7 @@ import (
 
 type Config struct {
 	TelegramToken      string
+	TelegramAccount    AccountConfig
 	MaxConcurrentTurns int
 	UserQueueSize      int
 	DatabaseURL        string
@@ -70,6 +71,11 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
+	account, err := loadAccountConfig(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	config.TelegramAccount = account
 	return config, nil
 }
 

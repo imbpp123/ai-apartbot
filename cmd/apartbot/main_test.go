@@ -44,6 +44,8 @@ func TestTelegramCLI(t *testing.T) {
 		{"telegram user flag", []string{"telegram", "--user-id", "id"}, "", 2},
 		{"extra command", []string{"telegram", "chat"}, "", 2},
 		{"unknown flag", []string{"--other"}, "", 2},
+		{"missing account id", nil, "TELEGRAM_API_ID", 1},
+		{"missing account hash", nil, "TELEGRAM_API_HASH", 1},
 		{"missing token", nil, "TELEGRAM_BOT_TOKEN", 1},
 		{"missing key", nil, "OPENAI_API_KEY", 1},
 		{"missing model", nil, "OPENAI_MODEL", 1},
@@ -56,7 +58,7 @@ func TestTelegramCLI(t *testing.T) {
 			created := false
 			cli := command{newApplication: func(ctx context.Context, config app.Config) (application, error) {
 				created = true
-				if ctx != t.Context() || config.TelegramToken != "token" || config.APIKey != "key" || config.Model != "model" || config.DatabaseURL != "db" {
+				if ctx != t.Context() || config.TelegramAccount.APIID != 123 || config.TelegramAccount.APIHash != "hash" || config.TelegramToken != "token" || config.APIKey != "key" || config.Model != "model" || config.DatabaseURL != "db" {
 					t.Fatal("wrong application configuration")
 				}
 				return instance, nil
@@ -69,7 +71,7 @@ func TestTelegramCLI(t *testing.T) {
 				if key == tc.missing {
 					return " "
 				}
-				return map[string]string{"TELEGRAM_BOT_TOKEN": "token", "OPENAI_API_KEY": "key", "OPENAI_MODEL": "model", "DATABASE_URL": "db"}[key]
+				return map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "token", "OPENAI_API_KEY": "key", "OPENAI_MODEL": "model", "DATABASE_URL": "db"}[key]
 			}
 			code := cli.run(t.Context(), tc.args, getenv, &output, &errorOutput)
 			wantCreated := tc.code == 0 && !help
@@ -111,7 +113,7 @@ func TestApplicationFailures(t *testing.T) {
 		var output, errorOutput bytes.Buffer
 		setLogOutput(t, &errorOutput)
 		getenv := func(key string) string {
-			return map[string]string{"TELEGRAM_BOT_TOKEN": "token", "OPENAI_API_KEY": "key", "OPENAI_MODEL": "model", "DATABASE_URL": "db"}[key]
+			return map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "token", "OPENAI_API_KEY": "key", "OPENAI_MODEL": "model", "DATABASE_URL": "db"}[key]
 		}
 		if code := cli.run(t.Context(), nil, getenv, &output, &errorOutput); code != 1 || !strings.Contains(errorOutput.String(), want.Error()) || instance.closed == startup {
 			t.Fatal("failure or cleanup was lost", code, errorOutput.String(), instance.closed)
