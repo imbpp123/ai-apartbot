@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"apartbot/internal/adapters/telegramaccount"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
@@ -52,7 +53,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	}
 
 	application, err := newApplication(config,
-		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), repository.NewPostgresIntroductionRepository(db), rand.Reader)
+		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), repository.NewPostgresIntroductionRepository(db), repository.NewPostgresSourceRepository(db), rand.Reader)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -62,7 +63,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	return application, nil
 }
 
-func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, random io.Reader) (*Application, error) {
+func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, random io.Reader) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -70,7 +71,7 @@ func newApplication(config Config, users service.TelegramUserStore, filters serv
 		return nil, err
 	}
 
-	return newTelegramApplication(config, users, filters, conversation, introductions, random)
+	return newTelegramApplication(config, users, filters, conversation, introductions, sources, random)
 }
 
 func (a Application) Run(ctx context.Context) error {

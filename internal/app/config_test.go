@@ -42,7 +42,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 	want := Config{
 		TelegramToken:   "test-token",
-		TelegramAccount: AccountConfig{APIID: 123, APIHash: "hash", SessionPath: ".telegram/account.json"},
+		TelegramAccount: AccountConfig{APIID: 123, APIHash: "hash", SessionPath: ".telegram/account.json", SourceChats: "BerlinFlatsBot"},
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
@@ -66,7 +66,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 
 	want := Config{
 		TelegramToken:   "test-token",
-		TelegramAccount: AccountConfig{APIID: 123, APIHash: "hash", SessionPath: ".telegram/account.json"},
+		TelegramAccount: AccountConfig{APIID: 123, APIHash: "hash", SessionPath: ".telegram/account.json", SourceChats: "BerlinFlatsBot"},
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,

@@ -38,3 +38,24 @@ func TestLoadAccountConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceChatConfig(t *testing.T) {
+	for _, tc := range []struct {
+		raw, want string
+		valid     bool
+	}{
+		{"", "BerlinFlatsBot", true},
+		{" @BerlinFlatsBot, OtherBot ", "@BerlinFlatsBot, OtherBot", true},
+		{"BerlinFlatsBot,", "", false},
+		{"a", "", false},
+		{"https://t.me/BerlinFlatsBot", "", false},
+		{"BerlinFlatsBot;other", "", false},
+	} {
+		config, err := loadAccountConfig(func(key string) string {
+			return map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_SOURCE_CHATS": tc.raw}[key]
+		})
+		if (err == nil) != tc.valid || err == nil && config.SourceChats != tc.want {
+			t.Fatal("wrong source chat configuration", config, err)
+		}
+	}
+}

@@ -17,7 +17,7 @@ func TestLayerDependencies(t *testing.T) {
 		"domain":                   {},
 		"repository":               {"domain": true},
 		"service":                  {"domain": true},
-		"adapters/telegramaccount": {},
+		"adapters/telegramaccount": {"domain": true},
 		"adapters/telegrambot":     {"domain": true, "service": true},
 		"adapters/openai":          {"domain": true, "service": true},
 		"app":                      {"domain": true, "repository": true, "service": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true},

@@ -41,10 +41,12 @@ type Client struct {
 	apiHash     string
 	sessionPath string
 	prompt      prompt
+	sources     []string
+	store       SourceStore
 }
 
-func New(apiID int, apiHash, sessionPath string) *Client {
-	return &Client{apiID: apiID, apiHash: apiHash, sessionPath: sessionPath, prompt: terminalPrompt{input: os.Stdin, output: os.Stderr}}
+func New(apiID int, apiHash, sessionPath string, sources []string, store SourceStore) *Client {
+	return &Client{apiID: apiID, apiHash: apiHash, sessionPath: sessionPath, sources: sources, store: store, prompt: terminalPrompt{input: os.Stdin, output: os.Stderr}}
 }
 
 func (c *Client) Run(ctx context.Context) error {
@@ -58,7 +60,7 @@ func (c *Client) Run(ctx context.Context) error {
 		Device:         telegram.DeviceConfig{DeviceModel: "Apartbot", AppVersion: "1.0"},
 	})
 	err := client.Run(ctx, func(ctx context.Context) error {
-		return c.connect(ctx, client.Auth())
+		return c.connect(ctx, client.Auth(), client.API())
 	})
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
@@ -74,7 +76,7 @@ type accountAuth interface {
 	Status(context.Context) (*auth.Status, error)
 }
 
-func (c *Client) connect(ctx context.Context, account accountAuth) error {
+func (c *Client) connect(ctx context.Context, account accountAuth, api sourceAPI) error {
 	a := authenticator{UserAuthenticator: auth.CodeOnly("", nil), prompt: c.prompt}
 	if err := account.IfNecessary(ctx, auth.NewFlow(a, auth.SendCodeOptions{})); err != nil {
 		return err
@@ -89,8 +91,10 @@ func (c *Client) connect(ctx context.Context, account accountAuth) error {
 	}
 
 	slog.Info("Telegram account ready", "component", "telegram_account", "user_id", status.User.ID)
-	<-ctx.Done()
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return readSources(ctx, api, c.store, status.User.ID, c.sources)
 }
 
 func prepareSession(path string) error {

@@ -1,0 +1,293 @@
+package telegramaccount
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+
+	"apartbot/internal/domain"
+)
+
+type sourceAPIStub struct {
+	resolved *tg.ContactsResolvedPeer
+	pages    []tg.MessagesMessagesClass
+	requests []tg.MessagesGetHistoryRequest
+	names    []string
+	err      error
+	failPage int
+}
+
+func (s *sourceAPIStub) ContactsResolveUsername(_ context.Context, request *tg.ContactsResolveUsernameRequest) (*tg.ContactsResolvedPeer, error) {
+	s.names = append(s.names, request.Username)
+	return s.resolved, s.err
+}
+
+func (s *sourceAPIStub) MessagesGetHistory(_ context.Context, request *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+	index := len(s.requests)
+	s.requests = append(s.requests, *request)
+	if s.err != nil && index == s.failPage {
+		return nil, s.err
+	}
+	if index >= len(s.pages) {
+		return &tg.MessagesMessages{}, nil
+	}
+	return s.pages[index], nil
+}
+
+type sourceStoreStub struct {
+	cursor      int
+	saved       []domain.SourceMessage
+	checkpoints []int
+	fail        string
+	err         error
+}
+
+func (s *sourceStoreStub) ReadCursor(_ context.Context, accountID int64, source string) (domain.SourceCursor, error) {
+	if s.fail == "read" {
+		return domain.SourceCursor{}, s.err
+	}
+	return domain.SourceCursor{AccountID: accountID, Source: source, MessageID: s.cursor}, nil
+}
+
+func (s *sourceStoreStub) SaveCursor(_ context.Context, cursor domain.SourceCursor) error {
+	if s.fail == "cursor" {
+		return s.err
+	}
+	s.checkpoints = append(s.checkpoints, cursor.MessageID)
+	return nil
+}
+
+func (s *sourceStoreStub) SaveMessage(_ context.Context, message domain.SourceMessage) error {
+	if s.fail == "message" {
+		return s.err
+	}
+	s.saved = append(s.saved, message)
+	return nil
+}
+
+func sourceMessage(id int) *tg.Message {
+	return &tg.Message{ID: id, Date: 1700000000, PeerID: &tg.PeerUser{UserID: 42}, Message: "Apartment"}
+}
+
+func testReader(api sourceAPI, store SourceStore) *sourceReader {
+	return &sourceReader{api: api, store: store, accountID: 7, key: "user:42", peer: &tg.InputPeerUser{UserID: 42, AccessHash: 123}, interval: time.Millisecond}
+}
+
+func TestSourceSyncPagesAndMetadata(t *testing.T) {
+	message := sourceMessage(13)
+	message.Entities = []tg.MessageEntityClass{&tg.MessageEntityTextURL{Offset: 0, Length: 9, URL: "https://example.com/listing"}}
+	message.ReplyMarkup = &tg.ReplyInlineMarkup{Rows: []tg.KeyboardInlineButtonRow{{Buttons: []tg.KeyboardInlineButton{{Text: "Open", Type: &tg.InlineButtonTypeURL{URL: "https://example.com/button"}}}}}}
+	message.GroupedID = 99
+	outgoing := sourceMessage(14)
+	outgoing.Out = true
+	other := sourceMessage(12)
+	other.PeerID = &tg.PeerUser{UserID: 99}
+	photo := sourceMessage(10)
+	photo.Message = ""
+	photo.Media = &tg.MessageMediaPhoto{}
+	api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{
+		&tg.MessagesMessagesSlice{Messages: []tg.MessageClass{outgoing, message, other}},
+		&tg.MessagesMessages{Messages: []tg.MessageClass{&tg.MessageService{ID: 11}, photo, sourceMessage(9)}},
+	}}
+	store := &sourceStoreStub{cursor: 9}
+	reader := testReader(api, store)
+	if err := reader.sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.saved) != 2 || !reflect.DeepEqual(store.checkpoints, []int{14}) {
+		t.Fatal("wrong saved messages or checkpoint", store.saved, store.checkpoints)
+	}
+	got := store.saved[0]
+	if got.AccountID != 7 || got.Source != "user:42" || got.MessageID != 13 || got.Text != message.Message || !got.SentAt.Equal(time.Unix(1700000000, 0)) || !json.Valid(got.Payload) {
+		t.Fatal("message data changed", got)
+	}
+	for _, value := range []string{"https://example.com/listing", "https://example.com/button", "99"} {
+		if !strings.Contains(string(got.Payload), value) {
+			t.Fatal("message metadata was lost", value)
+		}
+	}
+	for i, offset := range []int{0, 12, 10} {
+		request := api.requests[i]
+		if request.OffsetID != offset || request.MinID != 9 || request.Limit != 100 || request.Peer != reader.peer {
+			t.Fatal("wrong history page", request)
+		}
+	}
+}
+
+func TestSourceSyncFailureKeepsCursor(t *testing.T) {
+	want := errors.New("operation failed")
+	for _, failure := range []string{"read", "message", "cursor", "history"} {
+		t.Run(failure, func(t *testing.T) {
+			api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{&tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(2)}}}}
+			store := &sourceStoreStub{fail: failure, err: want}
+			if failure == "history" {
+				api.err, api.failPage = want, 1
+			}
+			if err := testReader(api, store).sync(t.Context()); !errors.Is(err, want) || len(store.checkpoints) != 0 {
+				t.Fatal("failed sync advanced the cursor or lost the error", err)
+			}
+		})
+	}
+}
+
+func TestSourceSyncEmptyAndInvalidPages(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		pages     []tg.MessagesMessagesClass
+		wantError bool
+	}{
+		{"empty", nil, false},
+		{"old", []tg.MessagesMessagesClass{&tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(1)}}}, false},
+		{"not modified", []tg.MessagesMessagesClass{&tg.MessagesMessagesNotModified{}}, true},
+		{"repeated page", []tg.MessagesMessagesClass{
+			&tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(3)}},
+			&tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(3)}},
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &sourceStoreStub{cursor: 1}
+			err := testReader(&sourceAPIStub{pages: tc.pages}, store).sync(t.Context())
+			if (err != nil) != tc.wantError || len(store.checkpoints) != 0 {
+				t.Fatal("wrong empty or invalid page handling", err, store.checkpoints)
+			}
+		})
+	}
+}
+
+func TestResolveSources(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		peer *tg.ContactsResolvedPeer
+		key  string
+	}{
+		{"bot", &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: 42}, Users: []tg.UserClass{&tg.User{ID: 42, Bot: true, AccessHash: 123}}}, "user:42"},
+		{"channel", &tg.ContactsResolvedPeer{Peer: &tg.PeerChannel{ChannelID: 42}, Chats: []tg.ChatClass{&tg.Channel{ID: 42, AccessHash: 456}}}, "channel:42"},
+		{"missing entity", &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: 42}}, ""},
+		{"wrong entity", &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: 42}, Users: []tg.UserClass{&tg.User{ID: 99}}}, ""},
+		{"minimal entity", &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: 42}, Users: []tg.UserClass{&tg.User{ID: 42, Min: true}}}, ""},
+		{"left channel", &tg.ContactsResolvedPeer{Peer: &tg.PeerChannel{ChannelID: 42}, Chats: []tg.ChatClass{&tg.Channel{ID: 42, Left: true}}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &sourceAPIStub{resolved: tc.peer}
+			reader, err := resolveSource(t.Context(), api, " @BerlinFlatsBot ")
+			if api.names[0] != "BerlinFlatsBot" || (err != nil) != (tc.key == "") {
+				t.Fatal("wrong resolution", reader, err)
+			}
+			if err == nil && reader.key != tc.key {
+				t.Fatal("source identity changed", reader.key)
+			}
+		})
+	}
+	want := errors.New("resolve failed")
+	if _, err := resolveSource(t.Context(), &sourceAPIStub{err: want}, "bot"); !errors.Is(err, want) {
+		t.Fatal("resolution error was lost", err)
+	}
+}
+
+func TestSourcePeerIsolation(t *testing.T) {
+	for _, peer := range []tg.InputPeerClass{&tg.InputPeerUser{UserID: 42}, &tg.InputPeerChannel{ChannelID: 42}} {
+		reader := &sourceReader{peer: peer}
+		for _, candidate := range []tg.PeerClass{&tg.PeerUser{UserID: 42}, &tg.PeerUser{UserID: 99}, &tg.PeerChannel{ChannelID: 42}, nil} {
+			want := false
+			switch peer.(type) {
+			case *tg.InputPeerUser:
+				user, ok := candidate.(*tg.PeerUser)
+				want = ok && user.UserID == 42
+			case *tg.InputPeerChannel:
+				channel, ok := candidate.(*tg.PeerChannel)
+				want = ok && channel.ChannelID == 42
+			}
+			if reader.contains(candidate) != want {
+				t.Fatal("source matched another peer", peer, candidate)
+			}
+		}
+	}
+}
+
+func TestSourceReaderCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	api := &sourceAPIStub{}
+	if err := testReader(api, &sourceStoreStub{}).run(ctx); !errors.Is(err, context.Canceled) || len(api.requests) != 0 {
+		t.Fatal("canceled reader requested history", err)
+	}
+}
+
+func TestSourceFloodWaitRetriesSamePage(t *testing.T) {
+	api := &sourceAPIStub{err: tgerr.New(420, "FLOOD_WAIT_0"), failPage: 0,
+		pages: []tg.MessagesMessagesClass{nil, &tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(2)}}}}
+	store := &sourceStoreStub{}
+	reader := testReader(api, store)
+	reader.interval = 0
+	if err := reader.sync(t.Context()); err != nil || len(store.saved) != 1 || !reflect.DeepEqual(store.checkpoints, []int{2}) {
+		t.Fatal("rate-limited page was lost", err, store.checkpoints)
+	}
+	if api.requests[0].OffsetID != api.requests[1].OffsetID {
+		t.Fatal("rate-limited retry changed page")
+	}
+}
+
+func TestSourceFloodWaitCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reader := testReader(&sourceAPIStub{err: tgerr.New(420, "FLOOD_WAIT_60")}, &sourceStoreStub{})
+	if _, err := reader.history(ctx, &tg.MessagesGetHistoryRequest{}); !errors.Is(err, context.Canceled) {
+		t.Fatal("rate limit wait ignored cancellation", err)
+	}
+}
+
+type multipleSourceAPI struct {
+	started chan int64
+}
+
+func (a *multipleSourceAPI) ContactsResolveUsername(_ context.Context, request *tg.ContactsResolveUsernameRequest) (*tg.ContactsResolvedPeer, error) {
+	if request.Username == "missing" {
+		return nil, errors.New("source not found")
+	}
+	id := int64(42)
+	if request.Username == "second" {
+		id = 99
+	}
+	return &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: id}, Users: []tg.UserClass{&tg.User{ID: id}}}, nil
+}
+
+func (a *multipleSourceAPI) MessagesGetHistory(ctx context.Context, request *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+	a.started <- request.Peer.(*tg.InputPeerUser).UserID
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestMultipleSourceReaders(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	api := &multipleSourceAPI{started: make(chan int64, 3)}
+	done := make(chan error, 1)
+	go func() { done <- readSources(ctx, api, &sourceStoreStub{}, 7, []string{"first", "alias", "second"}) }()
+	seen := make(map[int64]bool)
+	for range 2 {
+		select {
+		case id := <-api.started:
+			seen[id] = true
+		case <-ctx.Done():
+			t.Fatal("source readers did not start")
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || !seen[42] || !seen[99] || len(api.started) != 0 {
+		t.Fatal("sources were mixed, duplicated or did not stop", seen, err)
+	}
+}
+
+func TestSourceResolutionFailureStartsNoReaders(t *testing.T) {
+	api := &multipleSourceAPI{started: make(chan int64, 2)}
+	if err := readSources(t.Context(), api, &sourceStoreStub{}, 7, []string{"first", "missing"}); err == nil || len(api.started) != 0 {
+		t.Fatal("source resolution failure started partial readers", err)
+	}
+}

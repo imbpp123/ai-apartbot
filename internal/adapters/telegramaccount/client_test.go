@@ -46,8 +46,8 @@ func TestConnect(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			client := New(123, "hash", "unused")
-			err := client.connect(ctx, &tc.account)
+			client := New(123, "hash", "unused", nil, nil)
+			err := client.connect(ctx, &tc.account, nil)
 			if tc.account.logins != 1 || err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatal("wrong connection result", err)
 			}

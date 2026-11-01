@@ -3,6 +3,8 @@ package domain
 import (
 	"fmt"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 type Role string
@@ -21,6 +23,7 @@ func (r Role) Validate() error {
 }
 
 type Message struct {
+	ID      uuid.UUID
 	Role    Role
 	Content string
 }

@@ -10,6 +10,7 @@ type AccountConfig struct {
 	APIID       int
 	APIHash     string
 	SessionPath string
+	SourceChats string
 }
 
 func loadAccountConfig(getenv func(string) string) (AccountConfig, error) {
@@ -28,7 +29,15 @@ func loadAccountConfig(getenv func(string) string) (AccountConfig, error) {
 		path = ".telegram/account.json"
 	}
 
-	return AccountConfig{APIID: id, APIHash: hash, SessionPath: path}, nil
+	sources := strings.TrimSpace(getenv("TELEGRAM_SOURCE_CHATS"))
+	if sources == "" {
+		sources = "BerlinFlatsBot"
+	}
+	config := AccountConfig{APIID: id, APIHash: hash, SessionPath: path, SourceChats: sources}
+	if err := config.validate(); err != nil {
+		return AccountConfig{}, err
+	}
+	return config, nil
 }
 
 func (c AccountConfig) validate() error {
@@ -40,6 +49,14 @@ func (c AccountConfig) validate() error {
 	}
 	if strings.TrimSpace(c.SessionPath) == "" {
 		return fmt.Errorf("TELEGRAM_SESSION_PATH must not be empty")
+	}
+	for _, name := range strings.Split(c.SourceChats, ",") {
+		name = strings.TrimPrefix(strings.TrimSpace(name), "@")
+		if len(name) < 5 || len(name) > 32 || strings.ContainsFunc(name, func(r rune) bool {
+			return r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
+		}) {
+			return fmt.Errorf("TELEGRAM_SOURCE_CHATS must contain comma-separated Telegram usernames")
+		}
 	}
 	return nil
 }

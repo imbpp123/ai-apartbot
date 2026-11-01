@@ -2,6 +2,8 @@ package domain
 
 import (
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func intPtr(n int) *int { return &n }
@@ -36,5 +38,17 @@ func TestFilterValidation(t *testing.T) {
 				t.Fatalf("unexpected validation for %+v", tc.filter)
 			}
 		})
+	}
+}
+
+func TestFilterIdentityIsSeparateFromConditions(t *testing.T) {
+	first := ApartmentFilter{ID: uuid.MustParse("00000000-0000-4000-8000-000000000001")}
+	second := ApartmentFilter{ID: uuid.MustParse("00000000-0000-4000-8000-000000000002")}
+	if !first.Equal(second) || first.Clone().ID != first.ID {
+		t.Fatal("identity changed condition equality or cloning")
+	}
+	second.Rooms = &IntRange{Min: intPtr(2)}
+	if first.Equal(second) {
+		t.Fatal("different conditions were ignored")
 	}
 }

@@ -97,7 +97,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
-	if err != nil || len(results) != 6 {
+	if err != nil || len(results) != 8 {
 		t.Fatalf("apply migrations: results %v, error %v", results, err)
 	}
 
@@ -116,7 +116,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 
 	statuses, err := provider.Status(d.ctx)
-	if err != nil || len(statuses) != 6 {
+	if err != nil || len(statuses) != 8 {
 		t.Fatalf("status: %v, error %v", statuses, err)
 	}
 
@@ -126,14 +126,14 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		}
 	}
 
-	for version := int64(6); version > 0; version-- {
+	for version := int64(8); version > 0; version-- {
 		result, err := provider.Down(d.ctx)
 		if err != nil || result.Source.Version != version {
 			t.Fatalf("rollback %d: result %v, error %v", version, result, err)
 		}
 	}
 
-	for _, table := range []string{"users", "filters", "messages", "introductions"} {
+	for _, table := range []string{"users", "filters", "messages", "introductions", "source_messages", "source_cursors"} {
 		var exists bool
 		if err := d.db.QueryRowContext(d.ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil || exists {
 			t.Fatalf("table %s remains after rollback: %v", table, err)
@@ -144,7 +144,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected empty rollback error: %v", err)
 	}
 
-	if results, err := provider.Up(d.ctx); err != nil || len(results) != 6 {
+	if results, err := provider.Up(d.ctx); err != nil || len(results) != 8 {
 		t.Fatalf("apply after rollback: results %v, error %v", results, err)
 	}
 }
@@ -220,7 +220,7 @@ func TestPostgresSchemaConstraints(t *testing.T) {
 	}
 
 	d.exec(t, "INSERT INTO messages (user_id, role, content) VALUES ($1, 'user', 'Hello'), ($2, 'user', 'Other'), ($1, 'agent', 'Hi')", userID, otherID)
-	rows, err := d.db.QueryContext(d.ctx, "SELECT role, content FROM messages WHERE user_id = $1 ORDER BY id", userID)
+	rows, err := d.db.QueryContext(d.ctx, "SELECT role, content FROM messages WHERE user_id = $1 ORDER BY sequence", userID)
 	if err != nil {
 		t.Fatal(err)
 	}

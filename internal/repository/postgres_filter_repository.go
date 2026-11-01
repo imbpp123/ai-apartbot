@@ -45,9 +45,9 @@ func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state
 	var f domain.ApartmentFilter
 	var rooms, price, space domain.IntRange
 	err := r.db.QueryRow(ctx, `
-		SELECT rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max
+		SELECT id, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max
 		FROM filters WHERE user_id = $1 AND state = $2`, id.String(), state).
-		Scan(&f.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &f.Location, &space.Min, &space.Max)
+		Scan(&f.ID, &f.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &f.Location, &space.Min, &space.Max)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ApartmentFilter{}, fmt.Errorf("read %s filter for user %s: %w", state, id, domain.ErrFilterNotFound)
 	}

@@ -25,7 +25,7 @@ func NewPostgresConversationRepository(db conversationDatabase) *PostgresConvers
 }
 
 func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUID, m domain.Message) error {
-	_, err := r.db.Exec(ctx, `INSERT INTO messages (user_id, role, content) VALUES ($1, $2, $3)`, id.String(), string(m.Role), m.Content)
+	_, err := r.db.Exec(ctx, `INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))`, id.String(), string(m.Role), m.Content, nullableID(m.ID))
 	if err != nil {
 		return fmt.Errorf("append message: %w", err)
 	}
@@ -34,7 +34,7 @@ func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUI
 }
 
 func (r *PostgresConversationRepository) Read(ctx context.Context, id uuid.UUID) ([]domain.Message, error) {
-	rows, err := r.db.Query(ctx, `SELECT role, content FROM messages WHERE user_id = $1 ORDER BY id`, id.String())
+	rows, err := r.db.Query(ctx, `SELECT id, role, content FROM messages WHERE user_id = $1 ORDER BY sequence`, id.String())
 	if err != nil {
 		return nil, fmt.Errorf("read conversation: %w", err)
 	}
@@ -43,7 +43,7 @@ func (r *PostgresConversationRepository) Read(ctx context.Context, id uuid.UUID)
 	var messages []domain.Message
 	for rows.Next() {
 		var message domain.Message
-		if err := rows.Scan(&message.Role, &message.Content); err != nil {
+		if err := rows.Scan(&message.ID, &message.Role, &message.Content); err != nil {
 			return nil, fmt.Errorf("read message: %w", err)
 		}
 

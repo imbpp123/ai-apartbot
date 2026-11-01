@@ -15,8 +15,8 @@ const defaultIntroduction = "Hi! I help you set up apartment search filters in B
 	"I will save your conditions and show the complete filter for your confirmation before activation."
 
 type IntroductionStore interface {
-	Read(context.Context, string, string) (string, error)
-	Save(context.Context, string, string, string) error
+	Read(context.Context, string, string) (domain.Introduction, error)
+	Save(context.Context, domain.Introduction) error
 }
 
 type introductionCall struct {
@@ -87,22 +87,22 @@ func (m *CachedModel) introduce(ctx context.Context, language string) (string, e
 }
 
 func (m *CachedModel) loadIntroduction(ctx context.Context, language string) (string, error) {
-	text, err := m.store.Read(ctx, language, m.version)
+	introduction, err := m.store.Read(ctx, language, m.version)
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(text) != "" {
-		return text, nil
+	if strings.TrimSpace(introduction.Content) != "" {
+		return introduction.Content, nil
 	}
 
-	text, err = m.model.Introduce(ctx, language)
+	text, err := m.model.Introduce(ctx, language)
 	if err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(text) == "" {
 		return "", fmt.Errorf("introduction must not be empty")
 	}
-	if err := m.store.Save(ctx, language, m.version, text); err != nil {
+	if err := m.store.Save(ctx, domain.Introduction{ID: introduction.ID, Language: language, Version: m.version, Content: text}); err != nil {
 		return "", err
 	}
 

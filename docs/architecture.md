@@ -8,12 +8,12 @@
 | `cmd/migrate` | Standalone migration CLI |
 | `migrations` | Embedded SQL and Goose provider |
 | `internal/app` | Configuration, PostgreSQL pool, dependency assembly and client lifecycle |
-| `internal/domain` | Entities, validation and typed filter changes |
+| `internal/domain` | Entities, raw source messages, validation and typed filter changes |
 | `internal/service` | Registration, filter editing, activation and dialogue |
 | `internal/repository` | PostgreSQL repositories using pgx and direct SQL |
 | `internal/adapters/openai` | Responses API mapping, tool schemas and prompt |
 | `internal/adapters/telegrambot` | Polling, per-user queues and reply delivery |
-| `internal/adapters/telegramaccount` | Personal MTProto account login and session storage |
+| `internal/adapters/telegramaccount` | Personal account, source resolution, history polling and message mapping |
 
 Services depend on domain and own the interfaces they consume. Adapters implement
 those interfaces; only app assembles concrete components. Domain and service allow
@@ -34,12 +34,45 @@ The first startup signs in interactively; later startups reuse the session.
 The adapter rejects bot accounts and does not create new Telegram accounts.
 Session data, phone numbers, login codes and passwords are not logged.
 
-The personal client currently connects without subscribing to updates. Reading
-selected source groups, storing their messages, extracting listings and matching
-active filters are the next steps. They belong to the same application; account
-messages must not enter the user dialogue handler.
+The personal client polls the history of configured source usernames. It does not
+use a live update subscription. Each resolved source has an independent reader,
+identified by peer kind and numeric ID. Aliases that resolve to the same peer run
+one reader. Source workers share the MTProto client and PostgreSQL pool; their
+cursors and messages are separate. All readers stop with the account context.
+A source read or storage failure retries; it does not stop other source readers.
+
+The account adapter owns the small `SourceStore` interface. The PostgreSQL
+repository implements it; app assembles both. `domain.SourceMessage` carries text,
+its UUID, time, account ID, source key, external message ID and opaque JSON bytes. Domain does not
+parse Telegram objects or JSON. Adding another supported chat needs configuration,
+not a new reader or repository.
+
+Messages and cursors have UUID primary keys. Unique constraints on account ID,
+source key and external message ID prevent duplicates; Telegram message IDs alone
+are not global. Raw incoming messages go to `source_messages`, separate from user
+dialogue history. The first import reads available history; later imports read IDs
+after the saved cursor. Outgoing messages and service events are skipped, but their
+IDs can advance the cursor. Inserts are idempotent. The cursor advances after all
+pages are saved; partial writes repeat safely after failures or restarts. A stored
+cursor never moves backwards. There is no atomic transaction for a complete
+history import, and downstream code must not use receipt order as message order.
+Edits, deletions, media downloads, listing extraction, matching and notifications
+are not implemented. Account messages never enter the user dialogue handler.
 
 ## Ownership and persistence
+
+Every persisted application entity has a UUID `id` primary key and an
+`ID uuid.UUID` field in its domain struct: `User`, `ApartmentFilter`, `Message`,
+`Introduction`, `SourceCursor` and `SourceMessage`. Natural keys remain separate
+unique constraints for lookup and deduplication. Upserts preserve the stored ID.
+Unsaved values may have a zero ID; repositories generate a UUID for a new row when
+none is provided. Reads return the stored ID. The migration backfills UUIDs for
+existing rows without changing their content or natural keys.
+
+Dialogue messages have an independent numeric `sequence` for stable history
+order. Their UUID is identity, not order. Filter equality compares conditions;
+cloning preserves the ID. Editable and active filter rows have separate identities,
+so saving conditions into another state does not copy the source row ID.
 
 The numeric Telegram ID identifies a private user for lookup and reply delivery.
 Registration generates a UUID v4 and uses an atomic upsert to keep the existing
@@ -111,6 +144,6 @@ roll back already saved messages or filter changes.
 The [embedded prompt](../internal/adapters/openai/prompts/system.txt) guides model
 wording and tool use; Go code enforces validation and activation permission.
 Replies retain paragraph breaks; the application does not rewrite model prose.
-Listing ingestion, matching and notification delivery are not implemented.
+Listing extraction, matching and notification delivery are not implemented.
 
 See [README](../README.md) for setup, settings, commands, checks and runtime limits.

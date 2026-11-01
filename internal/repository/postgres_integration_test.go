@@ -114,7 +114,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := readEditable(t, filters, user.ID); !got.Equal(full) || !slices.Equal(got.Location, []string{"Mitte", "Pankow"}) {
+	if got := readEditable(t, filters, user.ID); !got.Equal(full) || got.ID.String() != filterID || !slices.Equal(got.Location, []string{"Mitte", "Pankow"}) {
 		t.Fatal("full filter did not round trip", got)
 	}
 
@@ -163,7 +163,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal("empty active filter was confused with a missing filter")
 	}
 
-	messages := []domain.Message{{Role: domain.RoleUser, Content: "  Hello'; DROP TABLE messages; --  "}, {Role: domain.RoleAgent, Content: "Ответ\nAntwort"}}
+	messages := []domain.Message{{ID: uuid.MustParse("ffffffff-ffff-4fff-bfff-ffffffffffff"), Role: domain.RoleUser, Content: "  Hello'; DROP TABLE messages; --  "}, {ID: uuid.MustParse("00000000-0000-4000-8000-000000000001"), Role: domain.RoleAgent, Content: "Ответ\nAntwort"}}
 	for i, message := range messages {
 		if err := history.Append(t.Context(), user.ID, message); err != nil {
 			t.Fatal(err)

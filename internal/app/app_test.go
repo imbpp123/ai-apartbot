@@ -34,6 +34,7 @@ func TestNewApplicationInvalidConfig(t *testing.T) {
 		name   string
 		change func(*Config)
 	}{
+		{"TELEGRAM_SOURCE_CHATS", func(c *Config) { c.TelegramAccount.SourceChats = "bad, " }},
 		{"TELEGRAM_API_ID", func(c *Config) { c.TelegramAccount.APIID = 0 }},
 		{"TELEGRAM_API_HASH", func(c *Config) { c.TelegramAccount.APIHash = " " }},
 		{"TELEGRAM_SESSION_PATH", func(c *Config) { c.TelegramAccount.SessionPath = " " }},

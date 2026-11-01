@@ -106,7 +106,7 @@ func TestPostgresFilterReads(t *testing.T) {
 		{"upper bounds", []any{nil, nil, intPtr(3), nil, intPtr(1500), nil, nil, intPtr(100)}, domain.ApartmentFilter{Rooms: &domain.IntRange{Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(1500)}, Space: &domain.IntRange{Max: intPtr(100)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := &databaseStub{row: rowStub{values: tc.values}}
+			db := &databaseStub{row: rowStub{values: append([]any{testUserID}, tc.values...)}}
 			r := NewPostgresFilterRepository(db)
 			if got := readEditable(t, r, testUserID); !got.Equal(tc.want) {
 				t.Fatalf("editable: %+v, want %+v", got, tc.want)
@@ -182,7 +182,7 @@ func TestPostgresFilterSaves(t *testing.T) {
 
 func TestPostgresConversationRepository(t *testing.T) {
 	messages := []domain.Message{{Role: domain.RoleUser, Content: "Hello'; DROP TABLE messages; --"}, {Role: domain.RoleAgent, Content: "Hi"}}
-	rows := &rowsStub{data: []rowStub{{values: []any{messages[0].Role, messages[0].Content}}, {values: []any{messages[1].Role, messages[1].Content}}}}
+	rows := &rowsStub{data: []rowStub{{values: []any{messages[0].ID, messages[0].Role, messages[0].Content}}, {values: []any{messages[1].ID, messages[1].Role, messages[1].Content}}}}
 	db := &databaseStub{rows: rows}
 	r := NewPostgresConversationRepository(db)
 	if err := r.Append(t.Context(), testUserID, messages[0]); err != nil {
@@ -213,7 +213,7 @@ func TestPostgresConversationErrors(t *testing.T) {
 		{"query", want, nil},
 		{"canceled", context.Canceled, nil},
 		{"scan", nil, &rowsStub{data: []rowStub{{err: want}}}},
-		{"iteration", nil, &rowsStub{data: []rowStub{{values: []any{domain.RoleUser, "partial"}}}, err: want}},
+		{"iteration", nil, &rowsStub{data: []rowStub{{values: []any{uuid.Nil, domain.RoleUser, "partial"}}}, err: want}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := &databaseStub{err: tc.err, rows: tc.rows}

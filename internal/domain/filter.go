@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 var districts = []string{"Mitte", "Friedrichshain-Kreuzberg", "Pankow", "Charlottenburg-Wilmersdorf", "Spandau", "Steglitz-Zehlendorf", "Tempelhof-Schöneberg", "Neukölln", "Treptow-Köpenick", "Marzahn-Hellersdorf", "Lichtenberg", "Reinickendorf"}
@@ -53,6 +55,7 @@ func (r *IntRange) clone() *IntRange {
 }
 
 type ApartmentFilter struct {
+	ID           uuid.UUID `json:"-"`
 	RentalPeriod *string   `json:"rental_period"`
 	Rooms        *IntRange `json:"rooms"`
 	Price        *IntRange `json:"price"`
@@ -106,7 +109,9 @@ func (f ApartmentFilter) Clone() ApartmentFilter {
 }
 
 func (f ApartmentFilter) Equal(other ApartmentFilter) bool {
-	return reflect.DeepEqual(f.Clone(), other.Clone())
+	left, right := f.Clone(), other.Clone()
+	left.ID, right.ID = uuid.Nil, uuid.Nil
+	return reflect.DeepEqual(left, right)
 }
 
 func Districts() []string { return slices.Clone(districts) }

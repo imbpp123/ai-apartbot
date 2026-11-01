@@ -2,8 +2,8 @@
 
 A Go Telegram bot that saves and activates apartment search filters for Berlin
 using OpenAI and PostgreSQL. One process runs two Telegram clients: the bot for
-user dialogues and a personal MTProto account for future listing sources. Listing
-collection and notifications are not implemented yet.
+user dialogues and a personal MTProto account that collects source chat messages.
+Listing extraction, matching and notifications are not implemented yet.
 
 ## Quick start
 
@@ -50,6 +50,7 @@ Optional settings:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `TELEGRAM_SOURCE_CHATS` | `BerlinFlatsBot` | Comma-separated source chat usernames; optional `@` prefix |
 | `TELEGRAM_SESSION_PATH` | `.telegram/account.json` | Private local session file for the personal account |
 | `OPENAI_REQUEST_TIMEOUT` | `30s` | Positive Go duration, such as `500ms` or `1m` |
 | `OPENAI_MAX_RETRIES` | `0` | API retries; zero or greater |
@@ -79,8 +80,29 @@ per session. You can revoke access in Telegram under Settings > Devices.
 
 `Telegram account ready` confirms that the personal account is connected.
 Both clients remain connected until shutdown. An error in either client stops the
-application. This step only connects the account; group selection, message
-collection, database storage and matching will be added separately.
+application. Individual source read or database errors retry without stopping the
+bot client.
+
+Set `TELEGRAM_SOURCE_CHATS='BerlinFlatsBot,OtherSourceBot'` to select sources.
+Each entry is a Telegram username: bots, users, public channels and public
+supergroups are supported. Private chats without usernames are not supported yet.
+The application never sends commands to source bots or marks messages as read.
+
+On the first run, each source imports its available history. After that it checks
+for new messages every 15 seconds, and catches up after downtime. Telegram rate
+limits may delay collection. Only incoming regular messages are saved; outgoing
+messages and Telegram service events are skipped. Source bot responses that are
+not apartment listings are also saved for later classification.
+
+`source_messages` stores text and a JSON snapshot with entities, buttons, grouping
+and media metadata; media files are not downloaded. Account and source IDs keep
+chats isolated. Duplicate message IDs are ignored. A separate persistent cursor
+advances only after all fetched pages have been stored, so a failed import can be
+retried safely. Source message edits and deletions are not synchronized yet.
+Logs show source IDs and import progress, without message content.
+
+Stop the old application and run `make migrate-up` before starting the updated application. Restart it after
+changing the source list. Collection does not send listings to users yet.
 
 ## Using the bot
 
@@ -123,6 +145,10 @@ make migrate-up       # Apply pending migrations before starting the bot
 make migrate-status   # Show migration state
 make migrate-down     # Roll back one migration; may delete data
 ```
+
+All application entities use a UUID `id` primary key. Telegram identifiers remain
+external IDs with separate uniqueness constraints. Dialogue messages keep a numeric
+`sequence` for history order; UUIDs are not used for sorting.
 
 Migrations use Goose with a PostgreSQL advisory lock. Startup does not apply them.
 Only `DATABASE_URL` is needed for migration commands. For binaries, use

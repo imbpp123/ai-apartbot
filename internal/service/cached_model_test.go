@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"apartbot/internal/domain"
 )
 
 type introductionStoreStub struct {
@@ -17,13 +19,13 @@ type introductionStoreStub struct {
 	saves            int
 }
 
-func (s *introductionStoreStub) Read(_ context.Context, language, version string) (string, error) {
+func (s *introductionStoreStub) Read(_ context.Context, language, version string) (domain.Introduction, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.texts[language+":"+version], s.readErr
+	return domain.Introduction{Language: language, Version: version, Content: s.texts[language+":"+version]}, s.readErr
 }
 
-func (s *introductionStoreStub) Save(_ context.Context, language, version, text string) error {
+func (s *introductionStoreStub) Save(_ context.Context, introduction domain.Introduction) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.saveErr != nil {
@@ -32,7 +34,7 @@ func (s *introductionStoreStub) Save(_ context.Context, language, version, text 
 	if s.texts == nil {
 		s.texts = make(map[string]string)
 	}
-	s.texts[language+":"+version] = text
+	s.texts[introduction.Language+":"+introduction.Version] = introduction.Content
 	s.saves++
 	return nil
 }
