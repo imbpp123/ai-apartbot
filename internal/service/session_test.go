@@ -293,7 +293,7 @@ func TestChatModelCannotActivate(t *testing.T) {
 
 func TestChatCommandsAndPlainYes(t *testing.T) {
 	m := &scriptedModel{}
-	_, _, history, ui := runChat(t, []string{"/help", "", "/other", "yes"}, m, 6, 8)
+	_, _, history, ui := runChat(t, []string{"", "/other", "yes"}, m, 6, 8)
 
 	if m.calls != 1 || len(readHistory(t, history, testUserID)) != 2 || !ui.contains("Please enter") || !ui.contains("Unknown command") {
 		t.Fatal(ui.output)

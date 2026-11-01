@@ -147,12 +147,10 @@ func (s *ChatSession) Handle(ctx context.Context, text string) error {
 	text = strings.TrimSpace(text)
 
 	switch {
-	case text == "/help":
-		return s.output.Write(ctx, "Describe or change your filter. All fields are optional. After the complete summary, answer yes to activate, no to refuse, or enter changes. /exit ends the session.")
 	case text == "":
 		return s.output.Write(ctx, "Please enter a message.")
 	case strings.HasPrefix(text, "/"):
-		return s.output.Write(ctx, "Unknown command. Use /help or /exit.")
+		return s.output.Write(ctx, "Unknown command. Please describe your apartment requirements.")
 	default:
 		return s.handleMessage(ctx, text)
 	}

@@ -42,7 +42,6 @@ type telegramClient interface {
 type chatWorker struct {
 	queue    chan *models.Message
 	dialogue Dialogue
-	stopped  bool
 	overflow bool
 	blocked  bool
 }
@@ -218,16 +217,6 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 	if worker.blocked && command != "/start" {
 		return
 	}
-	if command == "/exit" {
-		worker.dialogue = nil
-		worker.stopped = true
-		r.reply(ctx, worker, telegramID, "Goodbye. Use /start to continue. Your filters and history are saved.")
-		return
-	}
-	if worker.stopped && command != "/start" {
-		r.reply(ctx, worker, telegramID, "Use /start to continue.")
-		return
-	}
 
 	if command == "/start" || worker.dialogue == nil {
 		var user domain.User
@@ -250,7 +239,6 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 			return
 		}
 
-		worker.stopped = false
 		worker.blocked = false
 		if command == "/start" || registered {
 			if !r.introduce(ctx, worker, telegramID, message.From.LanguageCode) {

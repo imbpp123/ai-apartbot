@@ -192,7 +192,7 @@ func (o writerOutput) Write(_ context.Context, text string) error {
 
 func newTestDialogue(t *testing.T, config Config, output io.Writer) (telegrambot.Dialogue, error) {
 	t.Helper()
-	factory, err := newDialogueFactory(config, &filterStoreStub{}, &conversationStoreStub{})
+	factory, err := newDialogueFactory(config, &filterStoreStub{}, &conversationStoreStub{}, nil)
 	if err != nil {
 		return nil, err
 	}

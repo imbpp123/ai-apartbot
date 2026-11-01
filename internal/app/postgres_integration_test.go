@@ -101,8 +101,9 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 			}
 			body = `{"ok":true,"result":[
 			{"update_id":2,"message":{"message_id":2,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"ready"}},
-			{"update_id":3,"message":{"message_id":3,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"yes"}},
-			{"update_id":4,"message":{"message_id":4,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"/exit"}}
+			{"update_id":3,"message":{"message_id":3,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"/start"}},
+			{"update_id":4,"message":{"message_id":4,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"yes"}},
+			{"update_id":5,"message":{"message_id":5,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"/other"}}
 			]}`
 		case strings.HasSuffix(request.URL.Path, "/sendMessage"):
 			if err := request.ParseMultipartForm(1 << 20); err != nil {
@@ -117,7 +118,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 			sent = append(sent, text)
 			mu.Unlock()
 			body = `{"ok":true,"result":{"message_id":100,"chat":{"id":42,"type":"private"}}}`
-			if strings.HasPrefix(text, "Goodbye") {
+			if strings.HasPrefix(text, "Unknown command.") {
 				cancel()
 			}
 		case request.URL.Host == "api.openai.com":
@@ -128,8 +129,10 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 			body = `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hidden"}]}]}`
 			switch call {
 			case 1:
-				body = `{"status":"completed","output":[{"type":"function_call","call_id":"save","name":"save_filter","arguments":"{\"price\":{\"max\":900}}"}]}`
+				body = `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hi! Generated introduction."}]}]}`
 			case 2:
+				body = `{"status":"completed","output":[{"type":"function_call","call_id":"save","name":"save_filter","arguments":"{\"price\":{\"max\":900}}"}]}`
+			case 3:
 				body = `{"status":"completed","output":[{"type":"function_call","call_id":"prepare","name":"prepare_activation","arguments":"{\"language\":\"en\"}"}]}`
 			}
 		default:
@@ -152,7 +155,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if transportErr != nil || modelCalls != 3 || len(sent) != 5 || !strings.HasPrefix(sent[0], "Hi!") || sent[3] != "Filter activated." || strings.Contains(strings.Join(sent, ""), "Hidden") {
+	if transportErr != nil || modelCalls != 4 || len(sent) != 6 || !strings.HasPrefix(sent[0], "Hi!") || sent[3] != sent[0] || sent[4] != "Filter activated." || strings.Contains(strings.Join(sent, ""), "Hidden") {
 		t.Fatal("Telegram dialogue failed", modelCalls, sent, transportErr)
 	}
 
@@ -166,7 +169,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 		t.Fatal("Telegram filter was not saved", active, err)
 	}
 	history, err := repository.NewPostgresConversationRepository(application.db).Read(t.Context(), user.ID)
-	if err != nil || len(history) != 4 || history[0].Content != "ready" || history[3].Content != "Filter activated." {
+	if err != nil || len(history) != 6 || history[0].Content != sent[0] || history[1].Content != "ready" || history[3].Content != sent[0] || history[5].Content != "Filter activated." {
 		t.Fatal("Telegram history was not saved", history, err)
 	}
 	var count int

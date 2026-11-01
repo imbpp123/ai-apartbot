@@ -196,13 +196,13 @@ func privateUpdate(id, chatID int64, text string) *models.Update {
 func TestProcessCommandsAndResumption(t *testing.T) {
 	r, client, users, factory := newRuntime(t, 2, 4)
 	worker := &chatWorker{}
-	for _, text := range []string{"hello", "/start payload", "hello", "/start", "/exit", "ignored", "/start@apartbot", "/help", ""} {
+	for _, text := range []string{"hello", "/start payload", "hello", "/start", "next", "/start@apartbot", ""} {
 		r.process(t.Context(), worker, privateUpdate(1, 42, text).Message)
 	}
-	if users.registrations != 4 || len(users.users) != 1 || len(factory.ids) != 2 || factory.ids[0] != factory.ids[1] {
+	if users.registrations != 4 || len(users.users) != 1 || len(factory.ids) != 1 {
 		t.Fatal("commands replaced the saved user or active session", users, factory.ids)
 	}
-	for _, want := range []string{"Reply: hello", "Goodbye", "Use /start to continue", "Reply: /help", "Only text"} {
+	for _, want := range []string{"Reply: hello", "Reply: next", "Only text"} {
 		if !strings.Contains(client.texts(), want) {
 			t.Fatal("missing command response", want, client.texts())
 		}
@@ -518,7 +518,6 @@ func TestProcessRegistersFirstMessage(t *testing.T) {
 		name, text, reply string
 	}{
 		{"text", "Ищу квартиру до 900 евро", "Reply: Ищу квартиру до 900 евро"},
-		{"help", "/help", "Reply: /help"},
 		{"unknown command", "/other", "Reply: /other"},
 		{"attachment", "", "Only text messages are supported."},
 	} {

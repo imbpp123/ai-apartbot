@@ -66,15 +66,22 @@ messages; a shared limit allows different users to run in parallel. Repositories
 share a connection pool; mutable session state must not be used concurrently.
 
 PostgreSQL holds accepted user messages, saved replies and filters. Prepared
-summaries, permissions, queues, duplicate IDs and stopped/blocked flags stay in
+summaries, permissions, queues, duplicate IDs and blocked flags stay in
 memory. A failed reply or history write drops the dialogue. A new session resumes
 saved data but requires a new activation summary. Sending replies and saving
 history are separate operations, so delivery is not transactional.
 
-Introductions use a separate model request without tools or previous history.
-The generated reply is delivered and saved as an agent message. This does not
-reset tool state or pending activation confirmation. The Telegram language tag
-selects the introduction language; an absent tag uses English.
+Introductions are shared across users in PostgreSQL, with one row per normalized
+Telegram language tag (trimmed, lowercase, region preserved; an absent tag uses
+English). The embedded introduction prompt hash selects the content version.
+A missing or outdated row uses a separate model request without tools or previous
+history, then saves the generated text before delivery. Concurrent requests for
+the same language share one generation in this process; other languages continue
+independently. Cache and generation errors use a built-in English introduction,
+which is not cached as a translation. Canceled requests return cancellation.
+
+The introduction reply is delivered and saved as an agent message. This does not
+reset tool state or pending activation confirmation.
 
 The OpenAI adapter maps domain messages and tool results to the Responses API.
 Requests disable response storage and parallel tool calls. Technical output,

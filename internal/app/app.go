@@ -43,7 +43,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	}
 
 	application, err := newApplication(config,
-		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), rand.Reader)
+		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), repository.NewPostgresIntroductionRepository(db), rand.Reader)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -53,12 +53,12 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	return application, nil
 }
 
-func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
+func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, random io.Reader) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
 
-	return newTelegramApplication(config, users, filters, conversation, random)
+	return newTelegramApplication(config, users, filters, conversation, introductions, random)
 }
 
 func (a Application) Run(ctx context.Context) error {

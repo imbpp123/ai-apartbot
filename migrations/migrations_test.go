@@ -97,7 +97,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
-	if err != nil || len(results) != 5 {
+	if err != nil || len(results) != 6 {
 		t.Fatalf("apply migrations: results %v, error %v", results, err)
 	}
 
@@ -116,7 +116,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 
 	statuses, err := provider.Status(d.ctx)
-	if err != nil || len(statuses) != 5 {
+	if err != nil || len(statuses) != 6 {
 		t.Fatalf("status: %v, error %v", statuses, err)
 	}
 
@@ -126,14 +126,14 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		}
 	}
 
-	for version := int64(5); version > 0; version-- {
+	for version := int64(6); version > 0; version-- {
 		result, err := provider.Down(d.ctx)
 		if err != nil || result.Source.Version != version {
 			t.Fatalf("rollback %d: result %v, error %v", version, result, err)
 		}
 	}
 
-	for _, table := range []string{"users", "filters", "messages"} {
+	for _, table := range []string{"users", "filters", "messages", "introductions"} {
 		var exists bool
 		if err := d.db.QueryRowContext(d.ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil || exists {
 			t.Fatalf("table %s remains after rollback: %v", table, err)
@@ -144,7 +144,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected empty rollback error: %v", err)
 	}
 
-	if results, err := provider.Up(d.ctx); err != nil || len(results) != 5 {
+	if results, err := provider.Up(d.ctx); err != nil || len(results) != 6 {
 		t.Fatalf("apply after rollback: results %v, error %v", results, err)
 	}
 }
@@ -327,7 +327,7 @@ func TestDropTelegramChatIDPreservesData(t *testing.T) {
 			if _, err := provider.Down(d.ctx); err != nil {
 				t.Fatal(err)
 			}
-		} else if _, err := provider.Up(d.ctx); err != nil {
+		} else if _, err := provider.UpTo(d.ctx, 5); err != nil {
 			t.Fatal(err)
 		}
 
@@ -350,5 +350,24 @@ func TestDropTelegramChatIDPreservesData(t *testing.T) {
 		if err := d.db.QueryRowContext(d.ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 3 {
 			t.Fatal("migration removed users", phase, count, err)
 		}
+	}
+}
+
+func TestIntroductionSchemaConstraints(t *testing.T) {
+	d := newTestDatabase(t)
+	if _, err := d.provider(t).Up(d.ctx); err != nil {
+		t.Fatal(err)
+	}
+	d.exec(t, "INSERT INTO introductions (language, version, content) VALUES ('ru', 'v1', 'Привет!')")
+	d.reject(t, "23505", "INSERT INTO introductions (language, version, content) VALUES ('ru', 'v2', 'Hello')")
+	for _, tc := range []struct{ language, version, content any }{
+		{nil, "v1", "Hello"}, {"en", nil, "Hello"}, {"en", "v1", nil},
+	} {
+		d.reject(t, "23502", "INSERT INTO introductions (language, version, content) VALUES ($1, $2, $3)", tc.language, tc.version, tc.content)
+	}
+	for _, tc := range []struct{ language, version, content string }{
+		{"", "v1", "Hello"}, {"  ", "v1", "Hello"}, {"en", "", "Hello"}, {"en", "v1", " \t\n"},
+	} {
+		d.reject(t, "23514", "INSERT INTO introductions (language, version, content) VALUES ($1, $2, $3)", tc.language, tc.version, tc.content)
 	}
 }

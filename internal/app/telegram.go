@@ -34,8 +34,8 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
 }
 
-func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, random io.Reader) (*Application, error) {
-	factory, err := newDialogueFactory(config, filters, conversation)
+func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, random io.Reader) (*Application, error) {
+	factory, err := newDialogueFactory(config, filters, conversation, introductions)
 	if err != nil {
 		return nil, err
 	}
@@ -48,12 +48,12 @@ func newTelegramApplication(config Config, users service.TelegramUserStore, filt
 	return &Application{telegram: runtime}, nil
 }
 
-func newDialogueFactory(config Config, filters service.FilterStore, conversation service.ConversationStore) (*dialogueFactory, error) {
+func newDialogueFactory(config Config, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore) (*dialogueFactory, error) {
 	client := openai.NewClient(option.WithAPIKey(strings.TrimSpace(config.APIKey)), option.WithMaxRetries(config.MaxRetries), option.WithRequestTimeout(config.RequestTimeout))
 	model, err := openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
 	if err != nil {
 		return nil, err
 	}
 
-	return &dialogueFactory{config: config, model: model, filters: filters, conversation: conversation}, nil
+	return &dialogueFactory{config: config, model: service.NewCachedModel(model, introductions, openaiadapter.IntroductionVersion()), filters: filters, conversation: conversation}, nil
 }
