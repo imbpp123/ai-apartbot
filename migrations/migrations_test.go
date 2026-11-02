@@ -97,7 +97,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
-	if err != nil || len(results) != 8 {
+	if err != nil || len(results) != 12 {
 		t.Fatalf("apply migrations: results %v, error %v", results, err)
 	}
 
@@ -116,7 +116,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 
 	statuses, err := provider.Status(d.ctx)
-	if err != nil || len(statuses) != 8 {
+	if err != nil || len(statuses) != 12 {
 		t.Fatalf("status: %v, error %v", statuses, err)
 	}
 
@@ -126,14 +126,14 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		}
 	}
 
-	for version := int64(8); version > 0; version-- {
+	for version := int64(12); version > 0; version-- {
 		result, err := provider.Down(d.ctx)
 		if err != nil || result.Source.Version != version {
 			t.Fatalf("rollback %d: result %v, error %v", version, result, err)
 		}
 	}
 
-	for _, table := range []string{"users", "filters", "messages", "introductions", "source_messages", "source_cursors"} {
+	for _, table := range []string{"users", "filters", "messages", "introductions", "source_messages", "source_cursors", "listings", "listing_parse_results"} {
 		var exists bool
 		if err := d.db.QueryRowContext(d.ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil || exists {
 			t.Fatalf("table %s remains after rollback: %v", table, err)
@@ -144,7 +144,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected empty rollback error: %v", err)
 	}
 
-	if results, err := provider.Up(d.ctx); err != nil || len(results) != 8 {
+	if results, err := provider.Up(d.ctx); err != nil || len(results) != 12 {
 		t.Fatalf("apply after rollback: results %v, error %v", results, err)
 	}
 }

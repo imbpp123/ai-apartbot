@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -51,6 +52,14 @@ func (r *PostgresSourceRepository) SaveMessage(ctx context.Context, message doma
 		message.AccountID, message.Source, message.MessageID, message.SentAt, message.Text, string(message.Payload), nullableID(message.ID))
 	if err != nil {
 		return fmt.Errorf("save source message: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresSourceRepository) PruneExpired(ctx context.Context, accountID int64, source string, now time.Time) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM source_messages WHERE account_id = $1 AND source = $2 AND sent_at < ($3::timestamptz - interval '1 month')`, accountID, source, now)
+	if err != nil {
+		return fmt.Errorf("prune old source messages: %w", err)
 	}
 	return nil
 }

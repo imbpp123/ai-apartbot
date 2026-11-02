@@ -43,10 +43,11 @@ type Client struct {
 	prompt      prompt
 	sources     []string
 	store       SourceStore
+	processor   SourceProcessor
 }
 
-func New(apiID int, apiHash, sessionPath string, sources []string, store SourceStore) *Client {
-	return &Client{apiID: apiID, apiHash: apiHash, sessionPath: sessionPath, sources: sources, store: store, prompt: terminalPrompt{input: os.Stdin, output: os.Stderr}}
+func New(apiID int, apiHash, sessionPath string, sources []string, store SourceStore, processor SourceProcessor) *Client {
+	return &Client{apiID: apiID, apiHash: apiHash, sessionPath: sessionPath, sources: sources, store: store, processor: processor, prompt: terminalPrompt{input: os.Stdin, output: os.Stderr}}
 }
 
 func (c *Client) Run(ctx context.Context) error {
@@ -94,7 +95,7 @@ func (c *Client) connect(ctx context.Context, account accountAuth, api sourceAPI
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return readSources(ctx, api, c.store, status.User.ID, c.sources)
+	return readSources(ctx, api, c.store, c.processor, status.User.ID, c.sources)
 }
 
 func prepareSession(path string) error {

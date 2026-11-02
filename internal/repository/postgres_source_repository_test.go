@@ -131,3 +131,17 @@ func TestPostgresSourceIDsSurviveDuplicates(t *testing.T) {
 		t.Fatal("duplicate message changed its UUID", got, err)
 	}
 }
+
+func TestPostgresSourcePruneParametersAndErrors(t *testing.T) {
+	now := time.Date(2026, time.November, 2, 12, 0, 0, 0, time.UTC)
+	db := &databaseStub{}
+	repo := NewPostgresSourceRepository(db)
+	if err := repo.PruneExpired(t.Context(), 7, "user:42", now); err != nil || len(db.calls) != 1 || db.calls[0].ctx != t.Context() || !reflect.DeepEqual(db.calls[0].args, []any{int64(7), "user:42", now}) {
+		t.Fatal("wrong retention query scope or time", db.calls, err)
+	}
+	want := errors.New("delete failed")
+	db.err = want
+	if err := repo.PruneExpired(t.Context(), 7, "user:42", now); !errors.Is(err, want) {
+		t.Fatal("retention error was hidden", err)
+	}
+}

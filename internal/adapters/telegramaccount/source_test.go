@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -42,9 +43,11 @@ func (s *sourceAPIStub) MessagesGetHistory(_ context.Context, request *tg.Messag
 }
 
 type sourceStoreStub struct {
+	mu          sync.Mutex
 	cursor      int
 	saved       []domain.SourceMessage
 	checkpoints []int
+	pruned      []time.Time
 	fail        string
 	err         error
 }
@@ -72,12 +75,22 @@ func (s *sourceStoreStub) SaveMessage(_ context.Context, message domain.SourceMe
 	return nil
 }
 
+func (s *sourceStoreStub) PruneExpired(_ context.Context, _ int64, _ string, now time.Time) error {
+	if s.fail == "prune" {
+		return s.err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruned = append(s.pruned, now)
+	return nil
+}
+
 func sourceMessage(id int) *tg.Message {
 	return &tg.Message{ID: id, Date: 1700000000, PeerID: &tg.PeerUser{UserID: 42}, Message: "Apartment"}
 }
 
 func testReader(api sourceAPI, store SourceStore) *sourceReader {
-	return &sourceReader{api: api, store: store, accountID: 7, key: "user:42", peer: &tg.InputPeerUser{UserID: 42, AccessHash: 123}, interval: time.Millisecond}
+	return &sourceReader{api: api, store: store, accountID: 7, key: "user:42", peer: &tg.InputPeerUser{UserID: 42, AccessHash: 123}, interval: time.Millisecond, now: func() time.Time { return time.Unix(1700000000, 0).UTC() }}
 }
 
 func TestSourceSyncPagesAndMetadata(t *testing.T) {
@@ -94,7 +107,7 @@ func TestSourceSyncPagesAndMetadata(t *testing.T) {
 	photo.Media = &tg.MessageMediaPhoto{}
 	api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{
 		&tg.MessagesMessagesSlice{Messages: []tg.MessageClass{outgoing, message, other}},
-		&tg.MessagesMessages{Messages: []tg.MessageClass{&tg.MessageService{ID: 11}, photo, sourceMessage(9)}},
+		&tg.MessagesMessages{Messages: []tg.MessageClass{&tg.MessageService{ID: 11, Date: 1700000000}, photo, sourceMessage(9)}},
 	}}
 	store := &sourceStoreStub{cursor: 9}
 	reader := testReader(api, store)
@@ -123,7 +136,7 @@ func TestSourceSyncPagesAndMetadata(t *testing.T) {
 
 func TestSourceSyncFailureKeepsCursor(t *testing.T) {
 	want := errors.New("operation failed")
-	for _, failure := range []string{"read", "message", "cursor", "history"} {
+	for _, failure := range []string{"prune", "read", "message", "cursor", "history"} {
 		t.Run(failure, func(t *testing.T) {
 			api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{&tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(2)}}}}
 			store := &sourceStoreStub{fail: failure, err: want}
@@ -134,6 +147,53 @@ func TestSourceSyncFailureKeepsCursor(t *testing.T) {
 				t.Fatal("failed sync advanced the cursor or lost the error", err)
 			}
 		})
+	}
+}
+
+func TestSourceSyncSkipsOldHistoryAndAdvancesCursor(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	fresh, boundary, old := sourceMessage(30), sourceMessage(29), sourceMessage(28)
+	boundary.Date = int(now.Add(-5 * time.Minute).Unix())
+	old.Date = int(now.Add(-5*time.Minute - time.Second).Unix())
+	api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{
+		&tg.MessagesMessages{Messages: []tg.MessageClass{fresh, boundary, old}},
+		&tg.MessagesMessages{Messages: []tg.MessageClass{sourceMessage(27)}},
+	}}
+	store := &sourceStoreStub{}
+	if err := testReader(api, store).sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.saved) != 2 || store.saved[0].MessageID != 30 || store.saved[1].MessageID != 29 || len(api.requests) != 1 || !reflect.DeepEqual(store.checkpoints, []int{30}) {
+		t.Fatal("old history was stored, fetched again or did not advance the cursor", store.saved, store.checkpoints, api.requests)
+	}
+	if len(store.pruned) != 1 || !store.pruned[0].Equal(now) {
+		t.Fatal("monthly retention was not applied", store.pruned)
+	}
+}
+
+func TestSourceSyncOldOnlyChatIsCheckpointed(t *testing.T) {
+	old := sourceMessage(99)
+	old.Date -= 301
+	api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{&tg.MessagesMessages{Messages: []tg.MessageClass{old}}}}
+	store := &sourceStoreStub{}
+	if err := testReader(api, store).sync(t.Context()); err != nil || len(store.saved) != 0 || len(api.requests) != 1 || !reflect.DeepEqual(store.checkpoints, []int{99}) {
+		t.Fatal("stale chat was imported or left for repeated history scans", err, store.checkpoints)
+	}
+}
+
+func TestSourceSyncUsesCurrentTimeForEachMessage(t *testing.T) {
+	message := sourceMessage(2)
+	message.Date -= 300
+	api := &sourceAPIStub{pages: []tg.MessagesMessagesClass{&tg.MessagesMessages{Messages: []tg.MessageClass{message}}}}
+	store := &sourceStoreStub{}
+	reader := testReader(api, store)
+	calls := 0
+	reader.now = func() time.Time {
+		calls++
+		return time.Unix(1700000000, 0).Add(time.Duration(calls-1) * time.Second)
+	}
+	if err := reader.sync(t.Context()); err != nil || len(store.saved) != 0 || !reflect.DeepEqual(store.checkpoints, []int{2}) {
+		t.Fatal("message that expired during loading was stored", err)
 	}
 }
 
@@ -269,7 +329,9 @@ func TestMultipleSourceReaders(t *testing.T) {
 	defer cancel()
 	api := &multipleSourceAPI{started: make(chan int64, 3)}
 	done := make(chan error, 1)
-	go func() { done <- readSources(ctx, api, &sourceStoreStub{}, 7, []string{"first", "alias", "second"}) }()
+	go func() {
+		done <- readSources(ctx, api, &sourceStoreStub{}, nil, 7, []string{"first", "alias", "second"})
+	}()
 	seen := make(map[int64]bool)
 	for range 2 {
 		select {
@@ -287,7 +349,41 @@ func TestMultipleSourceReaders(t *testing.T) {
 
 func TestSourceResolutionFailureStartsNoReaders(t *testing.T) {
 	api := &multipleSourceAPI{started: make(chan int64, 2)}
-	if err := readSources(t.Context(), api, &sourceStoreStub{}, 7, []string{"first", "missing"}); err == nil || len(api.started) != 0 {
+	if err := readSources(t.Context(), api, &sourceStoreStub{}, nil, 7, []string{"first", "missing"}); err == nil || len(api.started) != 0 {
 		t.Fatal("source resolution failure started partial readers", err)
+	}
+}
+
+type sourceProcessorStub struct {
+	calls     int
+	name, key string
+	accountID int64
+	err       error
+}
+
+func (p *sourceProcessorStub) Process(_ context.Context, name string, accountID int64, key string) error {
+	p.calls++
+	p.name, p.accountID, p.key = name, accountID, key
+	return p.err
+}
+
+func TestSourceCycleProcessesStoredBacklog(t *testing.T) {
+	want := errors.New("storage failed")
+	for _, syncFails := range []bool{false, true} {
+		store := &sourceStoreStub{}
+		if syncFails {
+			store.fail, store.err = "read", want
+		}
+		reader := testReader(&sourceAPIStub{}, store)
+		processor := &sourceProcessorStub{}
+		reader.name, reader.processor = "BerlinFlatsBot", processor
+		err := reader.cycle(t.Context())
+		if (err != nil) != syncFails || processor.calls != 1 || processor.name != "BerlinFlatsBot" || processor.accountID != 7 || processor.key != "user:42" {
+			t.Fatal("stored messages were not processed independently of collection", err, processor)
+		}
+		processor.err = want
+		if err := reader.cycle(t.Context()); !errors.Is(err, want) {
+			t.Fatal("processor error was lost", err)
+		}
 	}
 }

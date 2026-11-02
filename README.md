@@ -3,7 +3,8 @@
 A Go Telegram bot that saves and activates apartment search filters for Berlin
 using OpenAI and PostgreSQL. One process runs two Telegram clients: the bot for
 user dialogues and a personal MTProto account that collects source chat messages.
-Listing extraction, matching and notifications are not implemented yet.
+BerlinFlatsBot messages are parsed by code. Matching and notifications are not
+implemented yet.
 
 ## Quick start
 
@@ -88,21 +89,89 @@ Each entry is a Telegram username: bots, users, public channels and public
 supergroups are supported. Private chats without usernames are not supported yet.
 The application never sends commands to source bots or marks messages as read.
 
-On the first run, each source imports its available history. After that it checks
-for new messages every 15 seconds, and catches up after downtime. Telegram rate
-limits may delay collection. Only incoming regular messages are saved; outgoing
-messages and Telegram service events are skipped. Source bot responses that are
-not apartment listings are also saved for later classification.
+On every run, each source reads only messages sent within the last five minutes,
+including the first connection. It checks for new messages every 15 seconds and
+stops history pagination when it reaches older messages. Outgoing messages,
+service events and stale messages can advance the persistent cursor without
+being saved. A restart never imports the full history. After downtime, messages
+that are already older than five minutes are deliberately skipped.
 
-`source_messages` stores text and a JSON snapshot with entities, buttons, grouping
+Only fresh incoming regular messages are saved. Known bot controls and welcome
+messages are recorded as `ignored`; unknown texts still need manual review.
+`source_messages` keeps text and a JSON snapshot with entities, buttons, grouping
 and media metadata; media files are not downloaded. Account and source IDs keep
-chats isolated. Duplicate message IDs are ignored. A separate persistent cursor
-advances only after all fetched pages have been stored, so a failed import can be
-retried safely. Source message edits and deletions are not synchronized yet.
-Logs show source IDs and import progress, without message content.
+chats isolated, and duplicate message IDs are ignored.
+
+Source history is retained for one calendar month. Each source sync removes its
+older raw messages; linked listings and parse results are deleted with them.
+Users, filters, dialogue history and source cursors are not removed. Retention
+uses the message send time, not the time it was imported. Source message edits
+and deletions in Telegram are not synchronized yet. Logs omit message content.
 
 Stop the old application and run `make migrate-up` before starting the updated application. Restart it after
 changing the source list. Collection does not send listings to users yet.
+
+## Listing parsing and review
+
+`BerlinFlatsBot` has a separate deterministic parser. It reads rental period,
+room count, price in whole euros, the reported address, provider listing ID and
+URL, and the paywall notice. ImmobilienScout24 expose URLs and Living in Berlin
+rental listing URLs are supported. External IDs are scoped by the provider URL. Historical messages without a period after `Berlin` are
+supported. `Tauschwohnung` is stored as `exchange_required`, so exchange offers
+remain distinct from regular rentals. Rooms keep half-room values such as `3.5`.
+Prices keep the source value; the parser does not assume warm or cold rent.
+The address is kept as reported, without mapping neighborhoods to Berlin districts.
+Area is optional: it is read from a matching link preview (`qm` or `m²`), and stays
+unknown when no matching preview is available. When the matching preview also
+contains a room count, it must agree with the message text; a conflict goes to
+manual review without selecting either value. Generic provider marketing text is
+not used as apartment data. No property page is fetched.
+
+A source-specific sanity check accepts 0.5–20 rooms in steps of 0.5. This is an
+explicit assumption about apartment messages, not a correction rule. For example,
+`75 rooms` is saved for review, never changed to an area or another room count.
+Unknown templates, invalid required fields and ambiguous preview data also need
+review. Parsing has no LLM fallback.
+
+The processor reads only source messages that are at most five minutes old.
+It rechecks age immediately before parsing, so a message can expire while waiting.
+Retained older messages are history, not a backlog for automatic processing. `listings` stores parsed
+fields; `listing_parse_results` stores the parser version, status and review
+reason, linked to the original message UUID. Both have stable UUID identities,
+generated in application code before saving. Missing IDs are rejected.
+Results and listings are saved atomically. Known service messages have status
+`ignored` and produce no review warning. Unknown announcements and unsupported
+listing providers still go to `review`. Reviews are not retried every cycle;
+other messages continue processing. Sources without a registered parser keep
+collecting raw messages without using the BerlinFlatsBot parser.
+
+Inspect failed messages with:
+
+```sql
+SELECT p.id, p.source_message_id, p.parser, p.reason_code, p.reason, m.text
+FROM listing_parse_results p
+JOIN source_messages m ON m.id = p.source_message_id
+WHERE p.status = 'review'
+ORDER BY p.processed_at;
+```
+
+Parser changes and explicit retries also obey the five-minute age limit. A new
+parser version rechecks only still-fresh messages; it never replays old history.
+Apply migrations and restart the application after updating it.
+To retry one result with the current parser, run this in PostgreSQL with the real
+result UUID, then leave the application running:
+
+```sql
+UPDATE listing_parse_results SET status = 'pending'
+WHERE id = '<result UUID>' AND source_message_id IN (
+    SELECT id FROM source_messages WHERE sent_at >= now() - interval '5 minutes'
+);
+```
+
+Original source text is never edited and is deleted when monthly retention expires. A successful listing from an older parser
+can remain as audit data after a newer parser marks it for review; only rows with
+current parse status `parsed` may be used for future matching. Filters and
+notification delivery are not connected to listings yet.
 
 ## Using the bot
 

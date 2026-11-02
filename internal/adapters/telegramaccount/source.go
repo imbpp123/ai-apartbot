@@ -19,6 +19,11 @@ type SourceStore interface {
 	ReadCursor(context.Context, int64, string) (domain.SourceCursor, error)
 	SaveCursor(context.Context, domain.SourceCursor) error
 	SaveMessage(context.Context, domain.SourceMessage) error
+	PruneExpired(context.Context, int64, string, time.Time) error
+}
+
+type SourceProcessor interface {
+	Process(context.Context, string, int64, string) error
 }
 
 type sourceAPI interface {
@@ -33,9 +38,12 @@ type sourceReader struct {
 	key       string
 	peer      tg.InputPeerClass
 	interval  time.Duration
+	name      string
+	processor SourceProcessor
+	now       func() time.Time
 }
 
-func readSources(ctx context.Context, api sourceAPI, store SourceStore, accountID int64, names []string) error {
+func readSources(ctx context.Context, api sourceAPI, store SourceStore, processor SourceProcessor, accountID int64, names []string) error {
 	readers := make([]*sourceReader, 0, len(names))
 	seen := make(map[string]bool)
 	for _, name := range names {
@@ -47,7 +55,7 @@ func readSources(ctx context.Context, api sourceAPI, store SourceStore, accountI
 			continue
 		}
 		seen[reader.key] = true
-		reader.store, reader.accountID = store, accountID
+		reader.store, reader.accountID, reader.processor = store, accountID, processor
 		reader.interval = 15 * time.Second
 		readers = append(readers, reader)
 	}
@@ -63,7 +71,7 @@ func resolveSource(ctx context.Context, api sourceAPI, name string) (*sourceRead
 	if err != nil {
 		return nil, err
 	}
-	r := &sourceReader{api: api}
+	r := &sourceReader{api: api, name: name, now: time.Now}
 	switch peer := resolved.Peer.(type) {
 	case *tg.PeerUser:
 		for _, value := range resolved.Users {
@@ -88,7 +96,7 @@ func resolveSource(ctx context.Context, api sourceAPI, name string) (*sourceRead
 func (r *sourceReader) run(ctx context.Context) error {
 	slog.Info("Telegram source reader started", "component", "telegram_account", "source", r.key)
 	for ctx.Err() == nil {
-		if err := r.sync(ctx); err != nil {
+		if err := r.cycle(ctx); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -101,7 +109,21 @@ func (r *sourceReader) run(ctx context.Context) error {
 	return ctx.Err()
 }
 
+func (r *sourceReader) cycle(ctx context.Context) error {
+	syncErr := r.sync(ctx)
+	if r.processor != nil && ctx.Err() == nil {
+		if err := r.processor.Process(ctx, r.name, r.accountID, r.key); err != nil {
+			return err
+		}
+	}
+	return syncErr
+}
+
 func (r *sourceReader) sync(ctx context.Context) error {
+	if err := r.store.PruneExpired(ctx, r.accountID, r.key, r.now()); err != nil {
+		return err
+	}
+
 	checkpoint, err := r.store.ReadCursor(ctx, r.accountID, r.key)
 	if err != nil {
 		return err
@@ -124,6 +146,7 @@ func (r *sourceReader) sync(ctx context.Context) error {
 		}
 
 		oldest := 0
+		reachedOld := false
 		for _, item := range messages {
 			id := item.GetID()
 			if id <= cursor || id <= 0 {
@@ -133,6 +156,20 @@ func (r *sourceReader) sync(ctx context.Context) error {
 			if oldest == 0 || id < oldest {
 				oldest = id
 			}
+			var sentAt time.Time
+			switch message := item.(type) {
+			case *tg.Message:
+				sentAt = time.Unix(int64(message.Date), 0).UTC()
+			case *tg.MessageService:
+				sentAt = time.Unix(int64(message.Date), 0).UTC()
+			default:
+				continue
+			}
+			candidate := domain.SourceMessage{AccountID: r.accountID, Source: r.key, MessageID: id, SentAt: sentAt}
+			if !candidate.IsFresh(r.now()) {
+				reachedOld = true
+				continue
+			}
 			message, ok := item.(*tg.Message)
 			if !ok || message.Out || !r.contains(message.PeerID) {
 				continue
@@ -141,12 +178,12 @@ func (r *sourceReader) sync(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("encode source message: %w", err)
 			}
-			if err := r.store.SaveMessage(ctx, domain.SourceMessage{AccountID: r.accountID, Source: r.key, MessageID: id,
-				SentAt: time.Unix(int64(message.Date), 0).UTC(), Text: message.Message, Payload: payload}); err != nil {
+			candidate.Text, candidate.Payload = message.Message, payload
+			if err := r.store.SaveMessage(ctx, candidate); err != nil {
 				return err
 			}
 		}
-		if oldest == 0 {
+		if oldest == 0 || reachedOld {
 			break
 		}
 		if offset > 0 && oldest >= offset {
@@ -155,7 +192,7 @@ func (r *sourceReader) sync(ctx context.Context) error {
 		offset = oldest
 	}
 
-	// Advance only after all pages are saved. Retries can safely repeat inserts.
+	// Advance after recent pages are saved, including IDs skipped for age.
 	if newest > cursor {
 		checkpoint.MessageID = newest
 		if err := r.store.SaveCursor(ctx, checkpoint); err != nil {

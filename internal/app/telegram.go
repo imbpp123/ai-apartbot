@@ -8,6 +8,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 
+	"apartbot/internal/adapters/berlinflats"
 	openaiadapter "apartbot/internal/adapters/openai"
 	"apartbot/internal/adapters/telegramaccount"
 	"apartbot/internal/adapters/telegrambot"
@@ -35,7 +36,7 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
 }
 
-func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, random io.Reader) (*Application, error) {
+func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, random io.Reader) (*Application, error) {
 	factory, err := newDialogueFactory(config, filters, conversation, introductions)
 	if err != nil {
 		return nil, err
@@ -46,7 +47,8 @@ func newTelegramApplication(config Config, users service.TelegramUserStore, filt
 		return nil, err
 	}
 
-	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources)
+	processor := service.NewListingProcessor(listings, map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}, random)
+	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources, processor)
 	return &Application{telegram: runtime, account: account}, nil
 }
 

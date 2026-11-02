@@ -9,8 +9,9 @@
 | `migrations` | Embedded SQL and Goose provider |
 | `internal/app` | Configuration, PostgreSQL pool, dependency assembly and client lifecycle |
 | `internal/domain` | Entities, raw source messages, validation and typed filter changes |
-| `internal/service` | Registration, filter editing, activation and dialogue |
+| `internal/service` | Registration, filters, dialogue and listing parser routing |
 | `internal/repository` | PostgreSQL repositories using pgx and direct SQL |
+| `internal/adapters/berlinflats` | Deterministic BerlinFlatsBot message parsing |
 | `internal/adapters/openai` | Responses API mapping, tool schemas and prompt |
 | `internal/adapters/telegrambot` | Polling, per-user queues and reply delivery |
 | `internal/adapters/telegramaccount` | Personal account, source resolution, history polling and message mapping |
@@ -50,23 +51,72 @@ not a new reader or repository.
 Messages and cursors have UUID primary keys. Unique constraints on account ID,
 source key and external message ID prevent duplicates; Telegram message IDs alone
 are not global. Raw incoming messages go to `source_messages`, separate from user
-dialogue history. The first import reads available history; later imports read IDs
-after the saved cursor. Outgoing messages and service events are skipped, but their
-IDs can advance the cursor. Inserts are idempotent. The cursor advances after all
-pages are saved; partial writes repeat safely after failures or restarts. A stored
+dialogue history. Imports read IDs after the saved cursor and accept only messages sent within the
+last five minutes, including a first connection with no cursor. Outgoing messages and service events are skipped, but their
+IDs can advance the cursor. Inserts are idempotent. The reader stops pagination at stale history. The cursor advances after recent
+pages are saved, including IDs skipped for age; partial writes repeat safely
+after failures or restarts. A stored
 cursor never moves backwards. There is no atomic transaction for a complete
-history import, and downstream code must not use receipt order as message order.
-Edits, deletions, media downloads, listing extraction, matching and notifications
-are not implemented. Account messages never enter the user dialogue handler.
+source sync, and downstream code must not use receipt order as message order.
+Edits, deletions, media downloads, matching and notifications are not implemented. Account messages never enter the user dialogue handler.
+
+Each source sync also applies one-calendar-month retention by send time.
+`SourceStore.PruneExpired` removes only that account and source's expired rows.
+Foreign keys cascade deletion to listings and parse results. Retention preserves
+source cursors, users, filters and dialogue messages. It is independent of the
+five-minute processing window: month-old history is kept for inspection, but not
+queued for parsing.
+
+## Listing parsing
+
+Each source reader keeps its configured username and calls a shared
+`service.ListingProcessor` after collection, including when collection fails and
+stored messages can still be processed. Service owns the `ListingParser` and
+`ListingStore` interfaces. App registers source-specific parsers and connects the
+PostgreSQL store. The account adapter knows only a small `SourceProcessor` port.
+Adding another parser needs its own adapter and a registry entry in app.
+
+The processor selects a parser by normalized source username. Unknown sources
+remain raw. It reads pending messages in batches, scoped by account and source,
+excluding messages outside the five-minute freshness window. The service checks send time again before each parse and skips messages that
+expired after loading. It never passes source messages into user dialogue.
+A parser returns a validated listing, `ErrNotListing` for a recognized source
+service message, or a typed error for manual review. Only known service templates
+are ignored; unknown texts stay visible for review.
+Listings carry fractional room counts independently of integer filter bounds.
+The `exchange_required` flag preserves the meaning of `Tauschwohnung`.
+No missing area or district is guessed. The BerlinFlatsBot adapter accepts
+validated ImmobilienScout24 and Living in Berlin listing URLs. A matching preview
+with a different room count produces `conflicting_rooms`; neither value is treated
+as authoritative. Previews belonging to another listing or provider are ignored.
+
+`Listing` and `ListingParseResult` have UUID identities and a unique foreign key
+to `SourceMessage`. The service generates UUID v4 IDs for new listing and result candidates before
+saving them. ID generation failures leave the message pending. The repository
+requires nonzero IDs and never generates them. One SQL statement atomically writes
+the listing and parse result. Upserts preserve both stored IDs. Parse errors persist status `review`, a stable
+reason code and a safe explanation; the original message stays unchanged. Review
+logs contain the message UUID and code, not message text. Storage failures remain
+pending and retry later. One malformed message does not block later messages. Known non-listing messages
+are saved with status `ignored`, a reason code and no listing or warning. A parser
+version change also rechecks fresh ignored messages.
+
+A saved parser name and version prevent repeated parsing. A version change or
+explicit status `pending` requeues a message only while it is still fresh. Reprocessing updates derived
+fields without replacing UUIDs. If a newer parse fails, a previous listing can
+remain for audit, but its result is `review`; future matching must require the
+current result status `parsed`. There is no automatic sending or matching yet.
 
 ## Ownership and persistence
 
 Every persisted application entity has a UUID `id` primary key and an
 `ID uuid.UUID` field in its domain struct: `User`, `ApartmentFilter`, `Message`,
-`Introduction`, `SourceCursor` and `SourceMessage`. Natural keys remain separate
+`Introduction`, `SourceCursor`, `SourceMessage`, `Listing` and `ListingParseResult`. Natural keys remain separate
 unique constraints for lookup and deduplication. Upserts preserve the stored ID.
-Unsaved values may have a zero ID; repositories generate a UUID for a new row when
-none is provided. Reads return the stored ID. The migration backfills UUIDs for
+Unsaved values may have a zero ID. Existing repositories for dialogue and source
+data can generate a UUID for a new row when none is provided. Listings and parse
+results require application-generated UUIDs before reaching the repository.
+Reads return the stored ID. The migration backfills UUIDs for
 existing rows without changing their content or natural keys.
 
 Dialogue messages have an independent numeric `sequence` for stable history
@@ -144,6 +194,6 @@ roll back already saved messages or filter changes.
 The [embedded prompt](../internal/adapters/openai/prompts/system.txt) guides model
 wording and tool use; Go code enforces validation and activation permission.
 Replies retain paragraph breaks; the application does not rewrite model prose.
-Listing extraction, matching and notification delivery are not implemented.
+Listing matching and notification delivery are not implemented.
 
 See [README](../README.md) for setup, settings, commands, checks and runtime limits.

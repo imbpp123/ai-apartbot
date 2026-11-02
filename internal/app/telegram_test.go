@@ -28,7 +28,7 @@ func (s *telegramUsersStub) RegisterTelegram(_ context.Context, user domain.User
 
 func TestTelegramAssemblyDoesNotRegisterUsers(t *testing.T) {
 	users := &telegramUsersStub{}
-	application, err := newApplication(testConfig(t), users, &filterStoreStub{}, &conversationStoreStub{}, nil, nil, bytes.NewReader(nil))
+	application, err := newApplication(testConfig(t), users, &filterStoreStub{}, &conversationStoreStub{}, nil, nil, nil, bytes.NewReader(nil))
 	if err != nil || application.telegram == nil || application.account == nil || users.calls != 0 {
 		t.Fatal("startup registered a user before a message", application, err)
 	}
