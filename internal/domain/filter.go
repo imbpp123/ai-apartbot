@@ -28,8 +28,8 @@ func (r *IntRange) validate(minimum int) error {
 		return fmt.Errorf("range bounds must be at least %d", minimum)
 	}
 
-	if r.Min != nil && r.Max != nil && *r.Min > *r.Max {
-		return fmt.Errorf("min must not exceed max")
+	if r.Min != nil && r.Max != nil && *r.Min >= *r.Max {
+		return fmt.Errorf("min must be less than max")
 	}
 
 	return nil
@@ -55,12 +55,13 @@ func (r *IntRange) clone() *IntRange {
 }
 
 type ApartmentFilter struct {
-	ID           uuid.UUID `json:"-"`
-	RentalPeriod *string   `json:"rental_period"`
-	Rooms        *IntRange `json:"rooms"`
-	Price        *IntRange `json:"price"`
-	Location     []string  `json:"location"`
-	Space        *IntRange `json:"space"`
+	ID                   uuid.UUID `json:"-"`
+	NotificationLanguage string    `json:"-"`
+	RentalPeriod         *string   `json:"rental_period"`
+	Rooms                *IntRange `json:"rooms"`
+	Price                *IntRange `json:"price"`
+	Location             []string  `json:"location"`
+	Space                *IntRange `json:"space"`
 }
 
 func (f ApartmentFilter) Validate() error {
@@ -111,6 +112,7 @@ func (f ApartmentFilter) Clone() ApartmentFilter {
 func (f ApartmentFilter) Equal(other ApartmentFilter) bool {
 	left, right := f.Clone(), other.Clone()
 	left.ID, right.ID = uuid.Nil, uuid.Nil
+	left.NotificationLanguage, right.NotificationLanguage = "", ""
 	return reflect.DeepEqual(left, right)
 }
 

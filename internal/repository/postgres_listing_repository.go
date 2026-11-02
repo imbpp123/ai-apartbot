@@ -67,19 +67,19 @@ func (r *PostgresListingRepository) SaveResult(ctx context.Context, result domai
 		}
 	}
 	_, err := r.db.Exec(ctx, `WITH saved_listing AS (
-		INSERT INTO listings (id, source_message_id, rental_period, rooms, price_eur, address, url, external_id, area, paywall, exchange_required)
-		SELECT $1::uuid, $2::uuid, $4, $5::numeric, $6::bigint, $7, $8, $9, $10::numeric, $11::boolean, $17::boolean
+		INSERT INTO listings (id, source_message_id, rental_period, rooms, price_eur, address, url, external_id, area, paywall, exchange_required, district)
+		SELECT $1::uuid, $2::uuid, $4, $5::numeric, $6::bigint, $7, $8, $9, $10::numeric, $11::boolean, $17::boolean, $18
 		WHERE $3 = 'parsed'
 		ON CONFLICT (source_message_id) DO UPDATE SET rental_period = EXCLUDED.rental_period, rooms = EXCLUDED.rooms,
 		price_eur = EXCLUDED.price_eur, address = EXCLUDED.address, url = EXCLUDED.url,
-		external_id = EXCLUDED.external_id, area = EXCLUDED.area, paywall = EXCLUDED.paywall, exchange_required = EXCLUDED.exchange_required
+		external_id = EXCLUDED.external_id, area = EXCLUDED.area, paywall = EXCLUDED.paywall, exchange_required = EXCLUDED.exchange_required, district = EXCLUDED.district
 		RETURNING id)
 		INSERT INTO listing_parse_results (id, source_message_id, parser, version, status, reason_code, reason)
 		VALUES ($12::uuid, $2::uuid, $13, $14, $3, $15, $16)
 		ON CONFLICT (source_message_id) DO UPDATE SET parser = EXCLUDED.parser, version = EXCLUDED.version,
 		status = EXCLUDED.status, reason_code = EXCLUDED.reason_code, reason = EXCLUDED.reason, processed_at = now()`,
 		listing.ID.String(), result.SourceMessageID.String(), result.Status, listing.RentalPeriod, listing.Rooms, listing.PriceEUR,
-		listing.Address, listing.URL, listing.ExternalID, listing.Area, listing.Paywall, result.ID.String(), result.Parser, result.Version, result.ReasonCode, result.Reason, listing.ExchangeRequired)
+		listing.Address, listing.URL, listing.ExternalID, listing.Area, listing.Paywall, result.ID.String(), result.Parser, result.Version, result.ReasonCode, result.Reason, listing.ExchangeRequired, listing.District)
 	if err != nil {
 		return fmt.Errorf("save listing parse result: %w", err)
 	}

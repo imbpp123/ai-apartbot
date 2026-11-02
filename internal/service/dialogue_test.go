@@ -106,7 +106,7 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 		t.Run(tc.language, func(t *testing.T) {
 			store, _, tools := newTools(t, 6)
 			model := &scriptedModel{replies: []ModelReply{
-				toolReply("save", "save_filter", `{"rooms":{"min":1,"max":1},"price":{"max":900}}`),
+				toolReply("save", "save_filter", `{"rooms":{"min":1,"max":2},"price":{"max":900}}`),
 				{Text: tc.invitation},
 				toolReply("prepare", "prepare_activation", `{"language":"`+tc.language+`"}`),
 				{Text: "Hidden"},

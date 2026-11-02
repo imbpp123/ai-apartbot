@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ type Listing struct {
 	Rooms            float64
 	PriceEUR         int
 	Address          string
+	District         string
 	URL              string
 	ExternalID       string
 	Area             *float64
@@ -34,6 +36,9 @@ func (l Listing) Validate() error {
 	}
 	if strings.TrimSpace(l.Address) == "" || strings.TrimSpace(l.URL) == "" || strings.TrimSpace(l.ExternalID) == "" {
 		return fmt.Errorf("address, URL and external ID are required")
+	}
+	if l.District != "" && !slices.Contains(districts, l.District) {
+		return fmt.Errorf("unknown listing district")
 	}
 	if l.Area != nil && (*l.Area <= 0 || math.IsNaN(*l.Area) || math.IsInf(*l.Area, 0)) {
 		return fmt.Errorf("area must be a positive number")

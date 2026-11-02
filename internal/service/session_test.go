@@ -118,44 +118,44 @@ func TestChatCompleteActivation(t *testing.T) {
 	}
 }
 
-func TestChatExactRoomsActivation(t *testing.T) {
+func TestChatRoomIntervalActivation(t *testing.T) {
 	for _, tc := range []struct {
 		language, request, answer, summary string
 	}{
-		{"ru", "двухкомнатную в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: 2\nЦена (€/месяц): до 2000\nРайоны: Pankow\nПлощадь (м²): без ограничений"},
-		{"en", "two rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: 2\nPrice (€/month): up to 2000\nLocation (Bezirk): Pankow\nArea (m²): no restrictions"},
-		{"de", "2 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: 2\nPreis (€/Monat): bis 2000\nBezirke: Pankow\nFläche (m²): keine Einschränkungen"},
+		{"ru", "от 2 до 3 комнат в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nРайоны: Pankow\nПлощадь (м²): без ограничений"},
+		{"en", "2 to 3 rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: from 2 inclusive to 3 exclusive\nPrice (€/month): less than 2000\nLocation (Bezirk): Pankow\nArea (m²): no restrictions"},
+		{"de", "2 bis unter 3 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nBezirke: Pankow\nFläche (m²): keine Einschränkungen"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			model := &scriptedModel{replies: []ModelReply{
 				toolReply("1", "read_filter", `{}`),
-				toolReply("2", "save_filter", `{"rental_period":"long","rooms":{"min":2,"max":2},"price":{"max":2000},"location":["Pankow"]}`),
+				toolReply("2", "save_filter", `{"rental_period":"long","rooms":{"min":2,"max":3},"price":{"max":2000},"location":["Pankow"]}`),
 				toolReply("3", "prepare_activation", `{"language":"`+tc.language+`"}`),
 				{Text: "Hidden"},
 			}}
 			store, _, history, ui := runChat(t, []string{tc.request, tc.answer}, model, 6, 8)
 			want := domain.ApartmentFilter{
 				RentalPeriod: stringPtr("long"),
-				Rooms:        &domain.IntRange{Min: intPtr(2), Max: intPtr(2)},
+				Rooms:        &domain.IntRange{Min: intPtr(2), Max: intPtr(3)},
 				Price:        &domain.IntRange{Max: intPtr(2000)},
 				Location:     []string{"Pankow"},
 			}
 			if !readEditable(t, store, testUserID).Equal(want) {
-				t.Fatal("saved filter lost the exact room count or other conditions")
+				t.Fatal("saved filter lost the room interval or other conditions")
 			}
 
 			active := readActive(t, store, testUserID)
-			if active == nil || !active.Equal(want) {
-				t.Fatal("activated filter differs from the exact room requirement")
+			if active == nil || !active.Equal(want) || active.NotificationLanguage != tc.language {
+				t.Fatal("activated filter differs from the room interval requirement")
 			}
 
 			if !slices.Contains(ui.output, tc.summary) || ui.contains("Hidden") {
-				t.Fatal("exact room summary was not displayed", ui.output)
+				t.Fatal("room interval summary was not displayed", ui.output)
 			}
 
 			messages := readHistory(t, history, testUserID)
 			if len(messages) < 2 || messages[1].Content != tc.summary {
-				t.Fatal("exact room summary was not saved in history", messages)
+				t.Fatal("room interval summary was not saved in history", messages)
 			}
 		})
 	}

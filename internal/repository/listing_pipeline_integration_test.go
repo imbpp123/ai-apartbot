@@ -78,7 +78,7 @@ func TestBerlinFlatsPipelinePersistence(t *testing.T) {
 	if err := db.pool.QueryRow(t.Context(), "SELECT status, reason_code FROM listing_parse_results WHERE source_message_id = $1", ids[6]).Scan(&status, &reason); err != nil || status != "ignored" || reason != "not_listing" {
 		t.Fatal("service message was not ignored", status, reason, err)
 	}
-	if pending, err := listings.ReadPending(t.Context(), 7, "user:42", "berlinflatsbot", "3", time.Now().Add(-domain.SourceMessageMaxAge)); err != nil || len(pending) != 0 {
+	if pending, err := listings.ReadPending(t.Context(), 7, "user:42", "berlinflatsbot", (berlinflats.Parser{}).Version(), time.Now().Add(-domain.SourceMessageMaxAge)); err != nil || len(pending) != 0 {
 		t.Fatal("completed messages were retried", pending, err)
 	}
 	if _, err := db.pool.Exec(t.Context(), "UPDATE listing_parse_results SET status = 'pending' WHERE source_message_id = $1", ids[1]); err != nil {
@@ -87,14 +87,14 @@ func TestBerlinFlatsPipelinePersistence(t *testing.T) {
 	if err := processor.Process(t.Context(), "BerlinFlatsBot", 7, "user:42"); err != nil {
 		t.Fatal(err)
 	}
-	updated := service.NewListingProcessor(listings, map[string]service.ListingParser{"berlinflatsbot": parserVersion{berlinflats.Parser{}, "4"}}, rand.Reader)
+	updated := service.NewListingProcessor(listings, map[string]service.ListingParser{"berlinflatsbot": parserVersion{berlinflats.Parser{}, "next"}}, rand.Reader)
 	if err := updated.Process(t.Context(), "BerlinFlatsBot", 7, "user:42"); err != nil {
 		t.Fatal(err)
 	}
 	var newListingID, newResultID uuid.UUID
 	var version string
 	if err := db.pool.QueryRow(t.Context(), `SELECT l.id, p.id, p.version FROM listings l JOIN listing_parse_results p USING (source_message_id)
-		WHERE l.source_message_id = $1`, ids[1]).Scan(&newListingID, &newResultID, &version); err != nil || newListingID != listingID || newResultID != resultID || version != "4" {
+		WHERE l.source_message_id = $1`, ids[1]).Scan(&newListingID, &newResultID, &version); err != nil || newListingID != listingID || newResultID != resultID || version != "next" {
 		t.Fatal("reprocessing replaced UUIDs or kept the old parser version", err)
 	}
 }
@@ -116,7 +116,7 @@ func TestListingResultIsAtomic(t *testing.T) {
 	if err := db.pool.QueryRow(t.Context(), "SELECT count(*) FROM listings").Scan(&count); err != nil || count != 0 {
 		t.Fatal("failed result left a partial listing", count, err)
 	}
-	if pending, err := repo.ReadPending(t.Context(), 7, "user:42", "berlinflatsbot", "3", time.Now().Add(-domain.SourceMessageMaxAge)); err != nil || len(pending) != 1 {
+	if pending, err := repo.ReadPending(t.Context(), 7, "user:42", "berlinflatsbot", (berlinflats.Parser{}).Version(), time.Now().Add(-domain.SourceMessageMaxAge)); err != nil || len(pending) != 1 {
 		t.Fatal("failed save removed the message from the queue", pending, err)
 	}
 }

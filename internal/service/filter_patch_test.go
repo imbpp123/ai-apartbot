@@ -22,7 +22,7 @@ func patch(raw string) filterPatch {
 }
 
 func TestPatchValidationAndAtomicity(t *testing.T) {
-	for _, raw := range []string{`{"unknown":1}`, `{"rental_period":true}`, `{"rental_period":"any"}`, `{"rooms":{}}`, `{"rooms":{"min":true}}`, `{"price":{"min":1.5}}`, `{"space":{"min":1,"extra":2}}`, `{"location":[]}`, `{"location":[null]}`, `{"location":["Berlin"]}`, `{"rooms":{"min":4,"max":2}}`, `{"price":{"min":-1}}`, `{"rooms":2}`, `{"location":"Mitte"}`} {
+	for _, raw := range []string{`{"unknown":1}`, `{"rental_period":true}`, `{"rental_period":"any"}`, `{"rooms":{}}`, `{"rooms":{"min":true}}`, `{"price":{"min":1.5}}`, `{"space":{"min":1,"extra":2}}`, `{"location":[]}`, `{"location":[null]}`, `{"location":["Berlin"]}`, `{"rooms":{"min":4,"max":2}}`, `{"rooms":{"min":2,"max":2}}`, `{"price":{"min":-1}}`, `{"rooms":2}`, `{"location":"Mitte"}`} {
 		t.Run(raw, func(t *testing.T) {
 			current := domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(900)}}
 			before := current.Clone()
@@ -60,14 +60,14 @@ func TestRoomRangeReplacement(t *testing.T) {
 		patch   string
 		want    *domain.IntRange
 	}{
-		{"new exact count", nil, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
-		{"minimum to exact", &domain.IntRange{Min: intPtr(3)}, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
-		{"maximum to exact", &domain.IntRange{Max: intPtr(1)}, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
-		{"interval to exact", &domain.IntRange{Min: intPtr(1), Max: intPtr(4)}, `{"rooms":{"min":2,"max":2}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}},
-		{"exact to minimum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":3}}`, &domain.IntRange{Min: intPtr(3)}},
-		{"exact to maximum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"max":1}}`, &domain.IntRange{Max: intPtr(1)}},
-		{"exact to interval", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":1,"max":3}}`, &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}},
-		{"clear exact count", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":null}`, nil},
+		{"new interval", nil, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
+		{"minimum to interval", &domain.IntRange{Min: intPtr(3)}, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
+		{"maximum to interval", &domain.IntRange{Max: intPtr(1)}, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
+		{"interval to interval", &domain.IntRange{Min: intPtr(1), Max: intPtr(4)}, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
+		{"legacy equal range to minimum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":3}}`, &domain.IntRange{Min: intPtr(3)}},
+		{"legacy equal range to maximum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"max":1}}`, &domain.IntRange{Max: intPtr(1)}},
+		{"legacy equal range to interval", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":1,"max":3}}`, &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}},
+		{"clear legacy equal range", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":null}`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			current := domain.ApartmentFilter{
@@ -100,7 +100,7 @@ func TestSummary(t *testing.T) {
 	for _, tc := range []struct {
 		r    *domain.IntRange
 		want string
-	}{{nil, "no restrictions"}, {&domain.IntRange{Min: intPtr(2)}, "from 2"}, {&domain.IntRange{Max: intPtr(2)}, "up to 2"}, {&domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, "2"}, {&domain.IntRange{Min: intPtr(2), Max: intPtr(4)}, "from 2 to 4"}} {
+	}{{nil, "no restrictions"}, {&domain.IntRange{Min: intPtr(2)}, "from (inclusive) 2"}, {&domain.IntRange{Max: intPtr(2)}, "less than 2"}, {&domain.IntRange{Min: intPtr(2), Max: intPtr(4)}, "from 2 inclusive to 4 exclusive"}} {
 		if got := (FilterSummary{}).formatRange(tc.r); got != tc.want {
 			t.Fatalf("%s != %s", got, tc.want)
 		}

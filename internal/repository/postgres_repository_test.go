@@ -106,7 +106,7 @@ func TestPostgresFilterReads(t *testing.T) {
 		{"upper bounds", []any{nil, nil, intPtr(3), nil, intPtr(1500), nil, nil, intPtr(100)}, domain.ApartmentFilter{Rooms: &domain.IntRange{Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(1500)}, Space: &domain.IntRange{Max: intPtr(100)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := &databaseStub{row: rowStub{values: append([]any{testUserID}, tc.values...)}}
+			db := &databaseStub{row: rowStub{values: append(append([]any{testUserID}, tc.values...), "en")}}
 			r := NewPostgresFilterRepository(db)
 			if got := readEditable(t, r, testUserID); !got.Equal(tc.want) {
 				t.Fatalf("editable: %+v, want %+v", got, tc.want)
@@ -169,12 +169,12 @@ func TestPostgresFilterSaves(t *testing.T) {
 	}
 
 	call := db.calls[0]
-	want := []any{testUserID.String(), "editable", stringPtr("short"), intPtr(1), intPtr(3), (*int)(nil), intPtr(900), []string{"Mitte", "Pankow"}, intPtr(20), (*int)(nil)}
+	want := []any{testUserID.String(), "editable", stringPtr("short"), intPtr(1), intPtr(3), (*int)(nil), intPtr(900), []string{"Mitte", "Pankow"}, intPtr(20), (*int)(nil), "en"}
 	if !reflect.DeepEqual(call.args, want) || call.ctx != t.Context() || !slices.Equal(f.Location, []string{"Pankow", "Mitte", "Pankow"}) {
 		t.Fatal("filter values or input isolation changed", call.args)
 	}
 
-	want = []any{testUserID.String(), "active", (*string)(nil), (*int)(nil), (*int)(nil), (*int)(nil), (*int)(nil), []string(nil), (*int)(nil), (*int)(nil)}
+	want = []any{testUserID.String(), "active", (*string)(nil), (*int)(nil), (*int)(nil), (*int)(nil), (*int)(nil), []string(nil), (*int)(nil), (*int)(nil), "en"}
 	if !reflect.DeepEqual(db.calls[1].args, want) || db.calls[1].ctx != t.Context() {
 		t.Fatal("empty filter was not saved as nullable values")
 	}

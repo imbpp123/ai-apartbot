@@ -3,8 +3,8 @@
 A Go Telegram bot that saves and activates apartment search filters for Berlin
 using OpenAI and PostgreSQL. One process runs two Telegram clients: the bot for
 user dialogues and a personal MTProto account that collects source chat messages.
-BerlinFlatsBot messages are parsed by code. Matching and notifications are not
-implemented yet.
+BerlinFlatsBot messages are parsed and matched against active filters by code.
+Ready notifications are saved in PostgreSQL; Telegram delivery is not implemented yet.
 
 ## Quick start
 
@@ -103,7 +103,7 @@ and media metadata; media files are not downloaded. Account and source IDs keep
 chats isolated, and duplicate message IDs are ignored.
 
 Source history is retained for one calendar month. Each source sync removes its
-older raw messages; linked listings and parse results are deleted with them.
+older raw messages; linked listings, parse results and notifications are deleted with them.
 Users, filters, dialogue history and source cursors are not removed. Retention
 uses the message send time, not the time it was imported. Source message edits
 and deletions in Telegram are not synchronized yet. Logs omit message content.
@@ -120,7 +120,9 @@ rental listing URLs are supported. External IDs are scoped by the provider URL. 
 supported. `Tauschwohnung` is stored as `exchange_required`, so exchange offers
 remain distinct from regular rentals. Rooms keep half-room values such as `3.5`.
 Prices keep the source value; the parser does not assume warm or cold rent.
-The address is kept as reported, without mapping neighborhoods to Berlin districts.
+The address is kept as reported. Known locality names in comma-separated address
+parts are also mapped to Berlin districts for matching; unknown or conflicting
+names leave the district unknown. Street names are not used to guess a district.
 Area is optional: it is read from a matching link preview (`qm` or `m²`), and stays
 unknown when no matching preview is available. When the matching preview also
 contains a room count, it must agree with the message text; a conflict goes to
@@ -170,8 +172,59 @@ WHERE id = '<result UUID>' AND source_message_id IN (
 
 Original source text is never edited and is deleted when monthly retention expires. A successful listing from an older parser
 can remain as audit data after a newer parser marks it for review; only rows with
-current parse status `parsed` may be used for future matching. Filters and
-notification delivery are not connected to listings yet.
+current parse status `parsed` may be used for future matching. Parsed listings are matched against active filters as described below.
+Notification delivery is not connected yet.
+
+## Matching and ready notifications
+
+After each source parsing cycle, the application matches fresh `parsed` listings
+against active filters. Editable filters are not used. A missing active filter is
+not a subscription; an active empty filter accepts every valid listing.
+
+All specified conditions must pass. Rental category must agree, and a listing's
+normalized district must be one of the selected districts. Rooms, price and area
+use half-open ranges: **minimum included, maximum excluded**. For example, rooms
+`[2, 3)` accepts 2 and 2.5, but not 3. Fractional values are not rounded. A missing
+bound is unrestricted on that side. If an area or district restriction is set
+but the listing lacks that value, no notification is created. A known mismatch
+wins over an unknown field. Paywall and exchange offers are not excluded by hidden
+conditions; their notifications show explicit warnings.
+
+New ranges with equal or reversed bounds are rejected. Existing filters with
+such ranges are preserved, skipped with a warning during matching, and need to be
+edited and confirmed again. To find equal bounds before enabling matching:
+
+```sql
+SELECT id, user_id, state FROM filters
+WHERE rooms_min = rooms_max OR price_min = price_max OR space_min = space_max;
+```
+
+Matching checks source age again while preparing notifications. A batch reads up
+to 100 listings and pages active filters in groups of 100. Notifications and the
+completion marker are saved atomically; no-match batches are also marked complete.
+Failures retry on later source cycles within the five-minute window. Activating
+a filter does not replay already processed history.
+
+`listing_notifications` stores one `pending` notification per user and normalized
+listing URL, with an application-generated UUID, Telegram recipient, complete
+plain-text message and active filter snapshot. Messages use the last confirmed
+filter's language (`ru`, `de`, or `en`); old filters default to English. A
+notification expires five minutes after the source message's send time. Pending
+records are retained as history until their source is pruned after one calendar
+month; expiry alone does not delete them. Inspect ready messages with:
+
+```sql
+SELECT id, user_id, listing_id, text, created_at, expires_at
+FROM listing_notifications
+WHERE status = 'pending' AND expires_at >= now()
+ORDER BY created_at;
+```
+
+No listing notification is sent to Telegram in this version. A future sender must
+check expiry, the current parse status and active filter again before sending;
+a stored `pending` row alone is not permission to send. Repeated source messages
+and parser retries preserve the first notification and its UUID for that user
+and URL.
 
 ## Using the bot
 
@@ -182,7 +235,8 @@ saved filters and history without another introduction.
 All conditions are optional: rental category (`long`: long-term, unfurnished;
 `short`: short-term, furnished), rooms, monthly rent in whole euros, Berlin
 districts and area in whole square meters. Room and area bounds start at 1; rent
-starts at 0. An empty filter has no restrictions.
+starts at 0. All numeric ranges include their minimum and exclude their maximum;
+equal bounds are invalid. An empty filter has no restrictions.
 
 Ask to activate the filter, review the complete summary, then send a separate
 confirmation. Summaries support Russian, German and English, with English for

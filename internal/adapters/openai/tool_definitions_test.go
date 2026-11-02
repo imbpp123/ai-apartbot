@@ -107,13 +107,12 @@ func TestToolSchema(t *testing.T) {
 
 				if name == "rooms" {
 					for _, rule := range []string{
-						`two rooms means {"min":2,"max":2}`,
-						`A count without a range qualifier is exact`,
-						`do not ask whether it means from or up to`,
+						`min is inclusive, max is exclusive`,
+						`Equal bounds are invalid`,
 						`From 2 means {"min":2}`,
-						`up to 2 means {"max":2}`,
+						`below 3 means {"max":3}`,
 						`2 to 3 means {"min":2,"max":3}`,
-						`an exact count replaces both old bounds`,
+						`do not silently include half rooms`,
 					} {
 						if !strings.Contains(bounds.Description, rule) {
 							t.Fatalf("room description is missing a rule: %s", rule)

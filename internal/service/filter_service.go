@@ -80,6 +80,10 @@ func (s *FilterService) Prepare(ctx context.Context, language string) (string, e
 	if err := f.Validate(); err != nil {
 		return "", err
 	}
+	f.NotificationLanguage = language
+	if language != "ru" && language != "de" {
+		f.NotificationLanguage = "en"
+	}
 	s.prepared = &f
 	s.revision++
 

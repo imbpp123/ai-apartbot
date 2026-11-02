@@ -25,10 +25,6 @@ func (s FilterSummary) formatRange(r *domain.IntRange) string {
 		return fmt.Sprintf("%s %d", text.minimum, *r.Min)
 	}
 
-	if *r.Min == *r.Max {
-		return fmt.Sprint(*r.Min)
-	}
-
 	return fmt.Sprintf(text.interval, *r.Min, *r.Max)
 }
 

@@ -8,8 +8,8 @@
 | `cmd/migrate` | Standalone migration CLI |
 | `migrations` | Embedded SQL and Goose provider |
 | `internal/app` | Configuration, PostgreSQL pool, dependency assembly and client lifecycle |
-| `internal/domain` | Entities, raw source messages, validation and typed filter changes |
-| `internal/service` | Registration, filters, dialogue and listing parser routing |
+| `internal/domain` | Entities, raw source messages, validation, typed filter changes and pure matching |
+| `internal/service` | Registration, filters, dialogue, listing parsing and matching |
 | `internal/repository` | PostgreSQL repositories using pgx and direct SQL |
 | `internal/adapters/berlinflats` | Deterministic BerlinFlatsBot message parsing |
 | `internal/adapters/openai` | Responses API mapping, tool schemas and prompt |
@@ -58,11 +58,11 @@ pages are saved, including IDs skipped for age; partial writes repeat safely
 after failures or restarts. A stored
 cursor never moves backwards. There is no atomic transaction for a complete
 source sync, and downstream code must not use receipt order as message order.
-Edits, deletions, media downloads, matching and notifications are not implemented. Account messages never enter the user dialogue handler.
+Source edits, source deletions, media downloads and notification delivery are not implemented. Account messages never enter the user dialogue handler.
 
 Each source sync also applies one-calendar-month retention by send time.
 `SourceStore.PruneExpired` removes only that account and source's expired rows.
-Foreign keys cascade deletion to listings and parse results. Retention preserves
+Foreign keys cascade deletion to listings, parse results and notifications. Retention preserves
 source cursors, users, filters and dialogue messages. It is independent of the
 five-minute processing window: month-old history is kept for inspection, but not
 queued for parsing.
@@ -70,7 +70,7 @@ queued for parsing.
 ## Listing parsing
 
 Each source reader keeps its configured username and calls a shared
-`service.ListingProcessor` after collection, including when collection fails and
+pipeline of `service.ListingProcessor` and `service.MatchingProcessor` after collection, including when collection fails and
 stored messages can still be processed. Service owns the `ListingParser` and
 `ListingStore` interfaces. App registers source-specific parsers and connects the
 PostgreSQL store. The account adapter knows only a small `SourceProcessor` port.
@@ -105,17 +105,69 @@ A saved parser name and version prevent repeated parsing. A version change or
 explicit status `pending` requeues a message only while it is still fresh. Reprocessing updates derived
 fields without replacing UUIDs. If a newer parse fails, a previous listing can
 remain for audit, but its result is `review`; future matching must require the
-current result status `parsed`. There is no automatic sending or matching yet.
+current result status `parsed`. Matching uses only the current `parsed` result; notification delivery is not implemented.
+
+## Listing matching and notifications
+
+`domain.MatchListing` is a pure function returning `matched`, `not_matched` or
+`insufficient_data` with a reason code. All configured conditions are combined
+with AND; selected districts are combined with OR. Numeric ranges include the
+minimum and exclude the maximum. Missing optional listing data blocks a match
+only when the filter restricts that field. A known mismatch has priority over
+missing data. Invalid legacy filters are skipped and logged by ID without
+changing stored conditions. Empty active filters are subscriptions with no
+restrictions; missing active filters are not subscriptions.
+
+The parser maps complete comma-separated locality or district address parts to a
+canonical district. The local dictionary follows the [Berlin Mietspiegel district
+and locality directory, page 2](https://www.berlin.de/sen/wohnen/_assets/service/strassenverzeichnis2023_pdf.pdf#page=2).
+It recognizes all 97 localities, case differences, a `Berlin-` prefix and the
+`(Ortsteil)` suffix. It does not match substrings of street names. Conflicting
+recognized districts leave the field empty. The original address is preserved.
+No geocoder, external page request or model call is used.
+
+Service owns the `MatchingStore` interface. Its `MatchBatch` callback lets the
+service prepare notifications inside the repository transaction without exposing
+PostgreSQL to service. App connects the source pipeline, which attempts matching
+even when parsing reports a storage failure. Both errors remain available to the
+caller, and later source cycles retry unfinished work.
+
+The PostgreSQL matching repository uses a repeatable-read transaction. It locks
+up to 100 fresh unmatched listings and their current parse results with
+`FOR UPDATE SKIP LOCKED`. Active filters and recipient rows are read in UUID
+order, in pages of 100, with shared row locks. Filter updates wait until commit;
+a concurrent update before its row is locked causes a serialization failure and
+retry, so stale filter conditions cannot silently commit. Filters inserted after
+the batch snapshot are used by later batches. No process-wide filter cache exists.
+
+The service rechecks freshness for each candidate and generates notification
+UUIDs in application code. Each notification contains a detached filter snapshot,
+its stored ID and confirmation language, recipient, normalized listing URL,
+complete plain-text body, `pending` status and creation/expiry times. The repository
+also checks expiry with the database clock before insertion. Expiry is the source
+send time plus five minutes. New rows have no database UUID default.
+
+Notifications and each listing's `matched_parse_at` marker commit together,
+including batches without recipients or matches. The marker identifies the parse
+result's `processed_at` value; a later parse can requeue a still-fresh listing.
+Unique `(user_id, url)` prevents duplicate notifications across messages and
+reprocessing while the retained row exists. Existing notification text, snapshot
+and UUID are preserved. Storage, ID or callback failures roll back the entire batch.
+
+`Notification` is separate from dialogue `Message`; matching does not modify chat
+history or call the Telegram sender. A future delivery worker must recheck expiry,
+current parse status and active conditions, since a later parse or filter update
+can invalidate an existing pending snapshot. Retention cascades notifications
+with their source listing, preserving filters and source cursors.
 
 ## Ownership and persistence
 
 Every persisted application entity has a UUID `id` primary key and an
 `ID uuid.UUID` field in its domain struct: `User`, `ApartmentFilter`, `Message`,
-`Introduction`, `SourceCursor`, `SourceMessage`, `Listing` and `ListingParseResult`. Natural keys remain separate
+`Introduction`, `SourceCursor`, `SourceMessage`, `Listing`, `ListingParseResult` and `Notification`. Natural keys remain separate
 unique constraints for lookup and deduplication. Upserts preserve the stored ID.
 Unsaved values may have a zero ID. Existing repositories for dialogue and source
-data can generate a UUID for a new row when none is provided. Listings and parse
-results require application-generated UUIDs before reaching the repository.
+data can generate a UUID for a new row when none is provided. Listings, parse results and notifications require application-generated UUIDs before reaching the repository.
 Reads return the stored ID. The migration backfills UUIDs for
 existing rows without changing their content or natural keys.
 
@@ -143,7 +195,10 @@ successful empty result; database failures are never treated as missing data.
 
 `FilterChanges` distinguishes omitted fields from explicit removal: omitted values
 stay unchanged, `null` clears a condition, and a supplied range replaces the whole
-range. Locations use the canonical Berlin districts and set semantics. Copies
+range. Locations use the canonical Berlin districts and set semantics. Numeric ranges
+use an inclusive minimum and exclusive maximum; equal bounds are invalid.
+`NotificationLanguage` is metadata and is excluded from filter condition equality.
+The confirmed language is stored with the active filter for notification formatting. Copies
 isolate returned filters, saved values and prepared snapshots.
 
 The model tools are `read_filter`, `save_filter`, `prepare_activation` and
@@ -194,6 +249,6 @@ roll back already saved messages or filter changes.
 The [embedded prompt](../internal/adapters/openai/prompts/system.txt) guides model
 wording and tool use; Go code enforces validation and activation permission.
 Replies retain paragraph breaks; the application does not rewrite model prose.
-Listing matching and notification delivery are not implemented.
+Notification delivery is not implemented.
 
 See [README](../README.md) for setup, settings, commands, checks and runtime limits.

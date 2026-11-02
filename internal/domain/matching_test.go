@@ -1,0 +1,96 @@
+package domain
+
+import (
+	"math"
+	"testing"
+)
+
+func matchingListing() Listing {
+	area := 65.5
+	return Listing{RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Area: &area,
+		Address: "Friedenau, Berlin", District: "Tempelhof-Schöneberg", URL: "https://example.com/1", ExternalID: "1"}
+}
+
+func TestMatchListing(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		filter ApartmentFilter
+		status MatchStatus
+		reason string
+	}{
+		{"empty filter", ApartmentFilter{}, Matched, ""},
+		{"period", ApartmentFilter{RentalPeriod: stringPtr("short")}, NotMatched, "rental_period"},
+		{"room interval", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(3)}}, Matched, ""},
+		{"room below min", ApartmentFilter{Rooms: &IntRange{Min: intPtr(3)}}, NotMatched, "rooms"},
+		{"room above max", ApartmentFilter{Rooms: &IntRange{Max: intPtr(2)}}, NotMatched, "rooms"},
+		{"price min included", ApartmentFilter{Price: &IntRange{Min: intPtr(1200)}}, Matched, ""},
+		{"price max excluded", ApartmentFilter{Price: &IntRange{Max: intPtr(1200)}}, NotMatched, "price"},
+		{"price below min", ApartmentFilter{Price: &IntRange{Min: intPtr(1201)}}, NotMatched, "price"},
+		{"price below max", ApartmentFilter{Price: &IntRange{Max: intPtr(1201)}}, Matched, ""},
+		{"fractional area", ApartmentFilter{Space: &IntRange{Min: intPtr(65), Max: intPtr(66)}}, Matched, ""},
+		{"area above max", ApartmentFilter{Space: &IntRange{Max: intPtr(65)}}, NotMatched, "area"},
+		{"area below min", ApartmentFilter{Space: &IntRange{Min: intPtr(66)}}, NotMatched, "area"},
+		{"any chosen district", ApartmentFilter{Location: []string{"Mitte", "Tempelhof-Schöneberg"}}, Matched, ""},
+		{"other district", ApartmentFilter{Location: []string{"Mitte"}}, NotMatched, "district"},
+		{"legacy equal bounds", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(2)}}, InsufficientData, "invalid_filter"},
+		{"invalid district", ApartmentFilter{Location: []string{"Friedenau"}}, InsufficientData, "invalid_filter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := MatchListing(matchingListing(), tc.filter); got != (MatchResult{tc.status, tc.reason}) {
+				t.Fatalf("match = %+v", got)
+			}
+		})
+	}
+}
+
+func TestMatchHalfOpenBounds(t *testing.T) {
+	for _, tc := range []struct {
+		value float64
+		want  MatchStatus
+	}{{1.5, NotMatched}, {2, Matched}, {2.5, Matched}, {3, NotMatched}, {3.5, NotMatched}} {
+		listing := matchingListing()
+		listing.Rooms = tc.value
+		filter := ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(3)}}
+		if got := MatchListing(listing, filter); got.Status != tc.want {
+			t.Fatalf("rooms %v: %+v", tc.value, got)
+		}
+		listing = matchingListing()
+		listing.Area = &tc.value
+		filter = ApartmentFilter{Space: &IntRange{Min: intPtr(2), Max: intPtr(3)}}
+		if got := MatchListing(listing, filter); got.Status != tc.want {
+			t.Fatalf("area %v: %+v", tc.value, got)
+		}
+	}
+}
+
+func TestMatchUnknownDataAndMismatchPriority(t *testing.T) {
+	listing := matchingListing()
+	listing.Area, listing.District = nil, ""
+	for _, tc := range []struct {
+		filter ApartmentFilter
+		want   MatchResult
+	}{
+		{ApartmentFilter{}, MatchResult{Matched, ""}},
+		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}}, MatchResult{InsufficientData, "unknown_area"}},
+		{ApartmentFilter{Location: []string{"Mitte"}}, MatchResult{InsufficientData, "unknown_district"}},
+		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}, Price: &IntRange{Max: intPtr(100)}}, MatchResult{NotMatched, "price"}},
+	} {
+		if got := MatchListing(listing, tc.filter); got != tc.want {
+			t.Fatalf("unknown data: %+v, want %+v", got, tc.want)
+		}
+	}
+	listing.District = "Neukölln"
+	filter := ApartmentFilter{Space: &IntRange{Min: intPtr(1)}, Location: []string{"Mitte"}}
+	if got := MatchListing(listing, filter); got != (MatchResult{NotMatched, "district"}) {
+		t.Fatal("unknown area hid a known district mismatch", got)
+	}
+	listing = matchingListing()
+	listing.Paywall, listing.ExchangeRequired = true, true
+	if got := MatchListing(listing, ApartmentFilter{}); got.Status != Matched {
+		t.Fatal("unconfigured restrictions were added", got)
+	}
+	listing.Rooms = math.NaN()
+	if got := MatchListing(listing, ApartmentFilter{}); got != (MatchResult{InsufficientData, "invalid_listing"}) {
+		t.Fatal("invalid listing was matched", got)
+	}
+}

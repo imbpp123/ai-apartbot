@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"io"
 	"strings"
 
@@ -36,7 +38,7 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
 }
 
-func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, random io.Reader) (*Application, error) {
+func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, random io.Reader) (*Application, error) {
 	factory, err := newDialogueFactory(config, filters, conversation, introductions)
 	if err != nil {
 		return nil, err
@@ -48,7 +50,7 @@ func newTelegramApplication(config Config, users service.TelegramUserStore, filt
 	}
 
 	processor := service.NewListingProcessor(listings, map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}, random)
-	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources, processor)
+	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources, sourcePipeline{processor, service.NewMatchingProcessor(matching, random)})
 	return &Application{telegram: runtime, account: account}, nil
 }
 
@@ -60,4 +62,15 @@ func newDialogueFactory(config Config, filters service.FilterStore, conversation
 	}
 
 	return &dialogueFactory{config: config, model: service.NewCachedModel(model, introductions, openaiadapter.IntroductionVersion()), filters: filters, conversation: conversation}, nil
+}
+
+type sourcePipeline struct {
+	listings *service.ListingProcessor
+	matching *service.MatchingProcessor
+}
+
+func (p sourcePipeline) Process(ctx context.Context, name string, accountID int64, source string) error {
+	parseErr := p.listings.Process(ctx, name, accountID, source)
+	matchErr := p.matching.Process(ctx, accountID, source)
+	return errors.Join(parseErr, matchErr)
 }
