@@ -50,7 +50,7 @@ func TestAcceptanceReportsEveryOutcome(t *testing.T) {
 	for _, tc := range []struct{ mode, status, reason string }{
 		{"match", "matched", ""},
 		{"price", "not_matched", "price"},
-		{"area", "insufficient_data", "unknown_area"},
+		{"area", "matched", ""},
 		{"invalid filter", "insufficient_data", "invalid_filter"},
 		{"no filter", "insufficient_data", "no_active_filter"},
 		{"unknown text", "parse_error", "unknown_format"},
@@ -81,6 +81,21 @@ func TestAcceptanceReportsEveryOutcome(t *testing.T) {
 				t.Fatal("wrong acceptance report", n)
 			}
 		})
+	}
+}
+
+func TestAcceptanceIgnoresAreaAndKeepsStoredValue(t *testing.T) {
+	p, store := acceptanceFixture()
+	store.filter.Space = &domain.IntRange{Min: intPtr(65), Max: intPtr(65)}
+	store.message.Payload = []byte(`{"Media":{"Webpage":{"URL":"https://www.immobilienscout24.de/expose/123","Description":"2.5 Zimmer - 45.5 qm"}}}`)
+	if err := p.Process(t.Context(), 7, "channel:42"); err != nil {
+		t.Fatal(err)
+	}
+	if n := store.result.Notification; n.AcceptanceStatus != "matched" || strings.Contains(n.Text, "Площадь") {
+		t.Fatal("area affected acceptance report", n)
+	}
+	if listing := store.result.ParseResult.Listing; listing == nil || listing.Area == nil || *listing.Area != 45.5 {
+		t.Fatal("parsed area was lost", listing)
 	}
 }
 

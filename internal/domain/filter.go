@@ -61,7 +61,7 @@ type ApartmentFilter struct {
 	Rooms                *IntRange `json:"rooms"`
 	Price                *IntRange `json:"price"`
 	Location             []string  `json:"location"`
-	Space                *IntRange `json:"space"`
+	Space                *IntRange `json:"-"` // Kept for stored filters; area filtering is disabled.
 }
 
 func (f ApartmentFilter) Validate() error {
@@ -73,7 +73,7 @@ func (f ApartmentFilter) Validate() error {
 		name    string
 		value   *IntRange
 		minimum int
-	}{{"rooms", f.Rooms, 1}, {"price", f.Price, 0}, {"space", f.Space, 1}} {
+	}{{"rooms", f.Rooms, 1}, {"price", f.Price, 0}} {
 		if err := field.value.validate(field.minimum); err != nil {
 			return fmt.Errorf("%s: %w", field.name, err)
 		}
@@ -113,6 +113,7 @@ func (f ApartmentFilter) Equal(other ApartmentFilter) bool {
 	left, right := f.Clone(), other.Clone()
 	left.ID, right.ID = uuid.Nil, uuid.Nil
 	left.NotificationLanguage, right.NotificationLanguage = "", ""
+	left.Space, right.Space = nil, nil
 	return reflect.DeepEqual(left, right)
 }
 

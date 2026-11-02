@@ -127,6 +127,31 @@ func TestDeliveryOutcomeKeepsKnownResultAfterExpiry(t *testing.T) {
 	}
 }
 
+func TestDeliveryIgnoresAreaAndReplacesOldText(t *testing.T) {
+	for _, mode := range []string{"unknown", "below minimum", "invalid area range"} {
+		t.Run(mode, func(t *testing.T) {
+			p, store, sender, _ := deliveryFixture()
+			store.state.Delivery.Text = "Old notification\nПлощадь: 65 m²"
+			sender.before = func() {
+				store.state.Filter.Space = &domain.IntRange{Min: intPtr(65)}
+				area := 45.5
+				if mode != "unknown" {
+					store.state.Listing.Area = &area
+				}
+				if mode == "invalid area range" {
+					store.state.Filter.Space.Max = intPtr(65)
+				}
+			}
+			if _, err := p.ProcessOne(t.Context()); err != nil || sender.calls != 1 || len(store.results) != 1 || store.results[0].Status != "sent" {
+				t.Fatal("area cancelled delivery", err, store.results)
+			}
+			if strings.Contains(sender.text, "Площадь") || strings.Contains(sender.text, "Old notification") {
+				t.Fatal("old area text reached the sender", sender.text)
+			}
+		})
+	}
+}
+
 func TestDeliveryRechecksAfterWaiting(t *testing.T) {
 	for _, reason := range []string{"expired", "stale source", "review", "no filter", "blocked", "recipient changed", "URL changed", "filter changed", "missing area", "invalid filter", "fresh data"} {
 		t.Run(reason, func(t *testing.T) {
@@ -169,6 +194,11 @@ func TestDeliveryRechecksAfterWaiting(t *testing.T) {
 				want = "sent"
 				if sender.calls != 1 || !strings.Contains(sender.text, "Preis: €1300") || !strings.Contains(sender.text, "Neues Wohnungsangebot") {
 					t.Fatal("changed data was not refreshed", sender.text)
+				}
+			} else if reason == "missing area" {
+				want = "sent"
+				if sender.calls != 1 || strings.Contains(sender.text, "Площадь") {
+					t.Fatal("listing without area was not sent", sender.text)
 				}
 			} else if sender.calls != 0 {
 				t.Fatal("invalid notification was sent")

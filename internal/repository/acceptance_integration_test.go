@@ -47,7 +47,7 @@ func saveAcceptanceMessage(t *testing.T, db *postgresTestDatabase, number int, p
 func TestAcceptancePipelineAndDeliveryArePrivate(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	owner := saveMatchingSubscription(t, db, "7", "active", domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)},
-		Price: &domain.IntRange{Max: intPtr(1000)}, Space: &domain.IntRange{Min: intPtr(65)}, Location: []string{"Pankow"}})
+		Price: &domain.IntRange{Max: intPtr(1000)}, Space: &domain.IntRange{Min: intPtr(80), Max: intPtr(80)}, Location: []string{"Pankow"}})
 	saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{})
 	preview := []byte(`{"Media":{"Webpage":{"URL":"https://www.immobilienscout24.de/expose/123","Description":"2.5 Zimmer - 70 qm"}}}`)
 	saveAcceptanceMessage(t, db, 1, 950, preview)
@@ -86,7 +86,7 @@ func TestAcceptancePipelineAndDeliveryArePrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows.Close()
-	want := "matched:,not_matched:price,insufficient_data:unknown_area,parse_error:unknown_format,ignored:not_listing"
+	want := "matched:,not_matched:price,matched:,parse_error:unknown_format,ignored:not_listing"
 	if strings.Join(outcomes, ",") != want {
 		t.Fatal("wrong report outcomes", outcomes)
 	}
@@ -100,7 +100,7 @@ func TestAcceptancePipelineAndDeliveryArePrivate(t *testing.T) {
 			t.Fatal("report was not delivered", worked, err)
 		}
 	}
-	if len(sender.texts) != 5 || !strings.Contains(sender.texts[0], "matched") || !strings.Contains(sender.texts[0], "Площадь: 70 m²") {
+	if len(sender.texts) != 5 || !strings.Contains(sender.texts[0], "matched") || !strings.Contains(sender.texts[0], "Цена: €950") || strings.Contains(sender.texts[0], "Площадь") {
 		t.Fatal("real listing details or report delivery were lost", sender.texts)
 	}
 	var sent int

@@ -25,9 +25,6 @@ func (p filterPatch) changes() (domain.FilterChanges, error) {
 		case "price":
 			changes.Price.Present = true
 			target = &changes.Price.Value
-		case "space":
-			changes.Space.Present = true
-			target = &changes.Space.Value
 		case "location":
 			changes.Location.Present = true
 			target = &changes.Location.Value

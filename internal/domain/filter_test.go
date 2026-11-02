@@ -23,14 +23,14 @@ func TestFilterValidation(t *testing.T) {
 		{"room min", ApartmentFilter{Rooms: &IntRange{Min: intPtr(1)}}, true},
 		{"equal rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(2)}}, false},
 		{"equal price", ApartmentFilter{Price: &IntRange{Min: intPtr(100), Max: intPtr(100)}}, false},
-		{"equal area", ApartmentFilter{Space: &IntRange{Min: intPtr(50), Max: intPtr(50)}}, false},
+		{"ignored equal area", ApartmentFilter{Space: &IntRange{Min: intPtr(50), Max: intPtr(50)}}, true},
 		{"exact zero rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(0), Max: intPtr(0)}}, false},
 		{"zero rooms", ApartmentFilter{Rooms: &IntRange{Min: intPtr(0)}}, false},
 		{"empty range", ApartmentFilter{Rooms: &IntRange{}}, false},
 		{"reversed", ApartmentFilter{Rooms: &IntRange{Min: intPtr(3), Max: intPtr(2)}}, false},
 		{"zero rent", ApartmentFilter{Price: &IntRange{Max: intPtr(0)}}, true},
 		{"negative rent", ApartmentFilter{Price: &IntRange{Min: intPtr(-1)}}, false},
-		{"zero area", ApartmentFilter{Space: &IntRange{Max: intPtr(0)}}, false},
+		{"ignored zero area", ApartmentFilter{Space: &IntRange{Max: intPtr(0)}}, true},
 		{"district", ApartmentFilter{Location: []string{"Neukölln", "Mitte"}}, true},
 		{"empty districts", ApartmentFilter{Location: []string{}}, false},
 		{"unknown district", ApartmentFilter{Location: []string{"Berlin"}}, false},
@@ -52,5 +52,20 @@ func TestFilterIdentityIsSeparateFromConditions(t *testing.T) {
 	second.Rooms = &IntRange{Min: intPtr(2)}
 	if first.Equal(second) {
 		t.Fatal("different conditions were ignored")
+	}
+}
+
+func TestStoredAreaIsNotAFilterCondition(t *testing.T) {
+	filter := ApartmentFilter{Space: &IntRange{Min: intPtr(65), Max: intPtr(65)}}
+	if !filter.Equal(ApartmentFilter{}) || filter.Validate() != nil {
+		t.Fatal("stored area affected filter conditions")
+	}
+	copy := filter.Clone()
+	if copy.Space == nil || *copy.Space.Min != 65 || *copy.Space.Max != 65 {
+		t.Fatal("cloning lost stored area bounds")
+	}
+	*copy.Space.Min = 80
+	if *filter.Space.Min != 65 {
+		t.Fatal("stored area bounds share data")
 	}
 }

@@ -141,8 +141,8 @@ notifications. They are stored with `kind = 'acceptance'` and a source message U
 normal URL deduplication remains separate. The channel cannot also be configured
 as a normal source. The bot never writes to the acceptance channel.
 
-A copied text may have no matching link preview. If the filter restricts area,
-that test correctly reports `unknown_area`; it does not invent square meters.
+Apartment area is not used in matching and is not shown in reports. Stored area
+values and old area restrictions are retained in the database for future use.
 To inspect tests and distinguish their result from delivery state:
 
 ```sql
@@ -227,21 +227,21 @@ against active filters. Editable filters are not used. A missing active filter i
 not a subscription; an active empty filter accepts every valid listing.
 
 All specified conditions must pass. Rental category must agree, and a listing's
-normalized district must be one of the selected districts. Rooms, price and area
+normalized district must be one of the selected districts. Rooms and price
 use half-open ranges: **minimum included, maximum excluded**. For example, rooms
 `[2, 3)` accepts 2 and 2.5, but not 3. Fractional values are not rounded. A missing
-bound is unrestricted on that side. If an area or district restriction is set
-but the listing lacks that value, no notification is created. A known mismatch
-wins over an unknown field. Paywall and exchange offers are not excluded by hidden
-conditions; their notifications show explicit warnings.
+bound is unrestricted on that side. Area restrictions are disabled, including
+old stored ranges and their validation. An unknown district still blocks a match
+when the filter selects districts. Other conditions remain required. Paywall and
+exchange offers are not excluded by hidden conditions; their notifications show explicit warnings.
 
-New ranges with equal or reversed bounds are rejected. Existing filters with
-such ranges are preserved, skipped with a warning during matching, and need to be
+New room and price ranges with equal or reversed bounds are rejected. Existing
+filters with such ranges are preserved, skipped with a warning during matching, and need to be
 edited and confirmed again. To find equal bounds before enabling matching:
 
 ```sql
 SELECT id, user_id, state FROM filters
-WHERE rooms_min = rooms_max OR price_min = price_max OR space_min = space_max;
+WHERE rooms_min = rooms_max OR price_min = price_max;
 ```
 
 Matching checks source age again while preparing notifications. A batch reads up
@@ -331,8 +331,9 @@ saved filters and history without another introduction.
 
 All conditions are optional: rental category (`long`: long-term, unfurnished;
 `short`: short-term, furnished), rooms, monthly rent in whole euros, Berlin
-districts and area in whole square meters. Room and area bounds start at 1; rent
-starts at 0. All numeric ranges include their minimum and exclude their maximum;
+districts. Room bounds start at 1; rent starts at 0. Apartment area is not offered
+in dialogue, filter summaries or notifications; saved area restrictions are ignored.
+All numeric ranges include their minimum and exclude their maximum;
 equal bounds are invalid. An empty filter has no restrictions.
 
 Ask to activate the filter, review the complete summary, then send a separate

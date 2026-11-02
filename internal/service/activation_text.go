@@ -7,20 +7,20 @@ type activationText struct {
 }
 
 type activationMessages struct {
-	period, rooms, price, location, area string
-	unrestricted, allBerlin              string
-	longTerm, shortTerm                  string
-	minimum, maximum, interval           string
-	allMessages, prompt                  string
-	yes, no                              string
-	activated, declined, failed          string
+	period, rooms, price, location string
+	unrestricted, allBerlin        string
+	longTerm, shortTerm            string
+	minimum, maximum, interval     string
+	allMessages, prompt            string
+	yes, no                        string
+	activated, declined, failed    string
 }
 
 func (t activationText) messages() activationMessages {
 	switch t.language {
 	case "ru":
 		return activationMessages{
-			period: "Срок аренды", rooms: "Комнаты", price: "Цена (€/месяц)", location: "Районы", area: "Площадь (м²)",
+			period: "Срок аренды", rooms: "Комнаты", price: "Цена (€/месяц)", location: "Районы",
 			unrestricted: "без ограничений", allBerlin: "весь Берлин",
 			longTerm: "долгосрочная, без мебели", shortTerm: "краткосрочная, с мебелью",
 			minimum: "от (включительно)", maximum: "меньше", interval: "от %d включительно до %d исключительно",
@@ -31,7 +31,7 @@ func (t activationText) messages() activationMessages {
 		}
 	case "de":
 		return activationMessages{
-			period: "Mietdauer", rooms: "Zimmer", price: "Preis (€/Monat)", location: "Bezirke", area: "Fläche (m²)",
+			period: "Mietdauer", rooms: "Zimmer", price: "Preis (€/Monat)", location: "Bezirke",
 			unrestricted: "keine Einschränkungen", allBerlin: "ganz Berlin",
 			longTerm: "langfristig, unmöbliert", shortTerm: "kurzfristig, möbliert",
 			minimum: "ab (einschließlich)", maximum: "weniger als", interval: "ab %d einschließlich, unter %d",
@@ -42,7 +42,7 @@ func (t activationText) messages() activationMessages {
 		}
 	default:
 		return activationMessages{
-			period: "Rental period", rooms: "Rooms", price: "Price (€/month)", location: "Location (Bezirk)", area: "Area (m²)",
+			period: "Rental period", rooms: "Rooms", price: "Price (€/month)", location: "Location (Bezirk)",
 			unrestricted: "no restrictions", allBerlin: "all of Berlin",
 			longTerm: "long-term (unfurnished)", shortTerm: "short-term (furnished)",
 			minimum: "from (inclusive)", maximum: "less than", interval: "from %d inclusive to %d exclusive",

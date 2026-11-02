@@ -36,14 +36,8 @@ func MatchListing(listing Listing, filter ApartmentFilter) MatchResult {
 	if filter.Price != nil && (filter.Price.Min != nil && listing.PriceEUR < *filter.Price.Min || filter.Price.Max != nil && listing.PriceEUR >= *filter.Price.Max) {
 		return MatchResult{NotMatched, "price"}
 	}
-	if listing.Area != nil && !inRange(*listing.Area, filter.Space) {
-		return MatchResult{NotMatched, "area"}
-	}
 	if filter.Location != nil && listing.District != "" && !slices.Contains(filter.Location, listing.District) {
 		return MatchResult{NotMatched, "district"}
-	}
-	if filter.Space != nil && listing.Area == nil {
-		return MatchResult{InsufficientData, "unknown_area"}
 	}
 	if filter.Location != nil && listing.District == "" {
 		return MatchResult{InsufficientData, "unknown_district"}

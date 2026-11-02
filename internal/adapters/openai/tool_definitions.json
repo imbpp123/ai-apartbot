@@ -152,56 +152,6 @@
             "object",
             "null"
           ]
-        },
-        "space": {
-          "additionalProperties": false,
-          "anyOf": [
-            {
-              "type": "null"
-            },
-            {
-              "properties": {
-                "min": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "min"
-              ]
-            },
-            {
-              "properties": {
-                "max": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "max"
-              ]
-            }
-          ],
-          "description": "Integer bounds: min is inclusive, max is exclusive; min must be less than max. At least one bound is required. Replaces the whole range; null removes it.",
-          "properties": {
-            "max": {
-              "minimum": 1,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "min": {
-              "minimum": 1,
-              "type": [
-                "integer",
-                "null"
-              ]
-            }
-          },
-          "required": [],
-          "type": [
-            "object",
-            "null"
-          ]
         }
       },
       "required": [],

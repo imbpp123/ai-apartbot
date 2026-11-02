@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -21,6 +22,43 @@ func newTools(t *testing.T, max int) (*filterStoreStub, *FilterService, *ToolOrc
 	}
 
 	return r, s, tools
+}
+
+func TestToolsHideAreaAndPreserveStoredBounds(t *testing.T) {
+	store, _, tools := newTools(t, 30)
+	filter := domain.ApartmentFilter{Space: &domain.IntRange{Min: intPtr(65), Max: intPtr(65)}}
+	if err := store.SaveEditable(t.Context(), testUserID, filter); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveActive(t.Context(), testUserID, filter); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []struct{ name, arguments string }{
+		{"read_filter", `{}`},
+		{"save_filter", `{"price":{"max":1000}}`},
+		{"prepare_activation", `{"language":"ru"}`},
+	} {
+		result := execute(t, tools, call.name, call.arguments)
+		data, err := json.Marshal(result)
+		if err != nil || !result.OK || strings.Contains(string(data), `"space"`) || strings.Contains(string(data), "Площадь") {
+			t.Fatal("tool exposed or validated disabled area", call.name, string(data), err)
+		}
+	}
+	for _, arguments := range []string{`{"space":{"min":80}}`, `{"space":null}`, `{"price":{"max":900},"space":{"min":80}}`} {
+		requireCode(t, execute(t, tools, "save_filter", arguments), "invalid_arguments")
+	}
+	if got := readEditable(t, store, testUserID); got.Space == nil || *got.Space.Min != 65 || got.Price == nil || got.Price.Max == nil || *got.Price.Max != 1000 {
+		t.Fatal("unsupported area update changed stored conditions", got)
+	}
+	approve(t, tools)
+	result := execute(t, tools, "activate_filter", `{}`)
+	data, err := json.Marshal(result)
+	if err != nil || !result.OK || strings.Contains(string(data), `"space"`) {
+		t.Fatal("activation failed or exposed area", result, err)
+	}
+	if active := readActive(t, store, testUserID); active == nil || active.Space == nil || *active.Space.Min != 65 || *active.Space.Max != 65 {
+		t.Fatal("activation lost stored area bounds", active)
+	}
 }
 
 func execute(t *testing.T, tools *ToolOrchestration, name, raw string) ToolResult {

@@ -108,6 +108,43 @@ func TestNotificationDeliveryPersistsSuccess(t *testing.T) {
 	}
 }
 
+func TestNotificationDeliveryIgnoresStoredArea(t *testing.T) {
+	for _, mode := range []string{"unknown", "below minimum", "invalid area range"} {
+		t.Run(mode, func(t *testing.T) {
+			db, store, user := deliveryDatabaseFixture(t)
+			filter := domain.ApartmentFilter{Space: &domain.IntRange{Min: intPtr(65)}}
+			if mode == "invalid area range" {
+				filter.Space.Max = intPtr(65)
+			}
+			if err := NewPostgresFilterRepository(db.pool).SaveActive(t.Context(), user.ID, filter); err != nil {
+				t.Fatal(err)
+			}
+			if mode != "unknown" {
+				if _, err := db.pool.Exec(t.Context(), "UPDATE listings SET area = 45.5"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := db.pool.Exec(t.Context(), "UPDATE listing_notifications SET text = 'Old notification: Area 65'"); err != nil {
+				t.Fatal(err)
+			}
+			sender := &deliverySenderStub{}
+			if _, err := service.NewNotificationDelivery(store, sender, rand.Reader).ProcessOne(t.Context()); err != nil || sender.calls != 1 || strings.Contains(sender.text, "Area") || strings.Contains(sender.text, "Old notification") {
+				t.Fatal("area affected delivery or appeared in the text", err, sender.text)
+			}
+			status, _, _ := readDeliveryStatus(t, db)
+			if status != "sent" {
+				t.Fatal("notification was not marked sent", status)
+			}
+			var spaceMin int
+			var hasSnapshotArea bool
+			if err := db.pool.QueryRow(t.Context(), `SELECT f.space_min, n.filter_snapshot->'conditions' ? 'space'
+				FROM filters f JOIN listing_notifications n ON n.user_id = f.user_id WHERE f.state = 'active'`).Scan(&spaceMin, &hasSnapshotArea); err != nil || spaceMin != 65 || hasSnapshotArea {
+				t.Fatal("stored bounds were lost or exposed in the snapshot", err, spaceMin, hasSnapshotArea)
+			}
+		})
+	}
+}
+
 func TestNotificationDeliveryCancelsChangedConditions(t *testing.T) {
 	for _, mode := range []string{"filter", "review", "URL", "no filter", "blocked", "source age", "recipient removed"} {
 		t.Run(mode, func(t *testing.T) {

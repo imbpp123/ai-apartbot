@@ -28,8 +28,8 @@ func TestMatchListing(t *testing.T) {
 		{"price below min", ApartmentFilter{Price: &IntRange{Min: intPtr(1201)}}, NotMatched, "price"},
 		{"price below max", ApartmentFilter{Price: &IntRange{Max: intPtr(1201)}}, Matched, ""},
 		{"fractional area", ApartmentFilter{Space: &IntRange{Min: intPtr(65), Max: intPtr(66)}}, Matched, ""},
-		{"area above max", ApartmentFilter{Space: &IntRange{Max: intPtr(65)}}, NotMatched, "area"},
-		{"area below min", ApartmentFilter{Space: &IntRange{Min: intPtr(66)}}, NotMatched, "area"},
+		{"area above max", ApartmentFilter{Space: &IntRange{Max: intPtr(65)}}, Matched, ""},
+		{"area below min", ApartmentFilter{Space: &IntRange{Min: intPtr(66)}}, Matched, ""},
 		{"any chosen district", ApartmentFilter{Location: []string{"Mitte", "Tempelhof-Schöneberg"}}, Matched, ""},
 		{"other district", ApartmentFilter{Location: []string{"Mitte"}}, NotMatched, "district"},
 		{"legacy equal bounds", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(2)}}, InsufficientData, "invalid_filter"},
@@ -54,12 +54,6 @@ func TestMatchHalfOpenBounds(t *testing.T) {
 		if got := MatchListing(listing, filter); got.Status != tc.want {
 			t.Fatalf("rooms %v: %+v", tc.value, got)
 		}
-		listing = matchingListing()
-		listing.Area = &tc.value
-		filter = ApartmentFilter{Space: &IntRange{Min: intPtr(2), Max: intPtr(3)}}
-		if got := MatchListing(listing, filter); got.Status != tc.want {
-			t.Fatalf("area %v: %+v", tc.value, got)
-		}
 	}
 }
 
@@ -71,7 +65,7 @@ func TestMatchUnknownDataAndMismatchPriority(t *testing.T) {
 		want   MatchResult
 	}{
 		{ApartmentFilter{}, MatchResult{Matched, ""}},
-		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}}, MatchResult{InsufficientData, "unknown_area"}},
+		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}}, MatchResult{Matched, ""}},
 		{ApartmentFilter{Location: []string{"Mitte"}}, MatchResult{InsufficientData, "unknown_district"}},
 		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}, Price: &IntRange{Max: intPtr(100)}}, MatchResult{NotMatched, "price"}},
 	} {
@@ -93,4 +87,33 @@ func TestMatchUnknownDataAndMismatchPriority(t *testing.T) {
 	if got := MatchListing(listing, ApartmentFilter{}); got != (MatchResult{InsufficientData, "invalid_listing"}) {
 		t.Fatal("invalid listing was matched", got)
 	}
+}
+
+func TestMatchingIgnoresStoredAreaRestrictions(t *testing.T) {
+	for _, bounds := range []*IntRange{
+		{Min: intPtr(65), Max: intPtr(80)},
+		{Min: intPtr(100)},
+		{Max: intPtr(10)},
+		{Min: intPtr(65), Max: intPtr(65)},
+		{Min: intPtr(80), Max: intPtr(65)},
+		{Min: intPtr(-1)},
+		{},
+	} {
+		filter := ApartmentFilter{Space: bounds}
+		for _, area := range []*float64{nil, floatPtr(45.5), floatPtr(65), floatPtr(90)} {
+			listing := matchingListing()
+			listing.Area = area
+			if got := MatchListing(listing, filter); got != (MatchResult{Matched, ""}) {
+				t.Fatal("stored area restriction affected matching", got, bounds, area)
+			}
+		}
+		filter.Price = &IntRange{Max: intPtr(1000)}
+		if got := MatchListing(matchingListing(), filter); got != (MatchResult{NotMatched, "price"}) {
+			t.Fatal("disabled area changed another condition", got)
+		}
+	}
+}
+
+func floatPtr(value float64) *float64 {
+	return &value
 }

@@ -85,8 +85,8 @@ func TestMatchingPipelinePersistence(t *testing.T) {
 	if err := processor.Process(t.Context(), 7, "user:42"); err != nil {
 		t.Fatal(err)
 	}
-	if count := notificationCount(t, db); count != 2 {
-		t.Fatalf("notifications = %d, want 2", count)
+	if count := notificationCount(t, db); count != 3 {
+		t.Fatalf("notifications = %d, want 3", count)
 	}
 	var id uuid.UUID
 	var text, status string
@@ -116,7 +116,7 @@ func TestMatchingPipelinePersistence(t *testing.T) {
 	if err := NewPostgresListingRepository(db.pool).SaveResult(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}
-	if err := processor.Process(t.Context(), 7, "user:42"); err != nil || notificationCount(t, db) != 2 {
+	if err := processor.Process(t.Context(), 7, "user:42"); err != nil || notificationCount(t, db) != 3 {
 		t.Fatal("reprocessing created duplicates", err)
 	}
 	var after uuid.UUID
@@ -124,7 +124,7 @@ func TestMatchingPipelinePersistence(t *testing.T) {
 		t.Fatal("notification UUID changed", err)
 	}
 	saveMatchingSubscription(t, db, "48", "active", domain.ApartmentFilter{})
-	if err := processor.Process(t.Context(), 7, "user:42"); err != nil || notificationCount(t, db) != 2 {
+	if err := processor.Process(t.Context(), 7, "user:42"); err != nil || notificationCount(t, db) != 3 {
 		t.Fatal("activation replayed processed history", err)
 	}
 	if _, err := db.pool.Exec(t.Context(), "DELETE FROM source_messages WHERE account_id = 7"); err != nil || notificationCount(t, db) != 0 {
@@ -223,6 +223,7 @@ func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{
 		Rooms: &domain.IntRange{Min: intPtr(3), Max: intPtr(4)}, Location: []string{"Tempelhof-Schöneberg"}, NotificationLanguage: "de",
+		Space: &domain.IntRange{Min: intPtr(65), Max: intPtr(65)},
 	})
 	for i, text := range []string{
 		"Long term: 3.5 rooms for €1200 flat offering at Friedrich-Wilhelm-Platz 9, Friedenau, Berlin https://www.immobilienscout24.de/expose/123",
@@ -230,7 +231,8 @@ func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 		"Unknown source message",
 	} {
 		if err := NewPostgresSourceRepository(db.pool).SaveMessage(t.Context(), domain.SourceMessage{ID: uuid.New(), AccountID: 7, Source: "user:42",
-			MessageID: i + 1, SentAt: time.Now(), Text: text, Payload: []byte(`{}`)}); err != nil {
+			MessageID: i + 1, SentAt: time.Now(), Text: text,
+			Payload: []byte(`{"Media":{"Webpage":{"URL":"https://www.immobilienscout24.de/expose/123","Description":"3.5 Zimmer - 45.5 qm"}}}`)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -245,8 +247,9 @@ func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 		t.Fatal("parsed source did not produce exactly one notification")
 	}
 	var text, district string
-	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, l.district FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &district); err != nil ||
-		district != "Tempelhof-Schöneberg" || !strings.Contains(text, "Neues Wohnungsangebot") || !strings.Contains(text, "Zimmer: 3.5") {
+	var area float64
+	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, l.district, l.area FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &district, &area); err != nil ||
+		district != "Tempelhof-Schöneberg" || area != 45.5 || !strings.Contains(text, "Neues Wohnungsangebot") || !strings.Contains(text, "Zimmer: 3.5") || strings.Contains(text, "Fläche") {
 		t.Fatal("parser district or notification content was lost", text, district, err)
 	}
 }

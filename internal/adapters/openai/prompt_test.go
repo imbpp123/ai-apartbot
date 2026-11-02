@@ -34,3 +34,14 @@ func TestEmbeddedPromptRoomRequirements(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptsDisableAreaFiltering(t *testing.T) {
+	for _, rule := range []string{"Apartment area is not supported", "Ignore old area conditions", "Do not claim that an area condition was saved or applied"} {
+		if !strings.Contains(defaultPrompt, rule) {
+			t.Fatalf("missing area rule: %s", rule)
+		}
+	}
+	if !strings.Contains(introductionPrompt, "Do not mention apartment area or size") || strings.Contains(introductionPrompt, "rooms, size") {
+		t.Fatal("introduction still asks for area")
+	}
+}

@@ -122,9 +122,9 @@ func TestChatRoomIntervalActivation(t *testing.T) {
 	for _, tc := range []struct {
 		language, request, answer, summary string
 	}{
-		{"ru", "от 2 до 3 комнат в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nРайоны: Pankow\nПлощадь (м²): без ограничений"},
-		{"en", "2 to 3 rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: from 2 inclusive to 3 exclusive\nPrice (€/month): less than 2000\nLocation (Bezirk): Pankow\nArea (m²): no restrictions"},
-		{"de", "2 bis unter 3 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nBezirke: Pankow\nFläche (m²): keine Einschränkungen"},
+		{"ru", "от 2 до 3 комнат в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nРайоны: Pankow"},
+		{"en", "2 to 3 rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: from 2 inclusive to 3 exclusive\nPrice (€/month): less than 2000\nLocation (Bezirk): Pankow"},
+		{"de", "2 bis unter 3 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nBezirke: Pankow"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			model := &scriptedModel{replies: []ModelReply{
@@ -173,7 +173,7 @@ func TestChatLocalizedConfirmation(t *testing.T) {
 	} {
 		t.Run(tc.language+"/"+tc.answer, func(t *testing.T) {
 			m := &scriptedModel{replies: []ModelReply{
-				toolReply("1", "save_filter", `{"rental_period":"long","rooms":{"min":2},"price":{"max":2000},"space":{"min":65},"location":["Marzahn-Hellersdorf"]}`),
+				toolReply("1", "save_filter", `{"rental_period":"long","rooms":{"min":2},"price":{"max":2000},"location":["Marzahn-Hellersdorf"]}`),
 				{Text: "Saved"},
 				toolReply("2", "prepare_activation", `{"language":"`+tc.language+`"}`),
 				{Text: "Model summary must be hidden"},

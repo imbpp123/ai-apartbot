@@ -42,7 +42,7 @@ func (s FilterSummary) Format(f domain.ApartmentFilter) string {
 		location = strings.Join(f.Clone().Location, ", ")
 	}
 
-	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s\n%s: %s", messages.period, period, messages.rooms, s.formatRange(f.Rooms), messages.price, s.formatRange(f.Price), messages.location, location, messages.area, s.formatRange(f.Space))
+	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", messages.period, period, messages.rooms, s.formatRange(f.Rooms), messages.price, s.formatRange(f.Price), messages.location, location)
 	if f.Equal(domain.ApartmentFilter{}) {
 		text += "\n" + messages.allMessages
 	}

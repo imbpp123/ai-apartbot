@@ -106,7 +106,7 @@ func TestSummary(t *testing.T) {
 		}
 	}
 	empty := (FilterSummary{}).Format(domain.ApartmentFilter{})
-	for _, text := range []string{"Rental period: no restrictions", "Rooms: no restrictions", "Price (€/month): no restrictions", "Location (Bezirk): all of Berlin", "Area (m²): no restrictions", "You will receive all incoming messages."} {
+	for _, text := range []string{"Rental period: no restrictions", "Rooms: no restrictions", "Price (€/month): no restrictions", "Location (Bezirk): all of Berlin", "You will receive all incoming messages."} {
 		if !strings.Contains(empty, text) {
 			t.Fatal(text)
 		}

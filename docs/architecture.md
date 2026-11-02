@@ -112,9 +112,10 @@ current result status `parsed`. Delivery checks this result again before sending
 `domain.MatchListing` is a pure function returning `matched`, `not_matched` or
 `insufficient_data` with a reason code. All configured conditions are combined
 with AND; selected districts are combined with OR. Numeric ranges include the
-minimum and exclude the maximum. Missing optional listing data blocks a match
-only when the filter restricts that field. A known mismatch has priority over
-missing data. Invalid legacy filters are skipped and logged by ID without
+minimum and exclude the maximum. Area restrictions are disabled for both known
+and unknown areas, including validation of old stored bounds. An unknown district
+blocks a match when locations are restricted. Other conditions still apply.
+Invalid legacy filters are skipped and logged by ID without
 changing stored conditions. Empty active filters are subscriptions with no
 restrictions; missing active filters are not subscriptions.
 
@@ -278,6 +279,12 @@ successful empty result; database failures are never treated as missing data.
 stay unchanged, `null` clears a condition, and a supplied range replaces the whole
 range. Locations use the canonical Berlin districts and set semantics. Numeric ranges
 use an inclusive minimum and exclusive maximum; equal bounds are invalid.
+`Space` is retained for database storage and cloning, but is excluded from
+validation, condition equality, JSON tool results and new notification snapshots.
+Area cannot be changed through dialogue tools and is omitted from introductions,
+filter summaries, notifications and acceptance reports. Listing area can still be
+parsed and saved; no external page loader is used.
+
 `NotificationLanguage` is metadata and is excluded from filter condition equality.
 The confirmed language is stored with the active filter for notification formatting. Copies
 isolate returned filters, saved values and prepared snapshots.

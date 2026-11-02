@@ -12,7 +12,7 @@ func TestNotificationText(t *testing.T) {
 	area := 65.25
 	listing := domain.Listing{RentalPeriod: "long", Rooms: 3.5, PriceEUR: 1200, Area: &area, Address: "Friedenau, Berlin",
 		URL: "https://www.immobilienscout24.de/expose/123", Paywall: true, ExchangeRequired: true}
-	want := "New apartment\nRental period: long-term\nRooms: 3.5\nPrice: €1200\nArea: 65.25 m²\nAddress: Friedenau, Berlin\nPaid provider account required\nApartment exchange required\n\nhttps://www.immobilienscout24.de/expose/123"
+	want := "New apartment\nRental period: long-term\nRooms: 3.5\nPrice: €1200\nAddress: Friedenau, Berlin\nPaid provider account required\nApartment exchange required\n\nhttps://www.immobilienscout24.de/expose/123"
 	if got := formatNotification(listing, "en"); got != want {
 		t.Fatalf("notification:\n%s", got)
 	}
@@ -20,18 +20,18 @@ func TestNotificationText(t *testing.T) {
 		t.Fatal("unsupported language has no English fallback")
 	}
 	listing.Area, listing.Paywall, listing.ExchangeRequired, listing.RentalPeriod = nil, false, false, "short"
-	for _, tc := range []struct{ language, title, period, unknown string }{
-		{"en", "New apartment", "short-term", "not provided"},
-		{"ru", "Новое объявление", "краткосрочная", "не указана"},
-		{"de", "Neues Wohnungsangebot", "kurzfristig", "nicht angegeben"},
+	for _, tc := range []struct{ language, title, period string }{
+		{"en", "New apartment", "short-term"},
+		{"ru", "Новое объявление", "краткосрочная"},
+		{"de", "Neues Wohnungsangebot", "kurzfristig"},
 	} {
 		got := formatNotification(listing, tc.language)
-		for _, part := range []string{tc.title, tc.period, tc.unknown, listing.Address, listing.URL} {
+		for _, part := range []string{tc.title, tc.period, listing.Address, listing.URL} {
 			if !strings.Contains(got, part) {
 				t.Fatalf("%s: missing %q in %q", tc.language, part, got)
 			}
 		}
-		if strings.Count(got, "\n") != 7 {
+		if strings.Count(got, "\n") != 6 {
 			t.Fatalf("%s: unexpected warning or line break: %q", tc.language, got)
 		}
 	}
@@ -52,5 +52,27 @@ func TestCompactNotificationPreservesLinkAndWarnings(t *testing.T) {
 	listing.URL = strings.Repeat("x", 4097)
 	if _, err := compactNotification(listing, "en"); err == nil {
 		t.Fatal("oversized link was silently cut")
+	}
+}
+
+func TestNotificationOmitsKnownAndUnknownArea(t *testing.T) {
+	area := 65.25
+	listing := domain.Listing{RentalPeriod: "long", Rooms: 2, PriceEUR: 900, Address: "Pankow, Berlin", URL: "https://example.com/1"}
+	for _, language := range []string{"ru", "de", "en"} {
+		listing.Area = nil
+		withoutArea := formatNotification(listing, language)
+		listing.Area = &area
+		withArea := formatNotification(listing, language)
+		if withArea != withoutArea {
+			t.Fatal("known area changed notification text", language, withArea)
+		}
+		for _, label := range []string{"Area", "Площадь", "Fläche", "m²"} {
+			if strings.Contains(withArea, label) {
+				t.Fatal("notification exposed area", language, withArea)
+			}
+		}
+		if listing.Area == nil || *listing.Area != area {
+			t.Fatal("formatting removed stored listing area")
+		}
 	}
 }

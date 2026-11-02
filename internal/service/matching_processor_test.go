@@ -74,14 +74,12 @@ func TestMatchingProcessorPreparesNotifications(t *testing.T) {
 
 func TestMatchingProcessorSkipsNonMatches(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
-	for _, mode := range []string{"mismatch", "unknown area", "unknown district", "invalid legacy filter", "expired", "no subscribers"} {
+	for _, mode := range []string{"mismatch", "unknown district", "invalid legacy filter", "expired", "no subscribers"} {
 		t.Run(mode, func(t *testing.T) {
 			p, store := matchingFixture(now)
 			switch mode {
 			case "mismatch":
 				store.subscriptions[0].Filter.Price = &domain.IntRange{Max: intPtr(1200)}
-			case "unknown area":
-				store.subscriptions[0].Filter.Space = &domain.IntRange{Min: intPtr(1)}
 			case "unknown district":
 				store.listings[0].Listing.District = ""
 				store.subscriptions[0].Filter.Location = []string{"Mitte"}
@@ -95,6 +93,28 @@ func TestMatchingProcessorSkipsNonMatches(t *testing.T) {
 			p.random = bytes.NewReader(nil)
 			if err := p.Process(t.Context(), 7, "user:42"); err != nil || len(store.notifications) != 0 {
 				t.Fatal("skipped listing produced a notification or consumed an ID", store.notifications, err)
+			}
+		})
+	}
+}
+
+func TestMatchingProcessorIgnoresArea(t *testing.T) {
+	for _, mode := range []string{"unknown", "below minimum", "invalid area range"} {
+		t.Run(mode, func(t *testing.T) {
+			p, store := matchingFixture(time.Now())
+			store.subscriptions[0].Filter.Space = &domain.IntRange{Min: intPtr(65)}
+			area := 45.5
+			if mode != "unknown" {
+				store.listings[0].Listing.Area = &area
+			}
+			if mode == "invalid area range" {
+				store.subscriptions[0].Filter.Space.Max = intPtr(65)
+			}
+			if err := p.Process(t.Context(), 7, "user:42"); err != nil || len(store.notifications) != 1 {
+				t.Fatal("area prevented a notification", store.notifications, err)
+			}
+			if strings.Contains(store.notifications[0].Text, "Площадь") {
+				t.Fatal("notification exposed area")
 			}
 		})
 	}

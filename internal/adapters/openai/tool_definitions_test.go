@@ -67,8 +67,11 @@ func TestToolSchema(t *testing.T) {
 			continue
 		}
 
-		if len(d.Parameters.Properties) != 5 {
+		if len(d.Parameters.Properties) != 4 {
 			t.Fatal("missing fields")
+		}
+		if _, exists := d.Parameters.Properties["space"]; exists {
+			t.Fatal("area filtering is still exposed")
 		}
 
 		t.Run("location", func(t *testing.T) {
@@ -84,7 +87,7 @@ func TestToolSchema(t *testing.T) {
 			}
 		})
 
-		for _, name := range []string{"rooms", "price", "space"} {
+		for _, name := range []string{"rooms", "price"} {
 			t.Run(name, func(t *testing.T) {
 				var bounds struct {
 					Description          string

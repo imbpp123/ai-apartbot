@@ -21,14 +21,14 @@ func TestLocalizedSummary(t *testing.T) {
 	}{
 		{
 			"ru",
-			"Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nРайоны: Mitte, Pankow\nПлощадь (м²): от (включительно) 65",
-			"Срок аренды: без ограничений\nКомнаты: без ограничений\nЦена (€/месяц): без ограничений\nРайоны: весь Берлин\nПлощадь (м²): без ограничений\nВы будете получать все входящие объявления.",
+			"Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nРайоны: Mitte, Pankow",
+			"Срок аренды: без ограничений\nКомнаты: без ограничений\nЦена (€/месяц): без ограничений\nРайоны: весь Берлин\nВы будете получать все входящие объявления.",
 			"Срок аренды: краткосрочная, с мебелью",
 		},
 		{
 			"de",
-			"Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nBezirke: Mitte, Pankow\nFläche (m²): ab (einschließlich) 65",
-			"Mietdauer: keine Einschränkungen\nZimmer: keine Einschränkungen\nPreis (€/Monat): keine Einschränkungen\nBezirke: ganz Berlin\nFläche (m²): keine Einschränkungen\nSie erhalten alle neuen Wohnungsangebote.",
+			"Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nBezirke: Mitte, Pankow",
+			"Mietdauer: keine Einschränkungen\nZimmer: keine Einschränkungen\nPreis (€/Monat): keine Einschränkungen\nBezirke: ganz Berlin\nSie erhalten alle neuen Wohnungsangebote.",
 			"Mietdauer: kurzfristig, möbliert",
 		},
 	} {
@@ -67,6 +67,16 @@ func TestLocalizedSummaryRanges(t *testing.T) {
 			if got := (FilterSummary{language: language}).formatRange(tc.r); got != want {
 				t.Fatalf("%s: %q != %q", language, got, want)
 			}
+		}
+	}
+}
+
+func TestAreaOnlyFilterHasUnrestrictedSummary(t *testing.T) {
+	filter := domain.ApartmentFilter{Space: &domain.IntRange{Min: intPtr(65), Max: intPtr(65)}}
+	for _, language := range []string{"ru", "de", "en"} {
+		summary := FilterSummary{language: language}
+		if got := summary.Format(filter); got != summary.Format(domain.ApartmentFilter{}) {
+			t.Fatal("stored area changed the summary", language, got)
 		}
 	}
 }
