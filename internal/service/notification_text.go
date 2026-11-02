@@ -39,3 +39,45 @@ func formatNotification(listing domain.Listing, language string) string {
 	}
 	return text + "\n\n" + listing.URL
 }
+
+func compactNotification(listing domain.Listing, language string) (string, error) {
+	return compactNotificationLimit(listing, language, 4096)
+}
+
+func compactNotificationLimit(listing domain.Listing, language string, limit int) (string, error) {
+	text := formatNotification(listing, language)
+	if notificationUnits(text) <= limit {
+		return text, nil
+	}
+	address := listing.Address
+	listing.Address = ""
+	budget := limit - notificationUnits(formatNotification(listing, language)) - 1
+	if budget < 0 {
+		return "", &DeliveryError{Code: "message_too_long"}
+	}
+	var prefix []rune
+	for _, char := range address {
+		size := 1
+		if char > 0xffff {
+			size = 2
+		}
+		if budget < size {
+			break
+		}
+		budget -= size
+		prefix = append(prefix, char)
+	}
+	listing.Address = string(prefix) + "…"
+	return formatNotification(listing, language), nil
+}
+
+func notificationUnits(text string) int {
+	units := 0
+	for _, char := range text {
+		units++
+		if char > 0xffff {
+			units++
+		}
+	}
+	return units
+}

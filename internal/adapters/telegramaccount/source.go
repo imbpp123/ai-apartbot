@@ -29,21 +29,23 @@ type SourceProcessor interface {
 type sourceAPI interface {
 	ContactsResolveUsername(context.Context, *tg.ContactsResolveUsernameRequest) (*tg.ContactsResolvedPeer, error)
 	MessagesGetHistory(context.Context, *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error)
+	MessagesCheckChatInvite(context.Context, string) (tg.ChatInviteClass, error)
 }
 
 type sourceReader struct {
-	api       sourceAPI
-	store     SourceStore
-	accountID int64
-	key       string
-	peer      tg.InputPeerClass
-	interval  time.Duration
-	name      string
-	processor SourceProcessor
-	now       func() time.Time
+	api        sourceAPI
+	store      SourceStore
+	accountID  int64
+	key        string
+	peer       tg.InputPeerClass
+	interval   time.Duration
+	name       string
+	processor  SourceProcessor
+	now        func() time.Time
+	acceptance bool
 }
 
-func readSources(ctx context.Context, api sourceAPI, store SourceStore, processor SourceProcessor, accountID int64, names []string) error {
+func readSources(ctx context.Context, api sourceAPI, store SourceStore, processor SourceProcessor, accountID int64, names []string, acceptanceInvite string) error {
 	readers := make([]*sourceReader, 0, len(names))
 	seen := make(map[string]bool)
 	for _, name := range names {
@@ -58,6 +60,19 @@ func readSources(ctx context.Context, api sourceAPI, store SourceStore, processo
 		reader.store, reader.accountID, reader.processor = store, accountID, processor
 		reader.interval = 15 * time.Second
 		readers = append(readers, reader)
+	}
+	if acceptanceInvite != "" {
+		reader, err := resolveAcceptanceSource(ctx, api, acceptanceInvite)
+		if err != nil {
+			return err
+		}
+		if seen[reader.key] {
+			return fmt.Errorf("the acceptance channel must be separate from normal sources")
+		}
+		reader.store, reader.accountID, reader.processor = store, accountID, processor
+		reader.interval = 15 * time.Second
+		readers = append(readers, reader)
+		slog.Info("Telegram acceptance source resolved", "source", reader.key, "recipient_id", accountID)
 	}
 	group, runCtx := errgroup.WithContext(ctx)
 	for _, reader := range readers {
@@ -171,7 +186,7 @@ func (r *sourceReader) sync(ctx context.Context) error {
 				continue
 			}
 			message, ok := item.(*tg.Message)
-			if !ok || message.Out || !r.contains(message.PeerID) {
+			if !ok || (message.Out && !r.acceptance) || !r.contains(message.PeerID) {
 				continue
 			}
 			payload, err := json.Marshal(message)

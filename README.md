@@ -4,7 +4,8 @@ A Go Telegram bot that saves and activates apartment search filters for Berlin
 using OpenAI and PostgreSQL. One process runs two Telegram clients: the bot for
 user dialogues and a personal MTProto account that collects source chat messages.
 BerlinFlatsBot messages are parsed and matched against active filters by code.
-Ready notifications are saved in PostgreSQL; Telegram delivery is not implemented yet.
+Ready notifications are saved in PostgreSQL and sent through the bot after a
+second freshness and filter check.
 
 ## Quick start
 
@@ -52,6 +53,7 @@ Optional settings:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TELEGRAM_SOURCE_CHATS` | `BerlinFlatsBot` | Comma-separated source chat usernames; optional `@` prefix |
+| `TELEGRAM_ACCEPTANCE_CHAT` | unset | Optional private acceptance channel invite; reports go only to the personal account |
 | `TELEGRAM_SESSION_PATH` | `.telegram/account.json` | Private local session file for the personal account |
 | `OPENAI_REQUEST_TIMEOUT` | `30s` | Positive Go duration, such as `500ms` or `1m` |
 | `OPENAI_MAX_RETRIES` | `0` | API retries; zero or greater |
@@ -86,7 +88,8 @@ bot client.
 
 Set `TELEGRAM_SOURCE_CHATS='BerlinFlatsBot,OtherSourceBot'` to select sources.
 Each entry is a Telegram username: bots, users, public channels and public
-supergroups are supported. Private chats without usernames are not supported yet.
+supergroups are supported. Private chats without usernames are supported only through the dedicated
+acceptance-channel setting below.
 The application never sends commands to source bots or marks messages as read.
 
 On every run, each source reads only messages sent within the last five minutes,
@@ -109,7 +112,49 @@ uses the message send time, not the time it was imported. Source message edits
 and deletions in Telegram are not synchronized yet. Logs omit message content.
 
 Stop the old application and run `make migrate-up` before starting the updated application. Restart it after
-changing the source list. Collection does not send listings to users yet.
+changing the source list. Fresh matching listings are delivered by the bot.
+
+## Private acceptance channel
+
+Set `TELEGRAM_ACCEPTANCE_CHAT` to the private channel's `https://t.me/+...` invite
+in your local `.env`, then apply migrations and restart the application. Do not
+commit the invite. The personal account must already be a member of that channel
+and must have started the bot. The bot does not need to join the channel. The
+application checks membership; it never joins a channel automatically.
+
+Copy or forward a BerlinFlatsBot listing into the channel. Each new channel post
+is a separate test, including repeated copies of the same property URL. Own posts
+are accepted in this source only. Processing uses the new post's send time, so a
+fresh copy of an old original message can be tested within the usual five-minute
+window. Edits and older channel history are not replayed.
+
+Only the source account's active filter is checked. Other subscribers never
+receive acceptance posts. The bot sends that account a report in Russian, headed
+`Приёмочный тест`, with `matched`, `not_matched`, `insufficient_data`, `parse_error`
+or `ignored`, and a reason. A missing or invalid active filter also produces a
+report, so silence is not used to represent rejection. Matching reports include
+the parsed listing and its paywall/exchange warnings. Before delivery, the report
+is refreshed against the current filter and parse state.
+
+Reports use the same persistent queue, retries, sender and expiry as normal
+notifications. They are stored with `kind = 'acceptance'` and a source message UUID;
+normal URL deduplication remains separate. The channel cannot also be configured
+as a normal source. The bot never writes to the acceptance channel.
+
+A copied text may have no matching link preview. If the filter restricts area,
+that test correctly reports `unknown_area`; it does not invent square meters.
+To inspect tests and distinguish their result from delivery state:
+
+```sql
+SELECT m.message_id, n.acceptance_status, n.acceptance_reason, n.status, n.last_error_code
+FROM listing_notifications n JOIN source_messages m ON m.id = n.source_message_id
+WHERE n.kind = 'acceptance'
+ORDER BY m.sent_at DESC;
+```
+
+Rolling back the acceptance migration deletes its reports, preserving normal
+notifications. Source retention also deletes linked reports after one calendar
+month.
 
 ## Listing parsing and review
 
@@ -173,7 +218,7 @@ WHERE id = '<result UUID>' AND source_message_id IN (
 Original source text is never edited and is deleted when monthly retention expires. A successful listing from an older parser
 can remain as audit data after a newer parser marks it for review; only rows with
 current parse status `parsed` may be used for future matching. Parsed listings are matched against active filters as described below.
-Notification delivery is not connected yet.
+The delivery worker rechecks pending notifications before sending them.
 
 ## Matching and ready notifications
 
@@ -205,26 +250,78 @@ completion marker are saved atomically; no-match batches are also marked complet
 Failures retry on later source cycles within the five-minute window. Activating
 a filter does not replay already processed history.
 
-`listing_notifications` stores one `pending` notification per user and normalized
+`listing_notifications` stores one notification per user and normalized
 listing URL, with an application-generated UUID, Telegram recipient, complete
 plain-text message and active filter snapshot. Messages use the last confirmed
 filter's language (`ru`, `de`, or `en`); old filters default to English. A
-notification expires five minutes after the source message's send time. Pending
+notification expires five minutes after the source message's send time. Notification
 records are retained as history until their source is pruned after one calendar
 month; expiry alone does not delete them. Inspect ready messages with:
 
 ```sql
 SELECT id, user_id, listing_id, text, created_at, expires_at
 FROM listing_notifications
-WHERE status = 'pending' AND expires_at >= now()
-ORDER BY created_at;
+WHERE status = 'pending' AND expires_at > now() AND next_attempt_at <= now()
+ORDER BY expires_at, created_at;
 ```
 
-No listing notification is sent to Telegram in this version. A future sender must
-check expiry, the current parse status and active filter again before sending;
-a stored `pending` row alone is not permission to send. Repeated source messages
-and parser retries preserve the first notification and its UUID for that user
-and URL.
+## Notification delivery
+
+After the bot passes its Telegram startup checks, one delivery worker reads
+PostgreSQL roughly once a second. It claims one due notification at a time,
+ordered by expiry and creation time. Claims last 30 seconds and use a new UUID
+for each owner. An expired claim can be recovered after restart. Pending rows
+whose deadline or three-attempt budget has passed are finalized without sending.
+
+After waiting for the shared sender, the worker reads the current listing,
+parse status, recipient and active filter again. Removed subscriptions, invalid
+filters, non-matching listings, changed URLs and non-`parsed` results cancel the
+notification. Missing required data also cancels it. Source age and the stored
+expiry are both checked; retries never extend the five-minute window. If the
+listing still matches, its text and filter snapshot are refreshed using the
+current confirmation language. Filter changes after this last check cannot
+recall a request that is already in flight.
+
+Each listing is sent as one plain-text message. An oversized address is shortened
+without cutting the provider URL or warnings; if these fields alone do not fit,
+the notification fails. Notifications and dialogue replies share the sender's
+rate limit and per-chat serialization. A request has a 10-second timeout and is
+also bounded by notification expiry and its claim deadline. Database locks are
+released before contacting Telegram.
+
+Delivery statuses are `pending`, `sending`, `sent`, `expired`, `cancelled` and
+`failed`. `sent` means Telegram acknowledged the message, not that the user read
+it. The row records attempts, next retry time, safe error code, send time and
+Telegram message ID. Network and server errors retry after 2 then 10 seconds,
+with at most three attempts. A `429` uses at least Telegram's `retry_after` and
+sets a shared sender cooldown. A retry scheduled beyond expiry closes the row as
+`expired`. Other invalid requests fail without retry. An invalid bot token stops
+the application. An error for one recipient does not disable other recipients.
+
+A forbidden response persists the recipient's blocked state in PostgreSQL.
+Sending stays disabled until `/start` registers the existing user again. That
+registration advances a recipient epoch, so a late forbidden response from an
+older request cannot block the resumed user again. Filters are preserved.
+
+After Telegram confirms a send, a database failure retries only saving that
+result, not the request. Shutdown allows up to five seconds for a final result
+write. A lost response or crash before recording success can still cause a
+duplicate after recovery; delivery is not exactly-once. Repeated source messages
+still share one notification per user and normalized URL. Terminal rows are
+retained with their source history for one calendar month.
+
+Inspect delivery state with:
+
+```sql
+SELECT id, user_id, status, attempts, next_attempt_at, last_error_code,
+       sent_at, telegram_message_id
+FROM listing_notifications
+ORDER BY created_at DESC;
+```
+
+Apply migrations before starting this version. Rolling back the delivery
+migration resets notification statuses to `pending`; re-enabling delivery while
+those rows are still fresh can resend a previously sent message.
 
 ## Using the bot
 
@@ -300,9 +397,10 @@ tracking and session state stay in memory. A crash can lose queued input;
 delivery is not exactly-once. Workers remain until shutdown.
 
 Filters and history survive restarts. Activation permission requires a new summary
-after restart or a failed reply/history write. Telegram 429 responses are retried
-with `retry_after` (three attempts total); other send errors are not retried.
-Blocked chats require `/start` to resume in the current process.
+after restart or a failed reply/history write. Dialogue replies retry Telegram 429 responses
+with `retry_after` (three attempts total); other dialogue send errors are not retried.
+Notification retries are stored in PostgreSQL as described above.
+Blocked chats require `/start` to resume; the blocked state survives restarts.
 
 Logs go to stderr through `slog`, with timestamps and levels. `Telegram bot ready;
 starting long polling` means startup checks passed. Runtime errors omit message

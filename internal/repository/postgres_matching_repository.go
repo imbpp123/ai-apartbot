@@ -136,21 +136,25 @@ func saveNotification(ctx context.Context, tx pgx.Tx, notification domain.Notifi
 	if err := notification.FilterSnapshot.Validate(); err != nil {
 		return fmt.Errorf("invalid notification filter: %w", err)
 	}
-	snapshot, err := json.Marshal(struct {
-		ID       uuid.UUID              `json:"id"`
-		Language string                 `json:"language"`
-		Filter   domain.ApartmentFilter `json:"conditions"`
-	}{notification.FilterSnapshot.ID, notification.FilterSnapshot.NotificationLanguage, notification.FilterSnapshot})
+	snapshot, err := encodeFilterSnapshot(notification.FilterSnapshot)
 	if err != nil {
-		return fmt.Errorf("encode notification filter: %w", err)
+		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO listing_notifications
 		(id, user_id, listing_id, telegram_id, url, filter_snapshot, text, created_at, expires_at, status)
 		SELECT $1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10 WHERE $9::timestamptz >= clock_timestamp()
-		ON CONFLICT (user_id, url) DO NOTHING`, notification.ID, notification.UserID, notification.ListingID,
+		ON CONFLICT (user_id, url) WHERE kind = 'listing' DO NOTHING`, notification.ID, notification.UserID, notification.ListingID,
 		notification.TelegramID, notification.URL, snapshot, notification.Text, notification.CreatedAt, notification.ExpiresAt, notification.Status)
 	if err != nil {
 		return fmt.Errorf("save listing notification: %w", err)
 	}
 	return nil
+}
+
+func encodeFilterSnapshot(filter domain.ApartmentFilter) ([]byte, error) {
+	return json.Marshal(struct {
+		ID       uuid.UUID              `json:"id"`
+		Language string                 `json:"language"`
+		Filter   domain.ApartmentFilter `json:"conditions"`
+	}{filter.ID, filter.NotificationLanguage, filter})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 
 	"apartbot/internal/domain"
 	"apartbot/internal/service"
@@ -61,6 +63,17 @@ type Runtime struct {
 	workers     sync.WaitGroup
 	cancel      context.CancelFunc
 	fatal       bool
+	delivery    *service.NotificationDelivery
+}
+
+type NotificationStore interface {
+	service.NotificationDeliveryStore
+	recipientStore
+}
+
+func (r *Runtime) ConfigureNotifications(store NotificationStore, random io.Reader) {
+	r.sender.recipients = store
+	r.delivery = service.NewNotificationDelivery(store, r, random)
 }
 
 func New(token string, users userService, factory SessionFactory, concurrency, queueSize int) (*Runtime, error) {
@@ -102,7 +115,23 @@ func (r *Runtime) Run(ctx context.Context) error {
 	}
 
 	slog.Info("Telegram bot ready; starting long polling", "component", "telegram")
-	r.client.Start(ctx)
+	group, runCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		r.client.Start(runCtx)
+		cancel()
+		return nil
+	})
+	if r.delivery != nil {
+		group.Go(func() error {
+			err := r.delivery.Run(runCtx)
+			cancel()
+			if err != nil && !errors.Is(err, ctx.Err()) {
+				return err
+			}
+			return nil
+		})
+	}
+	err = group.Wait()
 	cancel()
 	r.workers.Wait()
 	r.mu.Lock()
@@ -111,8 +140,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 	if fatal {
 		return fmt.Errorf("telegram polling stopped; check token and ensure only one bot instance is running")
 	}
-
-	return nil
+	return err
 }
 
 func (r *Runtime) pollError(err error) {

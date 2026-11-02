@@ -50,15 +50,15 @@ not a new reader or repository.
 
 Messages and cursors have UUID primary keys. Unique constraints on account ID,
 source key and external message ID prevent duplicates; Telegram message IDs alone
-are not global. Raw incoming messages go to `source_messages`, separate from user
+are not global. Raw source messages go to `source_messages`, separate from user
 dialogue history. Imports read IDs after the saved cursor and accept only messages sent within the
-last five minutes, including a first connection with no cursor. Outgoing messages and service events are skipped, but their
+last five minutes, including a first connection with no cursor. Outgoing messages in normal sources and service events are skipped, but their
 IDs can advance the cursor. Inserts are idempotent. The reader stops pagination at stale history. The cursor advances after recent
 pages are saved, including IDs skipped for age; partial writes repeat safely
 after failures or restarts. A stored
 cursor never moves backwards. There is no atomic transaction for a complete
 source sync, and downstream code must not use receipt order as message order.
-Source edits, source deletions, media downloads and notification delivery are not implemented. Account messages never enter the user dialogue handler.
+Source edits, source deletions and media downloads are not implemented. Account messages never enter the user dialogue handler.
 
 Each source sync also applies one-calendar-month retention by send time.
 `SourceStore.PruneExpired` removes only that account and source's expired rows.
@@ -105,7 +105,7 @@ A saved parser name and version prevent repeated parsing. A version change or
 explicit status `pending` requeues a message only while it is still fresh. Reprocessing updates derived
 fields without replacing UUIDs. If a newer parse fails, a previous listing can
 remain for audit, but its result is `review`; future matching must require the
-current result status `parsed`. Matching uses only the current `parsed` result; notification delivery is not implemented.
+current result status `parsed`. Delivery checks this result again before sending.
 
 ## Listing matching and notifications
 
@@ -151,14 +151,95 @@ Notifications and each listing's `matched_parse_at` marker commit together,
 including batches without recipients or matches. The marker identifies the parse
 result's `processed_at` value; a later parse can requeue a still-fresh listing.
 Unique `(user_id, url)` prevents duplicate notifications across messages and
-reprocessing while the retained row exists. Existing notification text, snapshot
-and UUID are preserved. Storage, ID or callback failures roll back the entire batch.
+reprocessing while the retained row exists. Matching preserves existing notification text, snapshot and UUID; delivery
+refreshes the snapshot and text before its next attempt. Storage, ID or callback failures roll back the entire batch.
 
 `Notification` is separate from dialogue `Message`; matching does not modify chat
-history or call the Telegram sender. A future delivery worker must recheck expiry,
-current parse status and active conditions, since a later parse or filter update
-can invalidate an existing pending snapshot. Retention cascades notifications
-with their source listing, preserving filters and source cursors.
+history or call the Telegram sender. Retention cascades notifications with their
+source listing, preserving filters and source cursors.
+
+## Notification delivery
+
+`service.NotificationDelivery` owns the queue workflow and narrow store/sender
+interfaces. `telegrambot.Runtime` starts this worker only after bot startup checks,
+alongside polling, under the same cancellation context. A fatal delivery error
+stops polling and then the whole application. App supplies the PostgreSQL delivery
+repository and the same sender used by dialogue replies.
+
+The repository claims one due row with `FOR UPDATE SKIP LOCKED`, earliest expiry
+first, commits the `sending` state, and returns a UUID claim token with a 30-second
+lease. Tokens are generated in service, never by PostgreSQL. Only the current
+claim owner can prepare or finish an attempt. Stale leases are recoverable;
+expired or exhausted rows become terminal without an API call. Recovery does not
+reset the attempt count or notification expiry.
+
+The adapter acquires the shared per-chat send gate and rate limit before invoking
+the service's preparation callback. A short repeatable-read transaction locks the
+notification and reads the current listing, source, parse result, recipient and
+active filter with row locks. Service applies `MatchListing` again, checks the
+recipient and URL, and formats updated content. An eligible attempt atomically
+refreshes text, filter snapshot and expiry, increments attempts, and renews the
+lease. Missing active filters remain distinct from empty active filters.
+Concurrent changes cause serialization failures and retry; no database lock is
+held over a Telegram request. Requests are bounded by expiry, the original claim
+deadline and a 10-second transport timeout.
+
+Notifications use exactly one `sendMessage` request per attempt, with no nested
+adapter retry loop. The formatter trims only the address using UTF-16 units and
+keeps URLs and warnings intact. Dialogue replies retain their chunking and 429
+retry behavior. Both paths share global/per-chat pacing and a chat gate held for
+a complete reply, so their message chunks cannot interleave. A 429 also updates
+a shared cooldown; already waiting calls reserve a new slot after the cooldown.
+
+The adapter maps Telegram errors to safe service codes without forwarding raw
+error descriptions or token-bearing URLs. Transient sends retry through a stored
+`next_attempt_at`; attempts are limited to three. Permanent failures finalize
+only that notification. `Finish` saves the outcome with the claim token and, for
+a forbidden response, persists the recipient block atomically. Successful sends
+store Telegram message ID and time. If saving an acknowledged send fails, the
+worker retries this write rather than sending again, and makes one bounded final
+write during shutdown. A process crash or lost response can still cause duplicates.
+
+Recipient block state is stored on `users`. `/start` reuses the user UUID, clears
+the block and increments `telegram_delivery_epoch`. Attempts capture that epoch;
+late forbidden responses only block the same epoch. Dialogue sends consult the
+same state and persist forbidden responses. No filter is removed by blocking.
+
+Terminal delivery rows remain until source retention removes them. The existing
+unique `(user_id, url)` remains the notification identity constraint. No delivered
+notification is appended to LLM dialogue history.
+
+## Acceptance source
+
+`TELEGRAM_ACCEPTANCE_CHAT` is an explicit private invite, resolved with
+`messages.checkChatInvite` only when it returns an already-joined channel. No
+import/join API is used and invite hashes are not logged. The reader uses that
+channel's ID and access hash, labels it with a reserved acceptance source name,
+and accepts own outgoing posts only in this reader. Duplicate configuration as a
+normal source is rejected before readers start. The five-minute send-time rule,
+persistent cursor and monthly retention are shared with normal sources.
+
+App routes this source exclusively to `service.AcceptanceProcessor`, without
+calling general matching. The processor reuses the deterministic parser and the
+same parse-result builder, `MatchListing`, listing formatter and outbox delivery.
+`PostgresAcceptanceRepository` locks pending source messages in a repeatable-read
+transaction, looks up the source account as recipient, and saves parse results,
+listings and reports atomically. Missing recipient registration leaves work for
+retry; missing or invalid active filters produce explicit diagnostic reports.
+
+Reports are `Notification` rows with `kind = 'acceptance'`, a source-message foreign
+key and a nullable listing reference so parse failures can also be delivered.
+Their unique `(user_id, source_message_id)` is separate from normal notifications'
+partial unique `(user_id, url)` index. Each new copy can be tested, while retries
+of the same imported message preserve its report identity. All report UUIDs are
+generated in service code.
+
+Delivery reads the current parse status, source age, recipient and active filter
+and rebuilds the report before sending. It verifies that the recipient Telegram
+ID equals the source account ID. Diagnostic reports can describe invalid filters
+or negative matches; these do not grant permission to send a normal listing.
+Source expiry, recipient blocking and transport failure handling remain shared.
+Reports include explicit test labels and never enter dialogue/LLM history.
 
 ## Ownership and persistence
 
@@ -249,6 +330,6 @@ roll back already saved messages or filter changes.
 The [embedded prompt](../internal/adapters/openai/prompts/system.txt) guides model
 wording and tool use; Go code enforces validation and activation permission.
 Replies retain paragraph breaks; the application does not rewrite model prose.
-Notification delivery is not implemented.
+Notifications are delivered independently of dialogue turns.
 
 See [README](../README.md) for setup, settings, commands, checks and runtime limits.

@@ -68,14 +68,18 @@ type Subscription struct {
 }
 
 type Notification struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	ListingID      uuid.UUID
-	TelegramID     string
-	URL            string
-	FilterSnapshot ApartmentFilter
-	Text           string
-	CreatedAt      time.Time
-	ExpiresAt      time.Time
-	Status         string
+	ID               uuid.UUID
+	Kind             string
+	SourceMessageID  uuid.UUID
+	AcceptanceStatus string
+	AcceptanceReason string
+	UserID           uuid.UUID
+	ListingID        uuid.UUID
+	TelegramID       string
+	URL              string
+	FilterSnapshot   ApartmentFilter
+	Text             string
+	CreatedAt        time.Time
+	ExpiresAt        time.Time
+	Status           string
 }

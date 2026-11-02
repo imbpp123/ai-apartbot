@@ -59,3 +59,18 @@ func TestSourceChatConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestAcceptanceChatConfig(t *testing.T) {
+	for _, raw := range []string{"", "https://t.me/+test_hash_123456789", "not-a-private-invite"} {
+		config, err := loadAccountConfig(func(key string) string {
+			return map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_ACCEPTANCE_CHAT": raw}[key]
+		})
+		if raw == "not-a-private-invite" {
+			if err == nil {
+				t.Fatal("invalid test source was accepted")
+			}
+		} else if err != nil || config.AcceptanceChat != raw {
+			t.Fatal("acceptance configuration was lost", err)
+		}
+	}
+}

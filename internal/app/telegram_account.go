@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"apartbot/internal/adapters/telegramaccount"
 )
 
 type AccountConfig struct {
-	APIID       int
-	APIHash     string
-	SessionPath string
-	SourceChats string
+	APIID          int
+	APIHash        string
+	SessionPath    string
+	SourceChats    string
+	AcceptanceChat string
 }
 
 func loadAccountConfig(getenv func(string) string) (AccountConfig, error) {
@@ -33,7 +36,7 @@ func loadAccountConfig(getenv func(string) string) (AccountConfig, error) {
 	if sources == "" {
 		sources = "BerlinFlatsBot"
 	}
-	config := AccountConfig{APIID: id, APIHash: hash, SessionPath: path, SourceChats: sources}
+	config := AccountConfig{APIID: id, APIHash: hash, SessionPath: path, SourceChats: sources, AcceptanceChat: strings.TrimSpace(getenv("TELEGRAM_ACCEPTANCE_CHAT"))}
 	if err := config.validate(); err != nil {
 		return AccountConfig{}, err
 	}
@@ -49,6 +52,9 @@ func (c AccountConfig) validate() error {
 	}
 	if strings.TrimSpace(c.SessionPath) == "" {
 		return fmt.Errorf("TELEGRAM_SESSION_PATH must not be empty")
+	}
+	if _, err := telegramaccount.AcceptanceInviteHash(c.AcceptanceChat); err != nil {
+		return err
 	}
 	for _, name := range strings.Split(c.SourceChats, ",") {
 		name = strings.TrimPrefix(strings.TrimSpace(name), "@")

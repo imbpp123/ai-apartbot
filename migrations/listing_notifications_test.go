@@ -15,7 +15,7 @@ func TestListingNotificationsMigrationPreservesFilters(t *testing.T) {
 	userID, filterID := uuid.NewString(), uuid.NewString()
 	d.exec(t, "INSERT INTO users (id, telegram_id) VALUES ($1, '42')", userID)
 	d.exec(t, "INSERT INTO filters (id, user_id, state, rooms_min, rooms_max) VALUES ($1, $2, 'active', 2, 2)", filterID, userID)
-	if _, err := provider.Up(d.ctx); err != nil {
+	if _, err := provider.UpTo(d.ctx, 13); err != nil {
 		t.Fatal(err)
 	}
 	var id, language string

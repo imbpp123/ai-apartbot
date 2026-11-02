@@ -49,6 +49,7 @@ func TestSourcePipelineMatchesAfterParsingFailure(t *testing.T) {
 		pipeline := sourcePipeline{
 			service.NewListingProcessor(pipelineListingStore{parseErr, &steps}, map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}, random),
 			service.NewMatchingProcessor(pipelineMatchingStore{matchErr, &steps}, random),
+			nil,
 		}
 		err := pipeline.Process(t.Context(), "BerlinFlatsBot", 7, "user:42")
 		if !reflect.DeepEqual(steps, []string{"parse", "match"}) || fail && (!errors.Is(err, parseErr) || !errors.Is(err, matchErr)) || !fail && err != nil {

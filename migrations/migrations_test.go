@@ -97,7 +97,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
-	if err != nil || len(results) != 13 {
+	if err != nil || len(results) != 15 {
 		t.Fatalf("apply migrations: results %v, error %v", results, err)
 	}
 
@@ -116,7 +116,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 
 	statuses, err := provider.Status(d.ctx)
-	if err != nil || len(statuses) != 13 {
+	if err != nil || len(statuses) != 15 {
 		t.Fatalf("status: %v, error %v", statuses, err)
 	}
 
@@ -126,7 +126,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		}
 	}
 
-	for version := int64(13); version > 0; version-- {
+	for version := int64(15); version > 0; version-- {
 		result, err := provider.Down(d.ctx)
 		if err != nil || result.Source.Version != version {
 			t.Fatalf("rollback %d: result %v, error %v", version, result, err)
@@ -144,7 +144,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected empty rollback error: %v", err)
 	}
 
-	if results, err := provider.Up(d.ctx); err != nil || len(results) != 13 {
+	if results, err := provider.Up(d.ctx); err != nil || len(results) != 15 {
 		t.Fatalf("apply after rollback: results %v, error %v", results, err)
 	}
 }

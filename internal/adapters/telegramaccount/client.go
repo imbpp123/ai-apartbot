@@ -37,13 +37,18 @@ func (a authenticator) Password(ctx context.Context) (string, error) {
 }
 
 type Client struct {
-	apiID       int
-	apiHash     string
-	sessionPath string
-	prompt      prompt
-	sources     []string
-	store       SourceStore
-	processor   SourceProcessor
+	apiID            int
+	apiHash          string
+	sessionPath      string
+	prompt           prompt
+	sources          []string
+	store            SourceStore
+	processor        SourceProcessor
+	acceptanceInvite string
+}
+
+func (c *Client) ConfigureAcceptance(invite string) {
+	c.acceptanceInvite = invite
 }
 
 func New(apiID int, apiHash, sessionPath string, sources []string, store SourceStore, processor SourceProcessor) *Client {
@@ -64,6 +69,9 @@ func (c *Client) Run(ctx context.Context) error {
 		return c.connect(ctx, client.Auth(), client.API())
 	})
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if errors.Is(err, errAcceptanceSource) {
 		return err
 	}
 	if rpc, ok := tgerr.As(err); ok {
@@ -95,7 +103,7 @@ func (c *Client) connect(ctx context.Context, account accountAuth, api sourceAPI
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return readSources(ctx, api, c.store, c.processor, status.User.ID, c.sources)
+	return readSources(ctx, api, c.store, c.processor, status.User.ID, c.sources, c.acceptanceInvite)
 }
 
 func prepareSession(path string) error {

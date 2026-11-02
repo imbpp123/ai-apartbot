@@ -3,6 +3,7 @@ package service
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"apartbot/internal/domain"
 )
@@ -33,5 +34,23 @@ func TestNotificationText(t *testing.T) {
 		if strings.Count(got, "\n") != 7 {
 			t.Fatalf("%s: unexpected warning or line break: %q", tc.language, got)
 		}
+	}
+}
+
+func TestCompactNotificationPreservesLinkAndWarnings(t *testing.T) {
+	listing := domain.Listing{RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Address: strings.Repeat("😀", 4096),
+		URL: "https://example.com/1", Paywall: true, ExchangeRequired: true}
+	text, err := compactNotification(listing, "en")
+	if err != nil || !utf8.ValidString(text) || notificationUnits(text) > 4096 || !strings.HasSuffix(text, listing.URL) ||
+		!strings.Contains(text, "Paid provider account required") || !strings.Contains(text, "Apartment exchange required") || !strings.Contains(text, "…") {
+		t.Fatal("compact notification lost data or exceeded the limit", err)
+	}
+	listing.Address = "Mitte, Berlin"
+	if text, err := compactNotification(listing, "en"); err != nil || text != formatNotification(listing, "en") {
+		t.Fatal("short notification changed", err)
+	}
+	listing.URL = strings.Repeat("x", 4097)
+	if _, err := compactNotification(listing, "en"); err == nil {
+		t.Fatal("oversized link was silently cut")
 	}
 }

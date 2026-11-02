@@ -330,7 +330,7 @@ func TestMultipleSourceReaders(t *testing.T) {
 	api := &multipleSourceAPI{started: make(chan int64, 3)}
 	done := make(chan error, 1)
 	go func() {
-		done <- readSources(ctx, api, &sourceStoreStub{}, nil, 7, []string{"first", "alias", "second"})
+		done <- readSources(ctx, api, &sourceStoreStub{}, nil, 7, []string{"first", "alias", "second"}, "")
 	}()
 	seen := make(map[int64]bool)
 	for range 2 {
@@ -349,7 +349,7 @@ func TestMultipleSourceReaders(t *testing.T) {
 
 func TestSourceResolutionFailureStartsNoReaders(t *testing.T) {
 	api := &multipleSourceAPI{started: make(chan int64, 2)}
-	if err := readSources(t.Context(), api, &sourceStoreStub{}, nil, 7, []string{"first", "missing"}); err == nil || len(api.started) != 0 {
+	if err := readSources(t.Context(), api, &sourceStoreStub{}, nil, 7, []string{"first", "missing"}, ""); err == nil || len(api.started) != 0 {
 		t.Fatal("source resolution failure started partial readers", err)
 	}
 }
@@ -386,4 +386,12 @@ func TestSourceCycleProcessesStoredBacklog(t *testing.T) {
 			t.Fatal("processor error was lost", err)
 		}
 	}
+}
+
+func (s *sourceAPIStub) MessagesCheckChatInvite(context.Context, string) (tg.ChatInviteClass, error) {
+	return nil, s.err
+}
+
+func (a *multipleSourceAPI) MessagesCheckChatInvite(context.Context, string) (tg.ChatInviteClass, error) {
+	return nil, nil
 }

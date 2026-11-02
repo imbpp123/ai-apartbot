@@ -64,30 +64,9 @@ func (p *ListingProcessor) Process(ctx context.Context, name string, accountID i
 			if !message.IsFresh(p.now()) {
 				continue
 			}
-			listing, parseErr := parser.Parse(message)
-			if parseErr == nil {
-				parseErr = listing.Validate()
-			}
-			resultID, err := uuid.NewRandomFromReader(p.random)
+			result, err := prepareListingResult(message, name, parser, p.random)
 			if err != nil {
-				return fmt.Errorf("generate listing parse result ID: %w", err)
-			}
-			result := domain.ListingParseResult{ID: resultID, SourceMessageID: message.ID, Parser: name, Version: parser.Version(), Status: "parsed"}
-			if errors.Is(parseErr, domain.ErrNotListing) {
-				result.Status, result.ReasonCode, result.Reason = "ignored", "not_listing", "known source bot service message"
-			} else if parseErr != nil {
-				result.Status, result.ReasonCode, result.Reason = "review", "invalid_listing", "parser returned an invalid listing"
-				var failure *domain.ListingParseError
-				if errors.As(parseErr, &failure) {
-					result.ReasonCode, result.Reason = failure.Code, failure.Reason
-				}
-			} else {
-				listing.ID, err = uuid.NewRandomFromReader(p.random)
-				if err != nil {
-					return fmt.Errorf("generate listing ID: %w", err)
-				}
-				listing.SourceMessageID = message.ID
-				result.Listing = &listing
+				return err
 			}
 			if err := p.store.SaveResult(ctx, result); err != nil {
 				return err
@@ -98,4 +77,33 @@ func (p *ListingProcessor) Process(ctx context.Context, name string, accountID i
 		}
 	}
 	return ctx.Err()
+}
+
+func prepareListingResult(message domain.SourceMessage, name string, parser ListingParser, random io.Reader) (domain.ListingParseResult, error) {
+	listing, parseErr := parser.Parse(message)
+	if parseErr == nil {
+		parseErr = listing.Validate()
+	}
+	resultID, err := uuid.NewRandomFromReader(random)
+	if err != nil {
+		return domain.ListingParseResult{}, fmt.Errorf("generate listing parse result ID: %w", err)
+	}
+	result := domain.ListingParseResult{ID: resultID, SourceMessageID: message.ID, Parser: name, Version: parser.Version(), Status: "parsed"}
+	if errors.Is(parseErr, domain.ErrNotListing) {
+		result.Status, result.ReasonCode, result.Reason = "ignored", "not_listing", "known source bot service message"
+	} else if parseErr != nil {
+		result.Status, result.ReasonCode, result.Reason = "review", "invalid_listing", "parser returned an invalid listing"
+		var failure *domain.ListingParseError
+		if errors.As(parseErr, &failure) {
+			result.ReasonCode, result.Reason = failure.Code, failure.Reason
+		}
+	} else {
+		listing.ID, err = uuid.NewRandomFromReader(random)
+		if err != nil {
+			return domain.ListingParseResult{}, fmt.Errorf("generate listing ID: %w", err)
+		}
+		listing.SourceMessageID = message.ID
+		result.Listing = &listing
+	}
+	return result, nil
 }

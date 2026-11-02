@@ -40,7 +40,8 @@ func (r *PostgresUserRepository) RegisterTelegram(ctx context.Context, candidate
 	err := r.db.QueryRow(ctx, `
 		INSERT INTO users (id, telegram_id) VALUES ($1, $2)
 		ON CONFLICT (telegram_id) WHERE telegram_id IS NOT NULL AND telegram_id <> ''
-		DO UPDATE SET telegram_id = EXCLUDED.telegram_id
+		DO UPDATE SET telegram_id = EXCLUDED.telegram_id, telegram_delivery_blocked = false,
+		telegram_delivery_epoch = users.telegram_delivery_epoch + 1
 		RETURNING id, telegram_id`, candidate.ID.String(), candidate.TelegramID).Scan(&user.ID, &user.TelegramID)
 	if err != nil {
 		return domain.User{}, fmt.Errorf("register Telegram user: %w", err)

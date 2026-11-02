@@ -55,10 +55,12 @@ func (c *clientStub) SendMessage(_ context.Context, params *bot.SendMessageParam
 	if len(c.errors) > 0 {
 		err := c.errors[0]
 		c.errors = c.errors[1:]
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	return &models.Message{}, nil
+	return &models.Message{ID: 123}, nil
 }
 
 func (c *clientStub) texts() string {
