@@ -1,7 +1,10 @@
 # Release deployment
 
 All scripts and configuration are in this repository. See [server setup](server-setup.md)
-for the empty database and private application settings.
+for the empty database and private paths, and [configuration](configuration.md) for
+environment values. The application uses Linux host networking with native PostgreSQL,
+a read-only filesystem and its persistent session bind mount. Logs rotate at 10 MB
+with three files. No application port is published.
 
 ## Runner setup
 
@@ -75,7 +78,42 @@ failures stop the new container and retain the last successful deployment record
 Review the failure before retrying; records describe the last successful release,
 not a guarantee that it is still running.
 
-## Rollback and first start
+## First release session
+
+The production database starts empty. An existing Telegram authorization file is
+separate from database data and can be transferred before publishing:
+
+1. Fully stop the old local application and any tool using that session.
+2. Transfer only its configured session file through SSH to
+   `/srv/wohnzilla/telegram/account.json`, with UID/GID `65532:65532` and mode `0600`.
+   Keep the existing directory owner-only. Refuse an unexpected destination file.
+3. Compare checksums without printing the contents; retain the same Telegram API
+   credentials. Never commit the session or place it in an image or Actions artifact.
+4. Keep the local copy inactive. Development and test messages need an independently
+   authorized session or Telegram app; the transferred key cannot be used in parallel.
+
+Publish the stable release only after transfer. The deployment helper creates the
+schema with up migrations, then the application verifies Telegram authorization.
+No staging records are imported and no pre-release application run is needed.
+
+If Telegram has revoked the session, deployment stops the failed container.
+An administrator can authorize interactively using that already-pulled release:
+
+```sh
+sudo env WOHNZILLA_IMAGE='ghcr.io/imbpp123/wohnzilla@sha256:<digest>' \
+  WOHNZILLA_ENV_FILE=/etc/wohnzilla/production.env \
+  WOHNZILLA_SESSION_DIR=/srv/wohnzilla/telegram \
+  docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml \
+  run --rm --no-deps application
+```
+
+Stop this interactive process before retrying only the failed deployment job at
+the same version/commit/digest. Do not move the existing tag to different code.
+Code fixes require a new patch release. Check both client readiness messages,
+source/acceptance access, deployed metadata and actual bot dialogue; a session
+file's existence alone does not prove authorization.
+
+## Rollback
 
 Rollback is explicit and runs no migrations:
 
@@ -88,11 +126,24 @@ recorded migration versions exactly match the current database. It retains the
 highest successful version so a delayed automatic deployment cannot undo a newer
 release. There are no database backups or automatic down migrations.
 
-Before the first release deployment, create the personal Telegram session on
-oneapp interactively using the reviewed release image, then stop that interactive
-process and any local production-token instance. Do not copy staging database
-data. First deployment, real Telegram dialogue and production Sentry verification
-are separate acceptance checks; fixture tests do not prove live Telegram access.
+There is no previous application image to roll back to on the first release.
+Inspect the failure and retry deliberately; do not reset production data.
+
+## Operations
+
+Read the deployed digest from the private deployment record. For operator Compose
+commands, set `WOHNZILLA_IMAGE` to that digest and use the private paths shown above
+with project `wohnzilla` and `/opt/wohnzilla/compose.production.yaml`.
+
+```sh
+docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml ps
+docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml logs --tail 100 application
+docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml restart application
+```
+
+Run these as the server administrator with root access to the private configuration.
+Do not run `up` from a different project name or start a second token/session owner.
+Manual restart reuses authorization and data; application updates go through releases.
 
 ## Verification
 
