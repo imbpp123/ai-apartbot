@@ -8,7 +8,8 @@ services:
     security_opt: [no-new-privileges:true]
     stop_grace_period: 30s
     env_file:
-      - ${WOHNZILLA_ENV_FILE:?Set WOHNZILLA_ENV_FILE to the private environment file}
+      - path: ${WOHNZILLA_ENV_FILE:?Set WOHNZILLA_ENV_FILE to the private environment file}
+        format: raw
     environment:
       TELEGRAM_SESSION_PATH: /var/lib/wohnzilla/telegram/account.json
     volumes:
