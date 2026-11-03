@@ -34,6 +34,9 @@ class FakeDatabase:
     def provision(self, password, state):
         self.passwords.append(password)
 
+    def check_hba(self, directory):
+        pass
+
     def install_hba(self, directory):
         self.hba_installed = True
 
@@ -134,6 +137,45 @@ class PreparationTests(unittest.TestCase):
 
     def test_sql_string_quotes_special_characters(self):
         self.assertEqual(setup.sql_string("a'b\\c$"), "'a''b\\c$'")
+
+    def test_unicode_separators_survive_environment_round_trip(self):
+        source = settings()
+        source["OPENAI_API_KEY"] = "left\u2028middle\u0085right"
+        values = setup.production_values(source, "password")
+        self.assertEqual(setup.parse_environment(setup.environment_text(values)), values)
+
+    def test_hba_conflict_is_rejected_before_database_or_file_changes(self):
+        class ConflictingDatabase(FakeDatabase):
+            def check_hba(self, directory):
+                raise setup.SetupError("Conflicting authentication rules")
+
+            def install_hba(self, directory):
+                self.check_hba(directory)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ["etc", "srv", "opt"]:
+                (root / name).mkdir()
+            database = ConflictingDatabase()
+            with self.assertRaises(setup.SetupError):
+                setup.prepare(settings(), root, database, session_owner=(os.getuid(), os.getgid()))
+            self.assertEqual(database.passwords, [])
+            self.assertFalse((root / "etc/wohnzilla").exists())
+
+    def test_matching_hba_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = root / "original.conf"
+            original.write_text(setup.HBA_BLOCK)
+            link = root / "pg_hba.conf"
+            link.symlink_to(original)
+
+            class LinkedDatabase(setup.Postgres):
+                def query(self, sql):
+                    return str(link)
+
+            with self.assertRaises(setup.SetupError):
+                LinkedDatabase().install_hba(root)
 
     def test_database_failure_retains_credentials_for_retry(self):
         class FailingDatabase(FakeDatabase):

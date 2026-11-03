@@ -67,7 +67,7 @@ def environment_text(values):
 
 def parse_environment(text):
     values = {}
-    for line in text.splitlines():
+    for line in text.split("\n"):
         if not line or line.startswith("#"):
             continue
         key, separator, value = line.partition("=")
@@ -192,18 +192,26 @@ SELECT json_build_object(
         if result.returncode or result.stdout.strip() != "wohnzilla":
             raise SetupError("Wohnzilla database login failed; credentials were not changed")
 
-    def install_hba(self, directory):
+    def check_hba(self, directory):
         path = Path(self.query("SHOW hba_file;"))
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise SetupError("PostgreSQL authentication file must be a regular file")
         original = path.read_text()
         proposed = hba_text(original)
+        snapshot = directory / "pg_hba.before-wohnzilla.conf"
+        if proposed != original and (snapshot.exists() or snapshot.is_symlink()):
+            raise SetupError("An earlier authentication snapshot exists; review the current file")
+        if self.query("SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL;") != "0":
+            raise SetupError("PostgreSQL access rules contain errors")
+        return path, original, proposed
+
+    def install_hba(self, directory):
+        path, original, proposed = self.check_hba(directory)
         if proposed == original:
             return
         if path.is_symlink() or path.read_text() != original:
             raise SetupError("PostgreSQL access file changed during preparation")
-        backup = directory / "pg_hba.before-wohnzilla.conf"
-        if backup.exists():
-            raise SetupError("An earlier authentication backup exists; review the current file")
-        write_private(backup, original)
+        write_private(directory / "pg_hba.before-wohnzilla.conf", original)
         replace_hba(path, proposed)
         try:
             if self.query("SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL;") != "0":
@@ -225,6 +233,7 @@ def prepare(source, root=Path("/"), database=None, session_owner=(65532, 65532))
     database = database or Postgres()
     state = database.inspect()
     validate_database_state(state, managed=existing is not None)
+    database.check_hba(directory)
     password = secrets.token_urlsafe(48)
     if existing is not None:
         match = re.fullmatch(r"postgresql://wohnzilla:([^@]+)@127\.0\.0\.1:5432/wohnzilla\?sslmode=disable", existing.get("DATABASE_URL", ""))
