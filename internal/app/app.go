@@ -14,6 +14,7 @@ import (
 
 	"apartbot/internal/adapters/telegramaccount"
 	"apartbot/internal/adapters/telegrambot"
+	"apartbot/internal/observability"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
@@ -79,6 +80,7 @@ func (a Application) Run(ctx context.Context) error {
 	group, runCtx := errgroup.WithContext(ctx)
 	for _, client := range []runner{a.telegram, a.account} {
 		group.Go(func() error {
+			defer observability.Recover()
 			err := client.Run(runCtx)
 			if err == nil && runCtx.Err() == nil {
 				return fmt.Errorf("a Telegram client stopped unexpectedly")

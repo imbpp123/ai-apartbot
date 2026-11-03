@@ -123,6 +123,8 @@ Optional settings:
 | `APARTBOT_MAX_MODEL_ROUNDS` | `8` | Model requests per user message |
 | `APARTBOT_MAX_CONCURRENT_TURNS` | `4` | Chat turns running at once |
 | `APARTBOT_USER_QUEUE_SIZE` | `16` | Waiting messages per user |
+| `SENTRY_DSN` | unset | Optional error monitoring; empty disables it |
+| `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification`; checked when monitoring is enabled |
 
 Integer limits must be positive, except retries may be zero. Values are trimmed;
 empty optional values use defaults. Invalid configuration stops startup.
@@ -467,6 +469,34 @@ Blocked chats require `/start` to resume; the blocked state survives restarts.
 Logs go to stderr through `slog`, with timestamps and levels. `Telegram bot ready;
 starting long polling` means startup checks passed. Runtime errors omit message
 text and credentials. Ctrl+C or SIGTERM stops the bot.
+
+## Sentry error monitoring
+
+Set `SENTRY_DSN` from the `wohnzilla` project in the `botskynet` organization and
+set `SENTRY_ENVIRONMENT=production` in the server environment file. Keep the DSN
+outside Git. Empty DSN disables monitoring. Invalid explicit monitoring settings
+stop startup with a safe configuration error. Help and version bypass monitoring.
+
+The bot sends error-level logs and panics from application-owned goroutines and
+transport callbacks. Info and warning logs stay local. The release name is
+`wohnzilla@<build version>`, with the build commit in a separate tag. Shutdown and
+panic delivery wait up to five seconds for sending. Normal sends use the SDK queue;
+delivery cannot be guaranteed if Sentry or the network is unavailable.
+
+Events contain a fixed operation name and source file, function and line. They
+exclude raw error and panic values, messages, chat/user identifiers, arbitrary log
+fields, requests, breadcrumbs, attachments, local variables and absolute paths.
+This keeps private data out of telemetry; use local logs for additional diagnostic
+details. AI tracing, conversation capture and general log export are not enabled.
+Panics remain fatal. Recovery cannot intercept dependency-owned goroutines without
+a boundary, runtime fatal errors or forced process kills.
+
+For a safe end-to-end check, run the built image with only the Sentry settings and
+`SENTRY_ENVIRONMENT=verification`. Its missing Telegram configuration produces a
+`configuration failed` event through normal startup, then exits with code 1. It
+does not start Telegram or OpenAI clients. Use a separate build version for this
+check. CI unit tests use an in-memory transport and do not send real events.
+Production event and deployment registration checks happen during the first deploy.
 
 ## Development checks
 

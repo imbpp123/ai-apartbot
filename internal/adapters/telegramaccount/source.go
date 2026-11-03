@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"apartbot/internal/domain"
+	"apartbot/internal/observability"
 )
 
 type SourceStore interface {
@@ -76,7 +77,10 @@ func readSources(ctx context.Context, api sourceAPI, store SourceStore, processo
 	}
 	group, runCtx := errgroup.WithContext(ctx)
 	for _, reader := range readers {
-		group.Go(func() error { return reader.run(runCtx) })
+		group.Go(func() error {
+			defer observability.Recover()
+			return reader.run(runCtx)
+		})
 	}
 	return group.Wait()
 }

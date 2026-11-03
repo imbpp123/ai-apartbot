@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/term"
+
+	"apartbot/internal/observability"
 )
 
 type terminalPrompt struct {
@@ -40,6 +42,7 @@ func (p terminalPrompt) Read(ctx context.Context, label string, secret bool) (st
 	done := make(chan result, 1)
 	// Only this process reads stdin. On cancellation the application exits.
 	go func() {
+		defer observability.Recover()
 		if secret {
 			value, err := terminal.ReadPassword(label)
 			done <- result{value: value, err: err}

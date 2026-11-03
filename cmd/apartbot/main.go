@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"apartbot/internal/app"
+	"apartbot/internal/observability"
 )
 
 const usage = "Usage: apartbot [telegram] [--version]"
@@ -88,6 +89,14 @@ func (c command) run(ctx context.Context, args []string, getenv func(string) str
 		_, _ = fmt.Fprintf(output, "apartbot %s (%s)\n", version, commit)
 		return 0
 	}
+	stopMonitoring, err := observability.Setup(observability.Config{
+		DSN: getenv("SENTRY_DSN"), Environment: getenv("SENTRY_ENVIRONMENT"), Version: version, Commit: commit,
+	})
+	if err != nil {
+		slog.Error("monitoring configuration failed", "error", err)
+		return 1
+	}
+	defer stopMonitoring()
 
 	slog.Info("starting apartbot", "version", version, "commit", commit)
 
