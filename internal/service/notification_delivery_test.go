@@ -62,25 +62,41 @@ type notificationSenderStub struct {
 	messageID   int
 	calls       int
 	text        string
+	links       []NotificationLink
 	before      func()
 	skipPrepare bool
 	deadline    time.Time
 }
 
-func (s *notificationSenderStub) SendNotification(ctx context.Context, _ string, prepare func(context.Context) (string, error)) (int, error) {
+func (s *notificationSenderStub) SendNotification(ctx context.Context, _ string, prepare func(context.Context) (NotificationMessage, error)) (int, error) {
 	s.deadline, _ = ctx.Deadline()
 	if s.before != nil {
 		s.before()
 	}
 	if !s.skipPrepare {
-		text, err := prepare(ctx)
+		message, err := prepare(ctx)
 		if err != nil {
 			return 0, err
 		}
-		s.text = text
+		s.text, s.links = message.Text, message.Links
 	}
 	s.calls++
 	return s.messageID, s.err
+}
+
+func TestDeliveryRefreshesLinksAfterWaiting(t *testing.T) {
+	p, store, sender, _ := deliveryFixture()
+	sender.before = func() {
+		store.state.Listing.Address = "Pankow, Berlin"
+		store.state.Filter.NotificationLanguage = "de"
+	}
+	if _, err := p.ProcessOne(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.links) != 2 || sender.links[0].Text != "Anzeige öffnen" || sender.links[0].URL != "https://example.com/1" ||
+		sender.links[1].URL != "https://www.google.com/maps/search/?api=1&query=Pankow%2C+Berlin" {
+		t.Fatal("notification links used old listing data or language", sender.links)
+	}
 }
 
 func deliveryFixture() (*NotificationDelivery, *deliveryStoreStub, *notificationSenderStub, time.Time) {

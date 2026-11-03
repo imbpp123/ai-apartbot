@@ -23,16 +23,16 @@ type deliverySenderStub struct {
 	afterPrepare func()
 }
 
-func (s *deliverySenderStub) SendNotification(ctx context.Context, _ string, prepare func(context.Context) (string, error)) (int, error) {
+func (s *deliverySenderStub) SendNotification(ctx context.Context, _ string, prepare func(context.Context) (service.NotificationMessage, error)) (int, error) {
 	if s.before != nil {
 		s.before()
 	}
-	text, err := prepare(ctx)
+	message, err := prepare(ctx)
 	if err != nil {
 		return 0, err
 	}
 	s.calls++
-	s.text = text
+	s.text = message.Text
 	if s.afterPrepare != nil {
 		s.afterPrepare()
 	}

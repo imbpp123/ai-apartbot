@@ -22,15 +22,15 @@ type acceptanceSenderStub struct {
 	texts []string
 }
 
-func (s *acceptanceSenderStub) SendNotification(ctx context.Context, recipient string, prepare func(context.Context) (string, error)) (int, error) {
+func (s *acceptanceSenderStub) SendNotification(ctx context.Context, recipient string, prepare func(context.Context) (service.NotificationMessage, error)) (int, error) {
 	if recipient != "7" {
 		return 0, fmt.Errorf("acceptance report reached another recipient")
 	}
-	text, err := prepare(ctx)
+	message, err := prepare(ctx)
 	if err != nil {
 		return 0, err
 	}
-	s.texts = append(s.texts, text)
+	s.texts = append(s.texts, message.Text)
 	return len(s.texts), nil
 }
 

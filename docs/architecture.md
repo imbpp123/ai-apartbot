@@ -94,6 +94,8 @@ The worker claims one due row, ordered by expiry/creation, using a fresh UUID an
 It rechecks current state after waiting for the shared sender, then releases database
 locks before contacting Telegram. Request timeout is ten seconds and bounded by
 claim/source expiry. The shared sender serializes chats and coordinates cooldowns.
+The service rebuilds URL actions from the rechecked listing and language; the
+Telegram adapter renders them as inline buttons. Actions are not stored separately.
 
 States are pending, sending, sent, expired, cancelled and failed. After a confirmed
 send, only saving its result retries; shutdown allows five seconds for that write.

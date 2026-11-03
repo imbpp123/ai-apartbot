@@ -23,7 +23,7 @@ type NotificationDeliveryStore interface {
 }
 
 type NotificationSender interface {
-	SendNotification(context.Context, string, func(context.Context) (string, error)) (int, error)
+	SendNotification(context.Context, string, func(context.Context) (NotificationMessage, error)) (int, error)
 }
 
 type DeliveryError struct {
@@ -90,17 +90,26 @@ func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
 		deadline = delivery.LeaseUntil
 	}
 	sendCtx, cancel := context.WithDeadline(ctx, deadline)
-	messageID, sendErr := p.sender.SendNotification(sendCtx, delivery.TelegramID, func(ctx context.Context) (string, error) {
+	messageID, sendErr := p.sender.SendNotification(sendCtx, delivery.TelegramID, func(ctx context.Context) (NotificationMessage, error) {
 		now := p.now()
+		var links []NotificationLink
 		fresh, err := p.store.Prepare(ctx, delivery, now, now.Add(notificationLease), func(state domain.DeliveryState) (domain.Notification, error) {
-			return prepareDelivery(state, p.now())
+			notification, err := prepareDelivery(state, p.now())
+			if err == nil && state.ParseStatus == "parsed" {
+				language := notification.FilterSnapshot.NotificationLanguage
+				if notification.Kind == "acceptance" {
+					language = "ru"
+				}
+				links = notificationLinks(state.Listing, language)
+			}
+			return notification, err
 		})
 		if err != nil {
 			prepareErr = err
-			return "", err
+			return NotificationMessage{}, err
 		}
 		delivery, attempted = fresh, true
-		return fresh.Text, nil
+		return NotificationMessage{Text: fresh.Text, Links: links}, nil
 	})
 	cancel()
 

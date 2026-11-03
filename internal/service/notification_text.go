@@ -2,10 +2,22 @@ package service
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"apartbot/internal/domain"
 )
+
+type NotificationMessage struct {
+	Text  string
+	Links []NotificationLink
+}
+
+type NotificationLink struct {
+	Text string
+	URL  string
+}
 
 type notificationLabels struct {
 	title, period, long, short string
@@ -76,4 +88,29 @@ func notificationUnits(text string) int {
 		}
 	}
 	return units
+}
+
+func notificationLinks(listing domain.Listing, language string) []NotificationLink {
+	if strings.TrimSpace(listing.URL) == "" {
+		return nil
+	}
+
+	label := "Open listing"
+	switch language {
+	case "ru":
+		label = "Открыть объявление"
+	case "de":
+		label = "Anzeige öffnen"
+	}
+	links := []NotificationLink{{Text: label, URL: listing.URL}}
+	address := strings.TrimSpace(listing.Address)
+	if address == "" {
+		return links
+	}
+
+	mapsURL := "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(address)
+	if len(mapsURL) <= 2048 {
+		links = append(links, NotificationLink{Text: "Google Maps", URL: mapsURL})
+	}
+	return links
 }
