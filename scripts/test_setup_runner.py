@@ -34,7 +34,7 @@ class RunnerSetupTests(unittest.TestCase):
             with self.assertRaises(setup_runner.SetupError):
                 setup_runner.verify_download(path,'0'*64)
 
-    def test_archive_traversal_and_links_are_refused(self):
+    def test_archive_traversal_and_external_links_are_refused(self):
         for name,kind in [('../outside',tarfile.REGTYPE),('/outside',tarfile.REGTYPE),('link',tarfile.SYMTYPE)]:
             with self.subTest(name=name),tempfile.TemporaryDirectory() as temporary:
                 root=Path(temporary)
@@ -47,6 +47,22 @@ class RunnerSetupTests(unittest.TestCase):
                 with self.assertRaises(setup_runner.SetupError):
                     setup_runner.extract(archive,root/'install')
                 self.assertFalse((root/'install').exists())
+
+    def test_official_style_relative_links_to_internal_files_are_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            archive=root/'fixture.tar'
+            with tarfile.open(archive,'w') as output:
+                item=tarfile.TarInfo('externals/node24/lib/npm.js')
+                item.size=7
+                output.addfile(item,io.BytesIO(b'fixture'))
+                link=tarfile.TarInfo('externals/node24/bin/npm')
+                link.type=tarfile.SYMTYPE
+                link.linkname='../lib/npm.js'
+                output.addfile(link)
+            setup_runner.extract(archive,root/'install')
+            self.assertTrue((root/'install/externals/node24/bin/npm').is_symlink())
+            self.assertEqual((root/'install/externals/node24/bin/npm').read_bytes(),b'fixture')
 
     def test_existing_runner_must_match_repository_and_name(self):
         with tempfile.TemporaryDirectory() as temporary:

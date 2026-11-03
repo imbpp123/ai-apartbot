@@ -55,12 +55,31 @@ def verify_download(path,expected):
 
 def extract(path,directory):
     with tarfile.open(path) as archive:
-        for member in archive.getmembers():
+        members = archive.getmembers()
+        for member in members:
             parts = Path(member.name).parts
-            if Path(member.name).is_absolute() or '..' in parts or not (member.isfile() or member.isdir()):
+            if Path(member.name).is_absolute() or '..' in parts or not (member.isfile() or member.isdir() or member.issym()):
                 raise SetupError('Runner archive contains unsafe entries')
+            if member.issym():
+                target = Path(os.path.normpath(str(Path(member.name).parent/member.linkname)))
+                if Path(member.linkname).is_absolute() or '..' in target.parts:
+                    raise SetupError('Runner archive link escapes its directory')
         directory.mkdir(mode=0o755)
-        archive.extractall(directory)
+        archive.extractall(directory,members=[member for member in members if not member.issym()])
+        for member in members:
+            if not member.issym():
+                continue
+            link = directory/member.name
+            target = (link.parent/member.linkname).resolve()
+            try:
+                target.relative_to(directory.resolve())
+                link.parent.resolve().relative_to(directory.resolve())
+            except ValueError:
+                raise SetupError('Runner archive link escapes its directory') from None
+            if not target.is_file() or link.exists() or link.is_symlink():
+                raise SetupError('Runner archive links must point to existing internal files')
+            link.parent.mkdir(parents=True,exist_ok=True)
+            link.symlink_to(member.linkname)
 
 
 def check_identity(path):
