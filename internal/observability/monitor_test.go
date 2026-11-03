@@ -253,3 +253,27 @@ func TestLocalLogFailureStillCaptures(t *testing.T) {
 		t.Fatal("log failure lost the error event", err)
 	}
 }
+
+func TestRootPanicFlushesOnceAndRestoresState(t *testing.T) {
+	previousLogger, previousClient := slog.Default(), sentry.CurrentHub().Client()
+	transport := &testTransport{}
+	stop, err := setup(testConfig(), transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := errors.New("private-secret")
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		func() {
+			defer stop()
+			panic(value)
+		}()
+	}()
+	if recovered != value || len(transport.events) != 1 || transport.flushes != 1 || !transport.closed {
+		t.Fatalf("root panic lifecycle: events %d, flushes %d, closed %v", len(transport.events), transport.flushes, transport.closed)
+	}
+	if slog.Default() != previousLogger || sentry.CurrentHub().Client() != previousClient {
+		t.Fatal("panic shutdown did not restore global state")
+	}
+}

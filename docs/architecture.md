@@ -27,7 +27,8 @@ Tests live beside the code they cover.
 
 The bot command initializes optional Sentry monitoring after help/version parsing
 and before application configuration. The release comes from the embedded build
-version; the commit is a separate tag. Monitoring observes error-level slog records
+version; the commit is a separate tag. The command defers the returned cleanup
+directly, so a root panic is captured with one flush. Monitoring observes error-level slog records
 without changing local log output. It does not receive domain entities or messages.
 
 Every new application-owned goroutine and callback entered by a transport must

@@ -97,7 +97,6 @@ func (c command) run(ctx context.Context, args []string, getenv func(string) str
 		return 1
 	}
 	defer stopMonitoring()
-	defer observability.Recover()
 
 	slog.Info("starting apartbot", "version", version, "commit", commit)
 

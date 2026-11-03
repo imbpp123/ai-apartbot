@@ -18,6 +18,7 @@ type Config struct {
 	Commit      string
 }
 
+// Defer the returned function directly to capture root panics and close monitoring.
 func Setup(config Config) (func(), error) {
 	return setup(config, nil)
 }
@@ -60,10 +61,17 @@ func setup(config Config, transport sentry.Transport) (func(), error) {
 	hub.BindClient(client)
 	slog.SetDefault(slog.New(&handler{next: previousLogger.Handler(), client: client}))
 	return func() {
+		value := recover()
+		if value != nil {
+			capture(client, "Unhandled panic", sentry.LevelFatal)
+		}
 		client.Flush(flushTimeout)
 		client.Close()
 		hub.BindClient(previousClient)
 		slog.SetDefault(previousLogger)
+		if value != nil {
+			panic(value)
+		}
 	}, nil
 }
 
