@@ -14,10 +14,15 @@ import (
 	"apartbot/internal/app"
 )
 
-const usage = "Usage: apartbot [telegram]"
+const usage = "Usage: apartbot [telegram] [--version]"
+
+var version = "dev"
+
+var commit = "unknown"
 
 type options struct {
-	help bool
+	help    bool
+	version bool
 }
 
 func (o *options) parse(args []string) error {
@@ -27,6 +32,7 @@ func (o *options) parse(args []string) error {
 
 	flags := flag.NewFlagSet("apartbot", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	flags.BoolVar(&o.version, "version", false, "Show build version")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			o.help = true
@@ -78,8 +84,12 @@ func (c command) run(ctx context.Context, args []string, getenv func(string) str
 		_, _ = fmt.Fprintln(output, usage+"\nStart Apartbot with both Telegram clients.")
 		return 0
 	}
+	if opts.version {
+		_, _ = fmt.Fprintf(output, "apartbot %s (%s)\n", version, commit)
+		return 0
+	}
 
-	slog.Info("starting apartbot")
+	slog.Info("starting apartbot", "version", version, "commit", commit)
 
 	config, err := app.LoadConfig(getenv)
 	if err != nil {

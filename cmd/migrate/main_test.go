@@ -21,6 +21,8 @@ func TestRunArgumentsAndConfig(t *testing.T) {
 	}{
 		{"help", []string{"--help"}, "", 0, usage},
 		{"short help", []string{"-h"}, "", 0, usage},
+		{"version", []string{"--version"}, "", 0, "migrate dev (unknown)\n"},
+		{"version extra argument", []string{"--version", "extra"}, "", 2, usage},
 		{"missing command", nil, "", 2, usage},
 		{"unknown command", []string{"reset"}, "", 2, usage},
 		{"extra argument", []string{"up", "down"}, "", 2, usage},
@@ -31,7 +33,7 @@ func TestRunArgumentsAndConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var output, errorOutput bytes.Buffer
 			getenv := func(name string) string {
-				if tc.want == usage {
+				if tc.want == usage || tc.name == "version" {
 					t.Fatal("arguments must be checked before reading configuration")
 				}
 

@@ -17,7 +17,11 @@ import (
 	"apartbot/migrations"
 )
 
-const usage = "Usage: migrate <up|down|status>"
+const usage = "Usage: migrate <up|down|status> | --version"
+
+var version = "dev"
+
+var commit = "unknown"
 
 type migrationProvider interface {
 	Up(context.Context) ([]*goose.MigrationResult, error)
@@ -38,6 +42,11 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, output, errors io.Writer) int {
+	if len(args) == 1 && args[0] == "--version" {
+		_, _ = fmt.Fprintf(output, "migrate %s (%s)\n", version, commit)
+		return 0
+	}
+
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		_, _ = fmt.Fprintln(output, usage)
 		return 0
