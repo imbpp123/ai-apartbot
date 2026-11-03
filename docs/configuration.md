@@ -22,7 +22,7 @@ Optional settings:
 | `APARTBOT_MAX_MODEL_ROUNDS` | `8` | Model requests per user message |
 | `APARTBOT_MAX_CONCURRENT_TURNS` | `4` | Chat turns running at once |
 | `APARTBOT_USER_QUEUE_SIZE` | `16` | Waiting messages per user |
-| `SENTRY_DSN` | unset | Optional error monitoring; empty disables it |
+| `SENTRY_DSN` | unset | Optional error monitoring and log export; empty disables both |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification`; checked when monitoring is enabled |
 
 Integer limits must be positive, except retries may be zero. Values are trimmed;
@@ -70,5 +70,11 @@ file/function/line frames remain. Shutdown flush is bounded to five seconds;
 delivery depends on network availability. See [architecture](architecture.md#error-monitoring)
 for the implementation boundary and [deployment](deployment.md#verification) for
 production verification.
-General log export, AI tracing and conversation capture are disabled. Info and
-warning logs stay local; panics remain fatal after capture.
+With `SENTRY_DSN` set, INFO, WARN and ERROR records also go to Sentry Logs.
+DEBUG stays local. Exported records contain approved application event names,
+timestamps, levels, release, environment and commit. Unknown event names become
+`Application log`; arbitrary attributes, raw errors, message text and user/chat
+identifiers are excluded, including context added directly through the SDK.
+Local output keeps its existing fields. Logs are batched asynchronously and
+flushed during shutdown; network failures or forced termination can lose records.
+AI tracing and conversation capture remain disabled; panics remain fatal after capture.

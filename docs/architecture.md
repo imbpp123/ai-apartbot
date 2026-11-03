@@ -8,7 +8,7 @@
 | `cmd/migrate` | Standalone migration CLI |
 | `migrations` | Embedded SQL and Goose provider |
 | `internal/app` | Configuration, database pool, assembly and client lifecycle |
-| `internal/observability` | Sentry lifecycle, panic capture and telemetry privacy |
+| `internal/observability` | Sentry lifecycle, log export, panic capture and telemetry privacy |
 | `internal/domain` | Entities, validation, filter changes and pure matching |
 | `internal/service` | Registration, dialogue, parsing, matching and notifications |
 | `internal/repository` | Parameterized PostgreSQL access through pgx |
@@ -112,4 +112,9 @@ recovery boundary. Domain/service/repository do not depend on monitoring.
 Before sending, monitoring reconstructs an event from an allowlist of operation names,
 build metadata and source frames. Raw errors/panics, arbitrary attributes, user data,
 requests, breadcrumbs, locals, source context and absolute paths are discarded.
+The same slog handler exports INFO and higher through the installed Sentry logger,
+using a separate empty scope bound to that client. A `BeforeSendLog` callback rebuilds
+each log from approved event names and fixed build metadata, including logs emitted
+directly through the SDK. Local handler levels and write failures do not suppress
+remote records. Error records still create error events as well as structured logs.
 [Configuration](configuration.md#logs-and-sentry) owns runtime settings and limits.

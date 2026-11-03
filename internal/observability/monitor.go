@@ -1,6 +1,7 @@
 package observability
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -51,6 +52,9 @@ func setup(config Config, transport sentry.Transport) (func(), error) {
 		BeforeSend: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitize(config, event)
 		},
+		BeforeSendLog: func(log *sentry.Log) *sentry.Log {
+			return sanitizeLog(config, log)
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("SENTRY_DSN must be a valid Sentry DSN")
@@ -59,7 +63,8 @@ func setup(config Config, transport sentry.Transport) (func(), error) {
 	hub := sentry.CurrentHub()
 	previousClient, previousLogger := hub.Client(), slog.Default()
 	hub.BindClient(client)
-	slog.SetDefault(slog.New(&handler{next: previousLogger.Handler(), client: client}))
+	logContext := sentry.SetHubOnContext(context.Background(), sentry.NewHub(client, sentry.NewScope()))
+	slog.SetDefault(slog.New(&handler{next: previousLogger.Handler(), client: client, logger: sentry.NewLogger(logContext)}))
 	return func() {
 		value := recover()
 		if value != nil {

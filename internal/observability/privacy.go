@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/getsentry/sentry-go/attribute"
 )
 
 func sanitize(config Config, event *sentry.Event) *sentry.Event {
@@ -39,6 +40,45 @@ func safeMessage(message string) string {
 	default:
 		return "Application error"
 	}
+}
+
+func sanitizeLog(config Config, log *sentry.Log) *sentry.Log {
+	switch log.Level {
+	case sentry.LogLevelInfo, sentry.LogLevelWarn, sentry.LogLevelError, sentry.LogLevelFatal:
+	default:
+		return nil
+	}
+
+	return &sentry.Log{
+		Timestamp: log.Timestamp, TraceID: log.TraceID, SpanID: log.SpanID,
+		Level: log.Level, Severity: log.Severity, Body: safeLogMessage(log.Body),
+		Attributes: map[string]attribute.Value{
+			"sentry.release":        attribute.StringValue("wohnzilla@" + config.Version),
+			"sentry.environment":    attribute.StringValue(config.Environment),
+			"sentry.server.address": attribute.StringValue("wohnzilla"),
+			"sentry.sdk.name":       attribute.StringValue("sentry.go"),
+			"sentry.sdk.version":    attribute.StringValue(sentry.SDKVersion),
+			"commit":                attribute.StringValue(config.Commit),
+		},
+	}
+}
+
+func safeLogMessage(message string) string {
+	switch message {
+	case "starting apartbot", "apartbot stopped", "checking Telegram connection",
+		"Telegram bot ready; starting long polling", "Telegram account ready",
+		"Telegram acceptance source resolved", "Telegram source reader started", "Telegram source history saved",
+		"polling failed; waiting for reconnect", "source sync failed; will retry",
+		"introduction unavailable; using English fallback", "active filter is invalid; matching skipped",
+		"notification delivery failed; will retry", "notification result save failed; will retry",
+		"source message needs review":
+		return message
+	}
+	if safe := safeMessage(message); safe != "Application error" {
+		return safe
+	}
+
+	return "Application log"
 }
 
 func safeStack(stack *sentry.Stacktrace) *sentry.Stacktrace {

@@ -149,6 +149,13 @@ Manual restart reuses authorization and data; application updates go through rel
 
 ## Verification
 
+After a release, query Sentry Logs in `botskynet/wohnzilla` with environment
+`production` and release `wohnzilla@<version>`. Confirm actual startup records,
+including `starting apartbot`, `Telegram bot ready; starting long polling` and
+`Telegram account ready`, with the deployed commit. These INFO records should
+arrive while the application keeps running. The Issues view contains error
+events and does not replace the Logs view. Existing local logs are not replayed.
+
 `make test-server` runs offline validation and failure-path tests. With
 `SETUP_POSTGRES_CONTAINER` pointing to a fresh disposable PostgreSQL container,
 it also tests server preparation and a separate Compose deployment fixture.
