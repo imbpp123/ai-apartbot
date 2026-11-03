@@ -13,6 +13,8 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+
+	"apartbot/internal/observability"
 )
 
 type prompt interface {
@@ -66,6 +68,7 @@ func (c *Client) Run(ctx context.Context) error {
 		Device:         telegram.DeviceConfig{DeviceModel: "Apartbot", AppVersion: "1.0"},
 	})
 	err := client.Run(ctx, func(ctx context.Context) error {
+		defer observability.Recover()
 		return c.connect(ctx, client.Auth(), client.API())
 	})
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

@@ -15,13 +15,14 @@ func TestLayerDependencies(t *testing.T) {
 	const prefix = "apartbot/internal/"
 	allowed := map[string]map[string]bool{
 		"domain":                   {},
+		"observability":            {},
 		"repository":               {"domain": true},
 		"service":                  {"domain": true},
 		"adapters/berlinflats":     {"domain": true},
-		"adapters/telegramaccount": {"domain": true},
-		"adapters/telegrambot":     {"domain": true, "service": true},
+		"adapters/telegramaccount": {"domain": true, "observability": true},
+		"adapters/telegrambot":     {"domain": true, "service": true, "observability": true},
 		"adapters/openai":          {"domain": true, "service": true},
-		"app":                      {"domain": true, "repository": true, "service": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true},
+		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true},
 	}
 
 	_, source, _, _ := runtime.Caller(0)

@@ -163,6 +163,28 @@ func TestVersionRejectsExtraArguments(t *testing.T) {
 	}
 }
 
+func TestInvalidMonitoringStopsBeforeApplication(t *testing.T) {
+	var output, errorOutput bytes.Buffer
+	setLogOutput(t, &errorOutput)
+	cli := command{newApplication: func(context.Context, app.Config) (application, error) {
+		t.Fatal("invalid monitoring started the application")
+		return nil, nil
+	}}
+	code := cli.run(t.Context(), nil, func(name string) string {
+		if name == "SENTRY_DSN" {
+			return "private-secret"
+		}
+		if name == "SENTRY_ENVIRONMENT" {
+			return "production"
+		}
+		t.Fatal("invalid monitoring read application settings")
+		return ""
+	}, &output, &errorOutput)
+	if code != 1 || output.Len() != 0 || !strings.Contains(errorOutput.String(), "SENTRY_DSN") || strings.Contains(errorOutput.String(), "private-secret") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, output.String(), errorOutput.String())
+	}
+}
+
 func setLogOutput(t *testing.T, output io.Writer) {
 	t.Helper()
 	previous := slog.Default()

@@ -8,6 +8,7 @@
 | `cmd/migrate` | Standalone migration CLI |
 | `migrations` | Embedded SQL and Goose provider |
 | `internal/app` | Configuration, PostgreSQL pool, dependency assembly and client lifecycle |
+| `internal/observability` | Sentry lifecycle, error log forwarding, panic capture and telemetry privacy |
 | `internal/domain` | Entities, raw source messages, validation, typed filter changes and pure matching |
 | `internal/service` | Registration, filters, dialogue, listing parsing and matching |
 | `internal/repository` | PostgreSQL repositories using pgx and direct SQL |
@@ -21,6 +22,25 @@ those interfaces; only app assembles concrete components. Domain and service all
 no external dependencies except `google/uuid`; domain does not parse JSON.
 [Architecture tests](../internal/architecture_test.go) enforce production imports.
 Tests live beside the code they cover.
+
+## Error monitoring
+
+The bot command initializes optional Sentry monitoring after help/version parsing
+and before application configuration. The release comes from the embedded build
+version; the commit is a separate tag. Monitoring observes error-level slog records
+without changing local log output. It does not receive domain entities or messages.
+
+Every new application-owned goroutine and callback entered by a transport must
+defer `observability.Recover`. It captures a panic in that same goroutine, waits
+up to five seconds for delivery, and rethrows the original value. Dependency-owned
+goroutines require their own recovery boundary. Runtime fatal errors and forced
+process kills are outside this recovery mechanism.
+
+Before sending, monitoring builds a new event with only approved operation names,
+build metadata and source frames. It excludes arbitrary log attributes, raw errors,
+panic values, user data, request data, breadcrumbs, attachments, frame variables,
+source context and absolute paths. App and Telegram adapters may use this boundary;
+domain, service and repository packages remain independent of monitoring.
 
 ## Telegram clients
 

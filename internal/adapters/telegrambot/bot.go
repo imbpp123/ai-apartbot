@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"apartbot/internal/domain"
+	"apartbot/internal/observability"
 	"apartbot/internal/service"
 )
 
@@ -117,12 +118,14 @@ func (r *Runtime) Run(ctx context.Context) error {
 	slog.Info("Telegram bot ready; starting long polling", "component", "telegram")
 	group, runCtx := errgroup.WithContext(ctx)
 	group.Go(func() error {
+		defer observability.Recover()
 		r.client.Start(runCtx)
 		cancel()
 		return nil
 	})
 	if r.delivery != nil {
 		group.Go(func() error {
+			defer observability.Recover()
 			err := r.delivery.Run(runCtx)
 			cancel()
 			if err != nil && !errors.Is(err, ctx.Err()) {
@@ -144,6 +147,8 @@ func (r *Runtime) Run(ctx context.Context) error {
 }
 
 func (r *Runtime) pollError(err error) {
+	defer observability.Recover()
+
 	if errors.Is(err, context.Canceled) {
 		return
 	}
@@ -163,6 +168,8 @@ func (r *Runtime) pollError(err error) {
 }
 
 func (r *Runtime) handleUpdate(ctx context.Context, _ *bot.Bot, update *models.Update) {
+	defer observability.Recover()
+
 	if update == nil || update.Message == nil || update.Message.From == nil {
 		return
 	}
@@ -193,7 +200,10 @@ func (r *Runtime) handleUpdate(ctx context.Context, _ *bot.Bot, update *models.U
 	if worker == nil {
 		worker = &chatWorker{queue: make(chan *models.Message, r.queueSize)}
 		r.chats[telegramID] = worker
-		r.workers.Go(func() { r.serve(ctx, telegramID, worker) })
+		r.workers.Go(func() {
+			defer observability.Recover()
+			r.serve(ctx, telegramID, worker)
+		})
 	}
 
 	select {
