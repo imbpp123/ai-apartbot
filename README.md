@@ -53,6 +53,9 @@ tool schemas and SQL migrations are embedded; rebuild after changing them.
 
 ## Production image and releases
 
+See [server preparation](docs/server-setup.md) for the database, private settings
+and server directory setup.
+
 Build the Linux amd64 image for oneapp:
 
 ```sh
