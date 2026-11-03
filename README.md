@@ -38,11 +38,72 @@ To build binaries:
 make build
 ./bin/apartbot --help
 ./bin/migrate --help
+./bin/apartbot --version
+./bin/migrate --version
 ```
+
+`make build VERSION=v1.2.3` sets the version in both binaries. `COMMIT` defaults to
+the current Git commit and can be supplied by CI. Direct `go run` uses version
+`dev` and commit `unknown`. The bot logs both values at startup. Help and version
+commands work without credentials or network access.
 
 Binaries use process environment and do not load `.env`. `apartbot` and
 `apartbot telegram` start the same bot. Help works without credentials. The prompt,
 tool schemas and SQL migrations are embedded; rebuild after changing them.
+
+## Production image and releases
+
+Build the Linux amd64 image for oneapp:
+
+```sh
+make image VERSION=v1.2.3 IMAGE=wohnzilla:v1.2.3
+docker run --rm wohnzilla:v1.2.3 --version
+docker run --rm --entrypoint /usr/local/bin/migrate wohnzilla:v1.2.3 --version
+```
+
+The build takes the Go version from [go.mod](go.mod). `PLATFORM` can select another
+Linux architecture. Both binaries use the same version and commit. The
+[Dockerfile](Dockerfile) uses a non-root static runtime with CA certificates and
+timezone data. The [build context](.dockerignore) includes only source and build
+files; local environment files, sessions and Git metadata are excluded.
+
+Publishing a stable GitHub Release with a `vX.Y.Z` tag starts the
+[release image workflow](.github/workflows/release.yml). Prereleases are skipped;
+invalid stable tags fail validation. The workflow checks the exact release
+commit through CI, builds and checks the image, then publishes
+`ghcr.io/imbpp123/wohnzilla:vX.Y.Z` and a `sha-<commit>` tag. The run summary records
+the image digest reference. Use that digest for deployment; tags alone are not
+immutable. Publishing an image does not deploy or change the server.
+
+[Production Compose](compose.production.yaml) runs only the application, using
+the existing server PostgreSQL. It uses Linux host networking so a database bound
+to `127.0.0.1` remains reachable. No application port is published. The filesystem
+is read-only except for temporary storage and the mounted Telegram session.
+
+Prepare the server before using these commands. The environment file must contain
+all application settings and a production `DATABASE_URL`. Keep it private. The
+session directory must already exist and be writable by UID/GID `65532:65532`;
+use owner-only permissions. Compose does not create a missing host directory.
+The container sets `TELEGRAM_SESSION_PATH` to the mounted path. Other application
+settings, including the optional acceptance channel, come from the environment
+file. Use a separate session from a local test instance.
+
+```sh
+export WOHNZILLA_IMAGE='ghcr.io/imbpp123/wohnzilla@sha256:<digest>'
+export WOHNZILLA_ENV_FILE='/etc/wohnzilla/production.env'
+export WOHNZILLA_SESSION_DIR='/srv/wohnzilla/telegram'
+
+docker compose -f compose.production.yaml config --quiet
+docker compose -f compose.production.yaml run --rm --no-deps --entrypoint /usr/local/bin/migrate application up
+docker compose -f compose.production.yaml up -d
+```
+
+Stop the previous instance before migrations. Migrations are not run at bot
+startup. For the first personal-account login, run the application interactively
+with `docker compose -f compose.production.yaml run --rm --no-deps application`
+before starting the service. Run one process per bot token and session. The
+session directory survives container replacement. Container logs rotate at 10 MB
+with three files. Server setup and automatic deployment are separate steps.
 
 ## Configuration
 
@@ -411,7 +472,9 @@ text and credentials. Ctrl+C or SIGTERM stops the bot.
 
 [GitHub Actions CI](.github/workflows/ci.yml) runs on pull requests to `main` and
 pushes to `main`. GitHub-hosted runners check formatting, run `go vet`, race tests
-and golangci-lint, build both binaries and check their help commands. A separate
+and golangci-lint, build both binaries and check their help and version commands.
+Release-tag tests cover valid tags and rejected input. An image job builds Linux
+amd64 and checks both container entry points and production Compose. A separate
 job runs PostgreSQL integration tests, including migrations from an empty schema,
 against a temporary PostgreSQL service. CI does not use production credentials or
 deploy the application. Action commits and the CI lint version are pinned in the

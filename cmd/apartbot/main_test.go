@@ -87,6 +87,9 @@ func TestTelegramCLI(t *testing.T) {
 				if start < 0 || stop <= start {
 					t.Fatal("missing lifecycle logs", errorOutput.String())
 				}
+				if !strings.Contains(errorOutput.String(), "version=dev commit=unknown") {
+					t.Fatal("missing build information", errorOutput.String())
+				}
 			} else if strings.Contains(errorOutput.String(), "apartbot stopped") {
 				t.Fatal("logged shutdown without an application", errorOutput.String())
 			}
@@ -132,6 +135,31 @@ func TestHelpWithoutConfiguration(t *testing.T) {
 	}, &output, io.Discard)
 	if code != 0 || !strings.Contains(output.String(), usage) {
 		t.Fatal(code, output.String())
+	}
+}
+
+func TestVersionWithoutConfiguration(t *testing.T) {
+	for _, args := range [][]string{{"--version"}, {"telegram", "--version"}} {
+		var output, errorOutput bytes.Buffer
+		setLogOutput(t, &errorOutput)
+		code := run(t.Context(), args, func(string) string {
+			t.Fatal("version read configuration")
+			return ""
+		}, &output, &errorOutput)
+		if code != 0 || output.String() != "apartbot dev (unknown)\n" || errorOutput.Len() != 0 {
+			t.Fatalf("code %d, stdout %q, stderr %q", code, output.String(), errorOutput.String())
+		}
+	}
+}
+
+func TestVersionRejectsExtraArguments(t *testing.T) {
+	var output, errorOutput bytes.Buffer
+	code := run(t.Context(), []string{"--version", "extra"}, func(string) string {
+		t.Fatal("invalid arguments read configuration")
+		return ""
+	}, &output, &errorOutput)
+	if code != 2 || output.Len() != 0 || !strings.Contains(errorOutput.String(), usage) {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, output.String(), errorOutput.String())
 	}
 }
 
