@@ -116,7 +116,7 @@ def install(source,payload):
                 shutil.copyfileobj(response,output)
             verify_download(archive,payload['sha256'])
         with host_lock(Paths()):
-            if managed:
+            if managed and (Path('/etc/systemd/system')/SERVICE).exists():
                 run(['systemctl','stop',SERVICE])
             if not managed:
                 install_file(MARKER,json.dumps({'repository':REPOSITORY,'name':NAME,'version':payload['version']})+'\n',0o600)
