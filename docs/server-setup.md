@@ -69,8 +69,9 @@ After preparation, verify:
 - Existing services and PostgreSQL process remain running.
 - Repeating preparation leaves the private configuration unchanged.
 
-Apply migrations from the released image during the first deployment. Create the
-personal Telegram session interactively at that stage. Database backup and restore
+Before publishing the first release, follow [session transfer](deployment.md#first-release-session).
+The release deployment applies up migrations; interactive login is needed only if
+Telegram rejects the transferred authorization. Database backup and restore
 automation are excluded from the release plan.
 
 ## Tests

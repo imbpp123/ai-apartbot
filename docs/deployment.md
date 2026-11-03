@@ -55,7 +55,7 @@ when the helper exits. Private subprocess output is never printed.
 
 ```sh
 sudo /usr/bin/python3 -I /opt/wohnzilla/deploy.py check < /path/to/private-registry-input.json
-sudo /usr/bin/python3 -I /opt/wohnzilla/deploy.py deploy v1.2.3 <full-commit> ghcr.io/imbpp123/wohnzilla@sha256:<digest> < /path/to/private-registry-input.json
+sudo /usr/bin/python3 -I /opt/wohnzilla/deploy.py deploy v1.2.3 '<full-commit>' 'ghcr.io/imbpp123/wohnzilla@sha256:<digest>' < /path/to/private-registry-input.json
 ```
 
 Deployment checks the protected files, personal-account session, database and
@@ -131,11 +131,13 @@ Inspect the failure and retry deliberately; do not reset production data.
 
 ## Operations
 
-Read the deployed digest from the private deployment record. For operator Compose
-commands, set `WOHNZILLA_IMAGE` to that digest and use the private paths shown above
-with project `wohnzilla` and `/opt/wohnzilla/compose.production.yaml`.
+After deployment, open a root shell on oneapp (`sudo -i`) and load the exact
+recorded image and private paths before using Compose:
 
 ```sh
+export WOHNZILLA_IMAGE="$(python3 -c 'import json; print(json.load(open("/srv/wohnzilla/deployment.json"))["current"]["image"])')"
+export WOHNZILLA_ENV_FILE=/etc/wohnzilla/production.env
+export WOHNZILLA_SESSION_DIR=/srv/wohnzilla/telegram
 docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml ps
 docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml logs --tail 100 application
 docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml restart application
@@ -153,3 +155,18 @@ it also tests server preparation and a separate Compose deployment fixture.
 That fixture uses real Go migrations and PostgreSQL, substitutes local image
 routing for GHCR, and uses fixture Telegram readiness logs. Actual GHCR access and
 installed-helper execution are checked by the runner diagnostics workflow.
+
+For a real Sentry check, keep the root-shell variables from Operations and run a
+separate container of that exact image with a deliberately missing database URL:
+
+```sh
+docker compose -p wohnzilla -f /opt/wohnzilla/compose.production.yaml run --rm --no-deps -e DATABASE_URL= application
+```
+
+Expected: exit code `1` and `configuration failed`. This uses the application's real
+Sentry initialization with its production environment and stops before Telegram or
+OpenAI clients start; it does not crash the running service. Confirm the new event
+in `botskynet/wohnzilla`, including environment `production`, release
+`wohnzilla@<version>`, source commit and readable file/function/line frames. An empty
+error search alone is not proof of delivery. Label the event as a deliberate check
+in the acceptance report; do not confuse it with a service startup failure.
