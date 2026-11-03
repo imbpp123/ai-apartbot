@@ -15,7 +15,7 @@ func TestEmbeddedPrompt(t *testing.T) {
 		t.Fatal("embedded prompt must not be empty")
 	}
 
-	if !strings.Contains(defaultPrompt, "You are Apartbot") {
+	if !strings.Contains(defaultPrompt, "You are Wohnzilla") {
 		t.Fatal("embedded prompt is missing the assistant identity")
 	}
 }

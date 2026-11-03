@@ -409,6 +409,14 @@ text and credentials. Ctrl+C or SIGTERM stops the bot.
 
 ## Development checks
 
+[GitHub Actions CI](.github/workflows/ci.yml) runs on pull requests to `main` and
+pushes to `main`. GitHub-hosted runners check formatting, run `go vet`, race tests
+and golangci-lint, build both binaries and check their help commands. A separate
+job runs PostgreSQL integration tests, including migrations from an empty schema,
+against a temporary PostgreSQL service. CI does not use production credentials or
+deploy the application. Action commits and the CI lint version are pinned in the
+workflow.
+
 Install golangci-lint v2 with support for the Go version in `go.mod`.
 `GOLANGCI_LINT` can select a different binary path.
 
