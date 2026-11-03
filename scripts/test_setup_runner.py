@@ -75,6 +75,12 @@ class RunnerSetupTests(unittest.TestCase):
                     with self.assertRaises(setup_runner.SetupError):
                         setup_runner.check_identity(path)
 
+    def test_official_runner_settings_accept_utf8_bom(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'.runner'
+            path.write_text(json.dumps({'gitHubUrl':'https://github.com/imbpp123/ai-apartbot','agentName':'oneapp-wohnzilla'}),encoding='utf-8-sig')
+            setup_runner.check_identity(path)
+
     def test_registration_failure_can_be_retried_before_service_exists(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

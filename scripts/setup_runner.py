@@ -83,7 +83,7 @@ def extract(path,directory):
 
 
 def check_identity(path):
-    settings = json.loads(path.read_text())
+    settings = json.loads(path.read_text(encoding='utf-8-sig'))
     if settings.get('gitHubUrl','').rstrip('/') != REPOSITORY or settings.get('agentName') != NAME:
         raise SetupError('Existing runner belongs to another repository or name')
 
