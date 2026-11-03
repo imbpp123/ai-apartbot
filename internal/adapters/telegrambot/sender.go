@@ -191,7 +191,7 @@ func (s *sender) recipient(ctx context.Context, chatID int64) (domain.TelegramRe
 	return recipient, err
 }
 
-func (r *Runtime) SendNotification(ctx context.Context, telegramID string, prepare func(context.Context) (string, error)) (int, error) {
+func (r *Runtime) SendNotification(ctx context.Context, telegramID string, prepare func(context.Context) (service.NotificationMessage, error)) (int, error) {
 	chatID, err := strconv.ParseInt(telegramID, 10, 64)
 	if err != nil || chatID <= 0 {
 		return 0, &service.DeliveryError{Code: "invalid_recipient"}
@@ -217,16 +217,24 @@ func (r *Runtime) SendNotification(ctx context.Context, telegramID string, prepa
 		}
 		return 0, err
 	}
-	text, err := prepare(ctx)
+	content, err := prepare(ctx)
 	if err != nil {
 		return 0, err
+	}
+	params := &bot.SendMessageParams{ChatID: chatID, Text: content.Text}
+	if len(content.Links) > 0 {
+		buttons := make([]models.InlineKeyboardButton, 0, len(content.Links))
+		for _, link := range content.Links {
+			buttons = append(buttons, models.InlineKeyboardButton{Text: link.Text, URL: link.URL})
+		}
+		params.ReplyMarkup = &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{buttons}}
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := sendCtx.Err(); err != nil {
 		return 0, err
 	}
-	message, err := r.client.SendMessage(sendCtx, &bot.SendMessageParams{ChatID: chatID, Text: text})
+	message, err := r.client.SendMessage(sendCtx, params)
 	if err != nil {
 		failure := classifyDeliveryError(err)
 		if failure.Code == "rate_limited" {

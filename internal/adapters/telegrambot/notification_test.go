@@ -3,15 +3,21 @@ package telegrambot
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 	"github.com/google/uuid"
 
+	"apartbot/internal/adapters/berlinflats"
 	"apartbot/internal/domain"
 	"apartbot/internal/service"
 )
@@ -49,7 +55,9 @@ func TestNotificationDoesNotSplitDialogueReply(t *testing.T) {
 	go func() { dialogueDone <- r.sender.send(t.Context(), 42, strings.Repeat("a", 4097)) }()
 	<-entered
 	go func() {
-		_, err := r.SendNotification(t.Context(), "42", func(context.Context) (string, error) { return "Notification", nil })
+		_, err := r.SendNotification(t.Context(), "42", func(context.Context) (service.NotificationMessage, error) {
+			return service.NotificationMessage{Text: "Notification"}, nil
+		})
 		notificationDone <- err
 	}()
 	close(release)
@@ -94,9 +102,9 @@ func TestNotificationSenderOneAttemptAndSafeErrors(t *testing.T) {
 				client.errors = []error{tc.err}
 			}
 			called := false
-			messageID, err := r.SendNotification(t.Context(), "42", func(context.Context) (string, error) {
+			messageID, err := r.SendNotification(t.Context(), "42", func(context.Context) (service.NotificationMessage, error) {
 				called = true
-				return "Prepared", nil
+				return service.NotificationMessage{Text: "Prepared"}, nil
 			})
 			if !called || len(client.messages) != 1 || client.messages[0].text != "Prepared" {
 				t.Fatal("notification was retried or changed", err)
@@ -128,7 +136,9 @@ func TestNotificationSenderSkipsInvalidWork(t *testing.T) {
 			defer cancel()
 			id := "42"
 			failure := errors.New("preparation failed")
-			prepare := func(context.Context) (string, error) { return "Prepared", nil }
+			prepare := func(context.Context) (service.NotificationMessage, error) {
+				return service.NotificationMessage{Text: "Prepared"}, nil
+			}
 			switch mode {
 			case "invalid recipient":
 				id = "not-an-ID"
@@ -139,11 +149,13 @@ func TestNotificationSenderSkipsInvalidWork(t *testing.T) {
 			case "database error":
 				recipients.err = failure
 			case "prepare error":
-				prepare = func(context.Context) (string, error) { return "", failure }
+				prepare = func(context.Context) (service.NotificationMessage, error) {
+					return service.NotificationMessage{}, failure
+				}
 			case "cancelled":
-				prepare = func(context.Context) (string, error) {
+				prepare = func(context.Context) (service.NotificationMessage, error) {
 					cancel()
-					return "Prepared", nil
+					return service.NotificationMessage{Text: "Prepared"}, nil
 				}
 			case "chat locked":
 				unlock, err := r.sender.lockChat(ctx, 42)
@@ -174,6 +186,7 @@ func TestDialogueForbiddenIsPersisted(t *testing.T) {
 type runtimeDeliveryStore struct {
 	recipientStub
 	claim domain.NotificationDelivery
+	state *domain.DeliveryState
 }
 
 func (s *runtimeDeliveryStore) Claim(_ context.Context, token uuid.UUID, _ time.Time, until time.Time) (domain.NotificationDelivery, error) {
@@ -183,12 +196,115 @@ func (s *runtimeDeliveryStore) Claim(_ context.Context, token uuid.UUID, _ time.
 
 func (s *runtimeDeliveryStore) Prepare(_ context.Context, claim domain.NotificationDelivery, _ time.Time, _ time.Time,
 	prepare func(domain.DeliveryState) (domain.Notification, error)) (domain.NotificationDelivery, error) {
-	n, err := prepare(domain.DeliveryState{Delivery: claim, Listing: domain.Listing{RentalPeriod: "long", Rooms: 2, PriceEUR: 100,
+	state := domain.DeliveryState{Delivery: claim, Listing: domain.Listing{RentalPeriod: "long", Rooms: 2, PriceEUR: 100,
 		Address: "Mitte, Berlin", URL: claim.URL, ExternalID: "1"}, SentAt: time.Now(), ParseStatus: "parsed", TelegramID: claim.TelegramID,
-		Filter: &domain.ApartmentFilter{ID: uuid.New()}})
+		Filter: &domain.ApartmentFilter{ID: uuid.New()}}
+	if s.state != nil {
+		state = *s.state
+		state.Delivery = claim
+	}
+	n, err := prepare(state)
 	claim.Notification = n
 	claim.Attempts++
 	return claim, err
+}
+
+type notificationHTTPClient func(*http.Request) (*http.Response, error)
+
+func (c notificationHTTPClient) Do(request *http.Request) (*http.Response, error) {
+	return c(request)
+}
+
+func TestNotificationDeliverySendsListingButtons(t *testing.T) {
+	for _, tc := range []struct {
+		name, language, kind, parseStatus, label string
+		noFilter                                 bool
+	}{
+		{name: "Russian", language: "ru", parseStatus: "parsed", label: "Открыть объявление"},
+		{name: "German", language: "de", parseStatus: "parsed", label: "Anzeige öffnen"},
+		{name: "English", language: "en", parseStatus: "parsed", label: "Open listing"},
+		{name: "fallback", language: "fr", parseStatus: "parsed", label: "Open listing"},
+		{name: "acceptance", language: "de", kind: "acceptance", parseStatus: "parsed", label: "Открыть объявление"},
+		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "Открыть объявление", noFilter: true},
+		{name: "acceptance ignored", kind: "acceptance", parseStatus: "ignored", noFilter: true},
+		{name: "acceptance review", kind: "acceptance", parseStatus: "review", noFilter: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan url.Values, 1)
+			httpClient := notificationHTTPClient(func(request *http.Request) (*http.Response, error) {
+				if request.Method != http.MethodPost || request.URL.Path != "/bottest-token/sendMessage" {
+					t.Errorf("unexpected Telegram request: %s %s", request.Method, request.URL.Path)
+				}
+				if err := request.ParseMultipartForm(1 << 20); err != nil {
+					t.Error(err)
+				}
+				requests <- request.PostForm
+				return &http.Response{StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":{"message_id":123}}`))}, nil
+			})
+
+			client, err := bot.New("test-token", bot.WithSkipGetMe(), bot.WithHTTPClient(time.Second, httpClient))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &Runtime{client: client, sender: &sender{client: client}}
+			now := time.Now()
+			listing, err := (berlinflats.Parser{}).Parse(domain.SourceMessage{
+				Text: "Long term: 2 rooms for €1000 flat offering at Straße des 17. Juni 1 & 2, Berlin. https://www.immobilienscout24.de/expose/123",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := &runtimeDeliveryStore{
+				claim: domain.NotificationDelivery{Notification: domain.Notification{ID: uuid.New(), Kind: tc.kind,
+					TelegramID: "42", URL: listing.URL, ExpiresAt: now.Add(time.Minute)}},
+				state: &domain.DeliveryState{Listing: listing, SentAt: now, ParseStatus: tc.parseStatus,
+					TelegramID: "42", SourceAccountID: 42, Filter: &domain.ApartmentFilter{NotificationLanguage: tc.language}},
+			}
+			if tc.noFilter {
+				store.state.Filter = nil
+			}
+			processor := service.NewNotificationDelivery(store, r, bytes.NewReader(make([]byte, 64)))
+			if worked, err := processor.ProcessOne(t.Context()); err != nil || !worked {
+				t.Fatal("notification delivery failed", worked, err)
+			}
+
+			var request url.Values
+			select {
+			case request = <-requests:
+			default:
+				t.Fatal("notification did not reach Telegram")
+			}
+			if request.Get("chat_id") != "42" || request.Get("text") == "" {
+				t.Fatal("notification content or recipient was lost", request)
+			}
+			if tc.parseStatus != "parsed" {
+				if request.Get("reply_markup") != "" {
+					t.Fatal("report has buttons for an unparsed listing", request)
+				}
+				return
+			}
+			var markup models.InlineKeyboardMarkup
+			if err := json.Unmarshal([]byte(request.Get("reply_markup")), &markup); err != nil {
+				t.Fatal("listing buttons are missing or invalid", err)
+			}
+			if len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 2 {
+				t.Fatal("expected two buttons in one row", markup)
+			}
+			buttons := markup.InlineKeyboard[0]
+			if buttons[0].Text != tc.label || buttons[0].URL != "https://www.immobilienscout24.de/expose/123" || buttons[0].CallbackData != "" {
+				t.Fatal("listing button has the wrong target or language", buttons[0])
+			}
+			maps, err := url.Parse(buttons[1].URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if buttons[1].Text != "Google Maps" || buttons[1].CallbackData != "" || maps.Scheme != "https" || maps.Host != "www.google.com" ||
+				maps.Path != "/maps/search/" || maps.Query().Get("api") != "1" || maps.Query().Get("query") != "Straße des 17. Juni 1 & 2, Berlin" || len(maps.Query()) != 2 {
+				t.Fatal("map button has the wrong address or URL", buttons[1])
+			}
+		})
+	}
 }
 
 func (s *runtimeDeliveryStore) Finish(context.Context, domain.NotificationDelivery, domain.DeliveryResult) error {

@@ -47,6 +47,11 @@ listings. Notifications are deduplicated by user and normalized listing URL.
 Before delivery, age, current parse result, recipient and active filter are
 checked again. Late changes cannot recall a Telegram request already in flight.
 
+Listing notifications have an `Open listing` button and a `Google Maps` button.
+The listing button follows the notification language. Maps searches the reported
+address; a district-only address opens that area, not an exact building. The map
+button is omitted when the address is blank or its encoded URL exceeds 2,048 characters.
+
 Source history and its derived listings/results/notifications are retained for
 one calendar month from send time. Users, filters, dialogue history and source
 cursors survive that cleanup. Telegram source edits/deletions are not synchronized;
@@ -83,4 +88,5 @@ Only the source account's active filter is checked. It receives a Russian
 `parse_error` or `ignored` and a reason; a missing filter also produces a report.
 Other subscribers do not receive acceptance posts. Reports use the normal
 persistent delivery queue and expiry; the bot never writes to the channel.
+Reports with a parsed listing include the same buttons, with Russian labels.
 The acceptance channel cannot also be a normal configured source.
