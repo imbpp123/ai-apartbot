@@ -18,6 +18,7 @@ import (
 type testTransport struct {
 	mu      sync.Mutex
 	events  []*sentry.Event
+	logs    []sentry.Log
 	flushes int
 	closed  bool
 }
@@ -27,7 +28,11 @@ func (s *testTransport) Configure(sentry.ClientOptions) {}
 func (s *testTransport) SendEvent(event *sentry.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.events = append(s.events, event)
+	if len(event.Logs) > 0 {
+		s.logs = append(s.logs, event.Logs...)
+	} else {
+		s.events = append(s.events, event)
+	}
 }
 
 func (s *testTransport) Flush(time.Duration) bool {
