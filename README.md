@@ -76,7 +76,9 @@ invalid stable tags fail validation. The workflow checks the exact release
 commit through CI, builds and checks the image, then publishes
 `ghcr.io/imbpp123/wohnzilla:vX.Y.Z` and a `sha-<commit>` tag. The run summary records
 the image digest reference. Use that digest for deployment; tags alone are not
-immutable. Publishing an image does not deploy or change the server.
+immutable. After publishing, the release workflow deploys that exact digest through
+the project runner. See [release deployment](docs/deployment.md) for runner setup,
+failure handling and rollback. Manual workflow dispatch runs diagnostics only.
 
 [Production Compose](compose.production.yaml) runs only the application, using
 the existing server PostgreSQL. It uses Linux host networking so a database bound

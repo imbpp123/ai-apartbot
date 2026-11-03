@@ -87,7 +87,7 @@ jobs:
           cache-dependency-path: go.sum
       - name: Run PostgreSQL integration tests
         run: make test-integration
-      - name: Check server database preparation
+      - name: Check server preparation and deployment
         env:
           SETUP_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           SETUP_POSTGRES_ADMIN: apartbot_ci
