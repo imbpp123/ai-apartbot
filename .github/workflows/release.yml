@@ -1,8 +1,9 @@
-name: Release image
+name: Release and deploy
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
 
 jobs:
   validate:
-    if: ${{ !github.event.release.prerelease }}
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -21,11 +22,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Check stable release tag
         env:
           RELEASE_VERSION: ${{ github.event.release.tag_name }}
-        run: bash scripts/check-release-version.sh "$RELEASE_VERSION"
+        run: python3 scripts/check_release.py "$RELEASE_VERSION" "$GITHUB_SHA"
 
   checks:
     needs: validate
@@ -41,6 +43,8 @@ jobs:
     env:
       RELEASE_VERSION: ${{ github.event.release.tag_name }}
       IMAGE: ghcr.io/imbpp123/wohnzilla
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
     steps:
       - name: Check out release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,9 +64,49 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish version and commit tags
+        id: publish
         run: |
           docker push "$IMAGE:$RELEASE_VERSION"
           docker tag "$IMAGE:$RELEASE_VERSION" "$IMAGE:sha-$GITHUB_SHA"
           docker push "$IMAGE:sha-$GITHUB_SHA"
           image_digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$RELEASE_VERSION")
+          printf 'image=%s\n' "$image_digest" >> "$GITHUB_OUTPUT"
           printf 'Image: `%s`\n' "$image_digest" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: publish
+    runs-on: [self-hosted, linux, x64, wohnzilla-production]
+    timeout-minutes: 20
+    concurrency:
+      group: wohnzilla-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      RELEASE_VERSION: ${{ github.event.release.tag_name }}
+      RELEASE_IMAGE: ${{ needs.publish.outputs.image }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Deploy published image
+        shell: bash
+        run: |
+          python3 -c 'import json,os,sys; json.dump({"registry_user":os.environ["GITHUB_ACTOR"],"registry_token":os.environ["GHCR_TOKEN"]},sys.stdout)' |
+            sudo -n /usr/bin/python3 -I /opt/wohnzilla/deploy.py deploy "$RELEASE_VERSION" "$GITHUB_SHA" "$RELEASE_IMAGE"
+          printf 'Deployed `%s` from `%s`: `%s`\n' "$RELEASE_VERSION" "$GITHUB_SHA" "$RELEASE_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  runner-check:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: [self-hosted, linux, x64, wohnzilla-production]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check installed runner and deployment prerequisites
+        shell: bash
+        run: |
+          python3 -c 'import json,os,sys; json.dump({"registry_user":os.environ["GITHUB_ACTOR"],"registry_token":os.environ["GHCR_TOKEN"]},sys.stdout)' |
+            sudo -n /usr/bin/python3 -I /opt/wohnzilla/deploy.py check
