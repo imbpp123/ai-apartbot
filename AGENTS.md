@@ -30,7 +30,7 @@
 
 ## Documentation
 
-- Keep setup, configuration, commands and runtime limits in README.
+- Keep README short with links to docs/README.md. Keep setup, configuration, commands and runtime limits in docs/.
 - Keep package boundaries and state rules in docs/architecture.md.
 - Update documentation when a change affects these facts. Link to the source instead
   of repeating dependency versions, code details or completed work.
