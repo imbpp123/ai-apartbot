@@ -12,7 +12,7 @@ func TestNotificationText(t *testing.T) {
 	area := 65.25
 	listing := domain.Listing{RentalPeriod: "long", Rooms: 3.5, PriceEUR: 1200, Area: &area, Address: "Friedenau, Berlin",
 		URL: "https://www.immobilienscout24.de/expose/123", Paywall: true, ExchangeRequired: true}
-	want := "New apartment\nRental period: long-term\nRooms: 3.5\nPrice: €1200\nAddress: Friedenau, Berlin\nPaid provider account required\nApartment exchange required\n\nhttps://www.immobilienscout24.de/expose/123"
+	want := "Rental period: long-term\nRooms: 3.5\nPrice: €1200\nAddress: Friedenau, Berlin\nPaid provider account required\nApartment exchange required"
 	if got := formatNotification(listing, "en"); got != want {
 		t.Fatalf("notification:\n%s", got)
 	}
@@ -26,22 +26,22 @@ func TestNotificationText(t *testing.T) {
 		{"de", "Neues Wohnungsangebot", "kurzfristig"},
 	} {
 		got := formatNotification(listing, tc.language)
-		for _, part := range []string{tc.title, tc.period, listing.Address, listing.URL} {
+		for _, part := range []string{tc.period, listing.Address} {
 			if !strings.Contains(got, part) {
 				t.Fatalf("%s: missing %q in %q", tc.language, part, got)
 			}
 		}
-		if strings.Count(got, "\n") != 6 {
+		if strings.Contains(got, tc.title) || strings.Contains(got, listing.URL) || strings.Count(got, "\n") != 3 {
 			t.Fatalf("%s: unexpected warning or line break: %q", tc.language, got)
 		}
 	}
 }
 
-func TestCompactNotificationPreservesLinkAndWarnings(t *testing.T) {
+func TestCompactNotificationPreservesWarnings(t *testing.T) {
 	listing := domain.Listing{RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Address: strings.Repeat("😀", 4096),
 		URL: "https://example.com/1", Paywall: true, ExchangeRequired: true}
 	text, err := compactNotification(listing, "en")
-	if err != nil || !utf8.ValidString(text) || notificationUnits(text) > 4096 || !strings.HasSuffix(text, listing.URL) ||
+	if err != nil || !utf8.ValidString(text) || notificationUnits(text) > 4096 || strings.Contains(text, listing.URL) ||
 		!strings.Contains(text, "Paid provider account required") || !strings.Contains(text, "Apartment exchange required") || !strings.Contains(text, "…") {
 		t.Fatal("compact notification lost data or exceeded the limit", err)
 	}
@@ -49,9 +49,13 @@ func TestCompactNotificationPreservesLinkAndWarnings(t *testing.T) {
 	if text, err := compactNotification(listing, "en"); err != nil || text != formatNotification(listing, "en") {
 		t.Fatal("short notification changed", err)
 	}
+	before := formatNotification(listing, "en")
 	listing.URL = strings.Repeat("x", 4097)
-	if _, err := compactNotification(listing, "en"); err == nil {
-		t.Fatal("oversized link was silently cut")
+	if got, err := compactNotification(listing, "en"); err != nil || got != before {
+		t.Fatal("URL changed the text budget", err)
+	}
+	if _, err := compactNotificationLimit(listing, "en", 1); err == nil {
+		t.Fatal("oversized fixed fields were accepted")
 	}
 }
 

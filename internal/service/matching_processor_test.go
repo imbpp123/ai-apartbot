@@ -63,7 +63,7 @@ func TestMatchingProcessorPreparesNotifications(t *testing.T) {
 	}
 	n := store.notifications[0]
 	if n.ID.Version() != 4 || n.ID.Variant() != uuid.RFC4122 || n.UserID != store.subscriptions[0].UserID || n.ListingID != store.listings[0].Listing.ID ||
-		n.TelegramID != "42" || n.URL != store.listings[0].Listing.URL || n.Status != "pending" || !n.CreatedAt.Equal(now) || !n.ExpiresAt.Equal(now.Add(domain.SourceMessageMaxAge)) || !strings.Contains(n.Text, "Новое объявление") {
+		n.TelegramID != "42" || n.URL != store.listings[0].Listing.URL || n.Status != "pending" || !n.CreatedAt.Equal(now) || !n.ExpiresAt.Equal(now.Add(domain.SourceMessageMaxAge)) || !strings.Contains(n.Text, "Срок аренды:") {
 		t.Fatal("notification data was lost", n)
 	}
 	*store.subscriptions[0].Filter.Rooms.Min = 9

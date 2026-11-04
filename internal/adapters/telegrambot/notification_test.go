@@ -220,12 +220,12 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 		name, language, kind, parseStatus, label string
 		noFilter                                 bool
 	}{
-		{name: "Russian", language: "ru", parseStatus: "parsed", label: "Открыть объявление"},
-		{name: "German", language: "de", parseStatus: "parsed", label: "Anzeige öffnen"},
-		{name: "English", language: "en", parseStatus: "parsed", label: "Open listing"},
-		{name: "fallback", language: "fr", parseStatus: "parsed", label: "Open listing"},
-		{name: "acceptance", language: "de", kind: "acceptance", parseStatus: "parsed", label: "Открыть объявление"},
-		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "Открыть объявление", noFilter: true},
+		{name: "Russian", language: "ru", parseStatus: "parsed", label: "Перейти"},
+		{name: "German", language: "de", parseStatus: "parsed", label: "Zum Angebot"},
+		{name: "English", language: "en", parseStatus: "parsed", label: "View listing"},
+		{name: "fallback", language: "fr", parseStatus: "parsed", label: "View listing"},
+		{name: "acceptance", language: "de", kind: "acceptance", parseStatus: "parsed", label: "Перейти"},
+		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "Перейти", noFilter: true},
 		{name: "acceptance ignored", kind: "acceptance", parseStatus: "ignored", noFilter: true},
 		{name: "acceptance review", kind: "acceptance", parseStatus: "review", noFilter: true},
 	} {
@@ -283,6 +283,11 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 					t.Fatal("report has buttons for an unparsed listing", request)
 				}
 				return
+			}
+			body := request.Get("text")
+			if strings.Contains(body, listing.URL) || strings.Contains(body, "Новое объявление") ||
+				strings.Contains(body, "New apartment") || strings.Contains(body, "Neues Wohnungsangebot") {
+				t.Fatal("listing body has a heading or plain URL", body)
 			}
 			var markup models.InlineKeyboardMarkup
 			if err := json.Unmarshal([]byte(request.Get("reply_markup")), &markup); err != nil {
