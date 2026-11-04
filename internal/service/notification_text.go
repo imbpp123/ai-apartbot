@@ -37,7 +37,7 @@ func formatNotification(listing domain.Listing, language string) string {
 	if listing.RentalPeriod == "short" {
 		period = labels.short
 	}
-	text := fmt.Sprintf("%s\n%s: %s\n%s: %s\n%s: €%d\n%s: %s", labels.title, labels.period, period,
+	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: €%d\n%s: %s", labels.period, period,
 		labels.rooms, strconv.FormatFloat(listing.Rooms, 'f', -1, 64), labels.price, listing.PriceEUR, labels.address, listing.Address)
 	if listing.Paywall {
 		text += "\n" + labels.paywall
@@ -45,7 +45,7 @@ func formatNotification(listing domain.Listing, language string) string {
 	if listing.ExchangeRequired {
 		text += "\n" + labels.exchange
 	}
-	return text + "\n\n" + listing.URL
+	return text
 }
 
 func compactNotification(listing domain.Listing, language string) (string, error) {
@@ -95,12 +95,12 @@ func notificationLinks(listing domain.Listing, language string) []NotificationLi
 		return nil
 	}
 
-	label := "Open listing"
+	label := "View listing"
 	switch language {
 	case "ru":
-		label = "Открыть объявление"
+		label = "Перейти"
 	case "de":
-		label = "Anzeige öffnen"
+		label = "Zum Angebot"
 	}
 	links := []NotificationLink{{Text: label, URL: listing.URL}}
 	address := strings.TrimSpace(listing.Address)

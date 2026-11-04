@@ -76,6 +76,9 @@ func TestAcceptanceReportsEveryOutcome(t *testing.T) {
 				t.Fatal(err)
 			}
 			n := store.result.Notification
+			if strings.Contains(n.Text, "Новое объявление") || strings.Contains(n.Text, "https://www.immobilienscout24.de/expose/123") {
+				t.Fatal("acceptance listing has a heading or plain URL", n.Text)
+			}
 			if n.Kind != "acceptance" || n.SourceMessageID != store.message.ID || n.UserID != store.user.ID || n.TelegramID != "7" ||
 				n.AcceptanceStatus != tc.status || n.AcceptanceReason != tc.reason || !strings.Contains(n.Text, "#13") || !strings.Contains(n.Text, tc.status) || n.ID.Version() != 4 {
 				t.Fatal("wrong acceptance report", n)

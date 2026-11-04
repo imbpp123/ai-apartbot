@@ -47,7 +47,10 @@ listings. Notifications are deduplicated by user and normalized listing URL.
 Before delivery, age, current parse result, recipient and active filter are
 checked again. Late changes cannot recall a Telegram request already in flight.
 
-Listing notifications have an `Open listing` button and a `Google Maps` button.
+Listing notifications show rental period, rooms, price and address, plus any warnings.
+The body has no heading or plain listing URL. The listing URL is available through
+the `View listing` button (`Перейти` in Russian, `Zum Angebot` in German).
+A separate `Google Maps` button opens the address.
 The listing button follows the notification language. Maps searches the reported
 address; a district-only address opens that area, not an exact building. The map
 button is omitted when the address is blank or its encoded URL exceeds 2,048 characters.
