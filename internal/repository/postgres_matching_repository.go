@@ -72,7 +72,7 @@ func (r *PostgresMatchingRepository) MatchBatch(ctx context.Context, accountID i
 
 func readMatchingListings(ctx context.Context, tx pgx.Tx, accountID int64, source string, notBefore time.Time) ([]domain.MatchingListing, error) {
 	rows, err := tx.Query(ctx, `SELECT l.id, l.source_message_id, l.rental_period, l.rooms, l.price_eur,
-		l.address, l.url, l.external_id, l.area, l.paywall, l.exchange_required, l.district, m.sent_at, p.processed_at
+		l.address, l.url, l.external_id, l.area, l.paywall, l.exchange_required, l.locality, m.sent_at, p.processed_at
 		FROM listings l JOIN source_messages m ON m.id = l.source_message_id
 		JOIN listing_parse_results p ON p.source_message_id = m.id
 		WHERE m.account_id = $1 AND m.source = $2 AND m.sent_at >= $3 AND p.status = 'parsed'
@@ -87,7 +87,7 @@ func readMatchingListings(ctx context.Context, tx pgx.Tx, accountID int64, sourc
 		var candidate domain.MatchingListing
 		l := &candidate.Listing
 		if err := rows.Scan(&l.ID, &l.SourceMessageID, &l.RentalPeriod, &l.Rooms, &l.PriceEUR, &l.Address, &l.URL,
-			&l.ExternalID, &l.Area, &l.Paywall, &l.ExchangeRequired, &l.District, &candidate.SentAt, &candidate.ParsedAt); err != nil {
+			&l.ExternalID, &l.Area, &l.Paywall, &l.ExchangeRequired, &l.Locality, &candidate.SentAt, &candidate.ParsedAt); err != nil {
 			return nil, fmt.Errorf("read unmatched listing: %w", err)
 		}
 		listings = append(listings, candidate)

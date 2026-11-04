@@ -94,10 +94,11 @@ func (d *testDatabase) provider(t *testing.T) *goose.Provider {
 }
 
 func TestPostgresMigrationLifecycle(t *testing.T) {
+	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17}
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
-	if err != nil || len(results) != 15 {
+	if err != nil || len(results) != len(versions) {
 		t.Fatalf("apply migrations: results %v, error %v", results, err)
 	}
 
@@ -116,17 +117,18 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 
 	statuses, err := provider.Status(d.ctx)
-	if err != nil || len(statuses) != 15 {
+	if err != nil || len(statuses) != len(versions) {
 		t.Fatalf("status: %v, error %v", statuses, err)
 	}
 
 	for i, status := range statuses {
-		if status.State != goose.StateApplied || status.Source.Version != int64(i+1) {
+		if status.State != goose.StateApplied || status.Source.Version != versions[i] {
 			t.Fatalf("unexpected migration status: %+v", status)
 		}
 	}
 
-	for version := int64(15); version > 0; version-- {
+	for i := len(versions) - 1; i >= 0; i-- {
+		version := versions[i]
 		result, err := provider.Down(d.ctx)
 		if err != nil || result.Source.Version != version {
 			t.Fatalf("rollback %d: result %v, error %v", version, result, err)
@@ -144,7 +146,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected empty rollback error: %v", err)
 	}
 
-	if results, err := provider.Up(d.ctx); err != nil || len(results) != 15 {
+	if results, err := provider.Up(d.ctx); err != nil || len(results) != len(versions) {
 		t.Fatalf("apply after rollback: results %v, error %v", results, err)
 	}
 }

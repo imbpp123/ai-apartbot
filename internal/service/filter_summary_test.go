@@ -21,14 +21,14 @@ func TestLocalizedSummary(t *testing.T) {
 	}{
 		{
 			"ru",
-			"Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nРайоны: Mitte, Pankow",
-			"Срок аренды: без ограничений\nКомнаты: без ограничений\nЦена (€/месяц): без ограничений\nРайоны: весь Берлин\nВы будете получать все входящие объявления.",
+			"Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nЧасти районов: Mitte, Pankow",
+			"Срок аренды: без ограничений\nКомнаты: без ограничений\nЦена (€/месяц): без ограничений\nЧасти районов: весь Берлин\nВы будете получать все входящие объявления.",
 			"Срок аренды: краткосрочная, с мебелью",
 		},
 		{
 			"de",
-			"Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nBezirke: Mitte, Pankow",
-			"Mietdauer: keine Einschränkungen\nZimmer: keine Einschränkungen\nPreis (€/Monat): keine Einschränkungen\nBezirke: ganz Berlin\nSie erhalten alle neuen Wohnungsangebote.",
+			"Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nOrtsteile: Mitte, Pankow",
+			"Mietdauer: keine Einschränkungen\nZimmer: keine Einschränkungen\nPreis (€/Monat): keine Einschränkungen\nOrtsteile: ganz Berlin\nSie erhalten alle neuen Wohnungsangebote.",
 			"Mietdauer: kurzfristig, möbliert",
 		},
 	} {

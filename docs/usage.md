@@ -9,15 +9,23 @@ channels are ignored; attachments receive a text-only notice.
 
 Supported conditions are rental category (`long`: long-term unfurnished;
 `short`: short-term furnished), rooms, monthly price in whole euros and Berlin
-districts. Conditions are optional. Apartment area is not offered or matched;
+localities (Ortsteile), such as Prenzlauer Berg, Wedding or Friedenau. Whole
+districts (Bezirke) are not selectable. Conditions are optional. Apartment area is not offered or matched;
 old area values remain stored but inactive.
 
 Ranges include the minimum and exclude the maximum: `[2, 3)` allows 2 and 2.5,
 not 3. Equal/reversed bounds are invalid. All selected conditions must match;
-districts within one selection are alternatives. Missing listing data blocks a
+localities within one selection are alternatives. Missing listing data blocks a
 match when that condition is required. Paywall and exchange offers are retained
 with explicit warnings. An active empty filter accepts every valid listing;
 a missing active filter is not a subscription.
+
+Location names such as Pankow or Mitte mean the locality, not the whole district.
+Existing saved names take this same meaning without expansion to other localities.
+Old composite district selections, such as Friedrichshain-Kreuzberg, are invalid;
+replace them with localities through the normal dialogue and confirm activation.
+Invalid active filters do not produce matching notifications. Informal Kieze,
+street-based areas and radius search are not supported.
 
 Ask to activate, review the complete summary and send a separate confirmation.
 The bot supports Russian, German and English summaries, with English fallback.
@@ -37,10 +45,16 @@ Messages that expire during processing or downtime are skipped.
 BerlinFlatsBot uses a deterministic parser for supported ImmobilienScout24 and
 Living in Berlin listing links. It keeps the reported rental period, rooms,
 price, address and paywall/exchange flags without guessing warm/cold rent or
-unknown districts. Area can be saved from a matching preview but is not used in
+unknown localities. Area can be saved from a matching preview but is not used in
 matching. Conflicting previews and unknown templates go to review; there is no
 LLM fallback or property-page fetch. Recognized controls/welcome messages are
 ignored. Other configured sources are collected without this parser.
+
+The parser keeps an explicitly reported locality rather than its parent district.
+An unmarked shared name, such as `Pankow, Berlin`, is ambiguous; a supported marker
+such as `Pankow (Ortsteil)` or `Pankow (Pankow)` resolves it. Conflicting locality
+names remain unknown. A locality-constrained filter does not match district-only
+or ambiguous addresses. A filter without a location condition can still match them.
 
 Matching uses active filters. Activation does not replay already processed
 listings. Notifications are deduplicated by user and normalized listing URL.
@@ -52,7 +66,7 @@ The body has no heading or plain listing URL. The listing URL is available throu
 the `View listing` button (`Перейти` in Russian, `Zum Angebot` in German).
 A separate `Google Maps` button opens the address.
 The listing button follows the notification language. Maps searches the reported
-address; a district-only address opens that area, not an exact building. The map
+address; an area-only address opens that area, not an exact building. The map
 button is omitted when the address is blank or its encoded URL exceeds 2,048 characters.
 
 Source history and its derived listings/results/notifications are retained for

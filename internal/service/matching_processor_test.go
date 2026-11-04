@@ -43,7 +43,7 @@ func (s *matchingStoreStub) MatchBatch(_ context.Context, accountID int64, sourc
 func matchingFixture(now time.Time) (*MatchingProcessor, *matchingStoreStub) {
 	store := &matchingStoreStub{
 		listings: []domain.MatchingListing{{Listing: domain.Listing{ID: uuid.New(), SourceMessageID: uuid.New(),
-			RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Address: "Friedenau, Berlin", District: "Tempelhof-Schöneberg", URL: "https://example.com/1", ExternalID: "1"}, SentAt: now}},
+			RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Address: "Friedenau, Berlin", Locality: "Friedenau", URL: "https://example.com/1", ExternalID: "1"}, SentAt: now}},
 		subscriptions: []domain.Subscription{{UserID: uuid.New(), TelegramID: "42", Filter: domain.ApartmentFilter{ID: uuid.New(), NotificationLanguage: "ru"}}},
 	}
 	processor := NewMatchingProcessor(store, bytes.NewReader(make([]byte, 256)))
@@ -74,14 +74,14 @@ func TestMatchingProcessorPreparesNotifications(t *testing.T) {
 
 func TestMatchingProcessorSkipsNonMatches(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
-	for _, mode := range []string{"mismatch", "unknown district", "invalid legacy filter", "expired", "no subscribers"} {
+	for _, mode := range []string{"mismatch", "unknown locality", "invalid legacy filter", "expired", "no subscribers"} {
 		t.Run(mode, func(t *testing.T) {
 			p, store := matchingFixture(now)
 			switch mode {
 			case "mismatch":
 				store.subscriptions[0].Filter.Price = &domain.IntRange{Max: intPtr(1200)}
-			case "unknown district":
-				store.listings[0].Listing.District = ""
+			case "unknown locality":
+				store.listings[0].Listing.Locality = ""
 				store.subscriptions[0].Filter.Location = []string{"Mitte"}
 			case "invalid legacy filter":
 				store.subscriptions[0].Filter.Rooms = &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}

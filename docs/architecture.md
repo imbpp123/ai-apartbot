@@ -45,7 +45,12 @@ shared pool closes.
 ## Activation and model boundary
 
 `FilterChanges` distinguishes omission, explicit null removal and replacement.
-Locations use canonical set semantics. Area fields remain for storage/cloning but
+Locations use canonical Ortsteil names with set semantics. Whole districts are
+not filter values. Listing locality is parsed from complete address components;
+district metadata only disambiguates names and never broadens matching. Missing
+or ambiguous locality is valid listing data but cannot satisfy a location condition.
+The catalog follows the [Berlin district/locality directory](https://www.berlin.de/sen/wohnen/_assets/service/strassenverzeichnis-zum-mietspiegel-2024.pdf).
+Area fields remain for storage/cloning but
 are excluded from condition validation, equality, dialogue tools and new snapshots.
 Notification language is metadata, not a filter condition.
 

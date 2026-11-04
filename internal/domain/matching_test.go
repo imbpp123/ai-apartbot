@@ -8,7 +8,7 @@ import (
 func matchingListing() Listing {
 	area := 65.5
 	return Listing{RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Area: &area,
-		Address: "Friedenau, Berlin", District: "Tempelhof-Schöneberg", URL: "https://example.com/1", ExternalID: "1"}
+		Address: "Friedenau, Berlin", Locality: "Friedenau", URL: "https://example.com/1", ExternalID: "1"}
 }
 
 func TestMatchListing(t *testing.T) {
@@ -30,10 +30,10 @@ func TestMatchListing(t *testing.T) {
 		{"fractional area", ApartmentFilter{Space: &IntRange{Min: intPtr(65), Max: intPtr(66)}}, Matched, ""},
 		{"area above max", ApartmentFilter{Space: &IntRange{Max: intPtr(65)}}, Matched, ""},
 		{"area below min", ApartmentFilter{Space: &IntRange{Min: intPtr(66)}}, Matched, ""},
-		{"any chosen district", ApartmentFilter{Location: []string{"Mitte", "Tempelhof-Schöneberg"}}, Matched, ""},
-		{"other district", ApartmentFilter{Location: []string{"Mitte"}}, NotMatched, "district"},
+		{"any chosen locality", ApartmentFilter{Location: []string{"Wedding", "Friedenau"}}, Matched, ""},
+		{"other locality", ApartmentFilter{Location: []string{"Mitte"}}, NotMatched, "locality"},
 		{"legacy equal bounds", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(2)}}, InsufficientData, "invalid_filter"},
-		{"invalid district", ApartmentFilter{Location: []string{"Friedenau"}}, InsufficientData, "invalid_filter"},
+		{"invalid locality", ApartmentFilter{Location: []string{"Tempelhof-Schöneberg"}}, InsufficientData, "invalid_filter"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := MatchListing(matchingListing(), tc.filter); got != (MatchResult{tc.status, tc.reason}) {
@@ -59,24 +59,24 @@ func TestMatchHalfOpenBounds(t *testing.T) {
 
 func TestMatchUnknownDataAndMismatchPriority(t *testing.T) {
 	listing := matchingListing()
-	listing.Area, listing.District = nil, ""
+	listing.Area, listing.Locality = nil, ""
 	for _, tc := range []struct {
 		filter ApartmentFilter
 		want   MatchResult
 	}{
 		{ApartmentFilter{}, MatchResult{Matched, ""}},
 		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}}, MatchResult{Matched, ""}},
-		{ApartmentFilter{Location: []string{"Mitte"}}, MatchResult{InsufficientData, "unknown_district"}},
+		{ApartmentFilter{Location: []string{"Mitte"}}, MatchResult{InsufficientData, "unknown_locality"}},
 		{ApartmentFilter{Space: &IntRange{Min: intPtr(1)}, Price: &IntRange{Max: intPtr(100)}}, MatchResult{NotMatched, "price"}},
 	} {
 		if got := MatchListing(listing, tc.filter); got != tc.want {
 			t.Fatalf("unknown data: %+v, want %+v", got, tc.want)
 		}
 	}
-	listing.District = "Neukölln"
+	listing.Locality = "Neukölln"
 	filter := ApartmentFilter{Space: &IntRange{Min: intPtr(1)}, Location: []string{"Mitte"}}
-	if got := MatchListing(listing, filter); got != (MatchResult{NotMatched, "district"}) {
-		t.Fatal("unknown area hid a known district mismatch", got)
+	if got := MatchListing(listing, filter); got != (MatchResult{NotMatched, "locality"}) {
+		t.Fatal("unknown area hid a known locality mismatch", got)
 	}
 	listing = matchingListing()
 	listing.Paywall, listing.ExchangeRequired = true, true
@@ -116,4 +116,27 @@ func TestMatchingIgnoresStoredAreaRestrictions(t *testing.T) {
 
 func floatPtr(value float64) *float64 {
 	return &value
+}
+
+func TestMatchLocalitiesOnly(t *testing.T) {
+	for _, tc := range []struct {
+		selected []string
+		locality string
+		want     MatchResult
+	}{
+		{[]string{"Prenzlauer Berg"}, "Prenzlauer Berg", MatchResult{Matched, ""}},
+		{[]string{"Prenzlauer Berg"}, "Weißensee", MatchResult{NotMatched, "locality"}},
+		{[]string{"Pankow"}, "Prenzlauer Berg", MatchResult{NotMatched, "locality"}},
+		{[]string{"Pankow"}, "Pankow", MatchResult{Matched, ""}},
+		{[]string{"Wedding", "Prenzlauer Berg"}, "Wedding", MatchResult{Matched, ""}},
+		{[]string{"Prenzlauer Berg"}, "", MatchResult{InsufficientData, "unknown_locality"}},
+		{nil, "", MatchResult{Matched, ""}},
+		{[]string{"Friedrichshain-Kreuzberg"}, "Prenzlauer Berg", MatchResult{InsufficientData, "invalid_filter"}},
+	} {
+		listing := matchingListing()
+		listing.Locality = tc.locality
+		if got := MatchListing(listing, ApartmentFilter{Location: tc.selected}); got != tc.want {
+			t.Errorf("selected %v, locality %q: got %+v, want %+v", tc.selected, tc.locality, got, tc.want)
+		}
+	}
 }

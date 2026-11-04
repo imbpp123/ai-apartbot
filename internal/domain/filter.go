@@ -8,8 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-var districts = []string{"Mitte", "Friedrichshain-Kreuzberg", "Pankow", "Charlottenburg-Wilmersdorf", "Spandau", "Steglitz-Zehlendorf", "Tempelhof-Schöneberg", "Neukölln", "Treptow-Köpenick", "Marzahn-Hellersdorf", "Lichtenberg", "Reinickendorf"}
-
 type IntRange struct {
 	Min *int `json:"min"`
 	Max *int `json:"max"`
@@ -80,12 +78,12 @@ func (f ApartmentFilter) Validate() error {
 	}
 
 	if f.Location != nil && len(f.Location) == 0 {
-		return fmt.Errorf("location must contain at least one district")
+		return fmt.Errorf("location must contain at least one locality")
 	}
 
 	for _, d := range f.Location {
-		if !slices.Contains(districts, d) {
-			return fmt.Errorf("unknown district: %s", d)
+		if !slices.Contains(localities, d) {
+			return fmt.Errorf("unknown locality: %s", d)
 		}
 	}
 
@@ -116,5 +114,3 @@ func (f ApartmentFilter) Equal(other ApartmentFilter) bool {
 	left.Space, right.Space = nil, nil
 	return reflect.DeepEqual(left, right)
 }
-
-func Districts() []string { return slices.Clone(districts) }

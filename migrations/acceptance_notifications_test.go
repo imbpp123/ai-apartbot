@@ -20,7 +20,7 @@ func TestAcceptanceNotificationMigration(t *testing.T) {
 		VALUES ($1, $2, 'long', 2, 950, 'Pankow, Berlin', 'https://example.com/1', '1', false)`, listingID, sourceID)
 	d.exec(t, `INSERT INTO listing_notifications (id, user_id, listing_id, telegram_id, url, filter_snapshot, text, created_at, expires_at, status)
 		VALUES ($1, $2, $3, '7', 'https://example.com/1', '{}', 'Normal', now(), now() + interval '5 minutes', 'pending')`, normalID, userID, listingID)
-	if _, err := provider.Up(d.ctx); err != nil {
+	if _, err := provider.UpTo(d.ctx, 15); err != nil {
 		t.Fatal(err)
 	}
 	for _, source := range []string{sourceID, otherSourceID} {
