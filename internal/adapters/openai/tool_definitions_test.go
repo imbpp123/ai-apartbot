@@ -82,8 +82,8 @@ func TestToolSchema(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if !slices.Equal(location.Items.Enum, domain.Districts()) {
-				t.Fatal("tool districts differ from domain districts")
+			if !slices.Equal(location.Items.Enum, domain.Localities()) {
+				t.Fatal("tool localities differ from domain localities")
 			}
 		})
 

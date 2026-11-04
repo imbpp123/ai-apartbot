@@ -218,7 +218,9 @@ func (c notificationHTTPClient) Do(request *http.Request) (*http.Response, error
 func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 	for _, tc := range []struct {
 		name, language, kind, parseStatus, label string
+		address, locality                        string
 		noFilter                                 bool
+		cancelled                                bool
 	}{
 		{name: "Russian", language: "ru", parseStatus: "parsed", label: "Перейти"},
 		{name: "German", language: "de", parseStatus: "parsed", label: "Zum Angebot"},
@@ -228,6 +230,10 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "Перейти", noFilter: true},
 		{name: "acceptance ignored", kind: "acceptance", parseStatus: "ignored", noFilter: true},
 		{name: "acceptance review", kind: "acceptance", parseStatus: "review", noFilter: true},
+		{name: "selected locality", language: "ru", parseStatus: "parsed", label: "Перейти", address: "Prenzlauer Berg", locality: "Prenzlauer Berg"},
+		{name: "other locality", parseStatus: "parsed", address: "Weißensee", locality: "Prenzlauer Berg", cancelled: true},
+		{name: "parent is not locality", parseStatus: "parsed", address: "Prenzlauer Berg", locality: "Pankow", cancelled: true},
+		{name: "ambiguous source", parseStatus: "parsed", address: "Pankow", locality: "Pankow", cancelled: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := make(chan url.Values, 1)
@@ -249,8 +255,12 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 			}
 			r := &Runtime{client: client, sender: &sender{client: client}}
 			now := time.Now()
+			address := tc.address
+			if address == "" {
+				address = "Straße des 17. Juni 1 & 2"
+			}
 			listing, err := (berlinflats.Parser{}).Parse(domain.SourceMessage{
-				Text: "Long term: 2 rooms for €1000 flat offering at Straße des 17. Juni 1 & 2, Berlin. https://www.immobilienscout24.de/expose/123",
+				Text: "Long term: 2 rooms for €1000 flat offering at " + address + ", Berlin. https://www.immobilienscout24.de/expose/123",
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -261,12 +271,23 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 				state: &domain.DeliveryState{Listing: listing, SentAt: now, ParseStatus: tc.parseStatus,
 					TelegramID: "42", SourceAccountID: 42, Filter: &domain.ApartmentFilter{NotificationLanguage: tc.language}},
 			}
+			if tc.locality != "" {
+				store.state.Filter.Location = []string{tc.locality}
+			}
 			if tc.noFilter {
 				store.state.Filter = nil
 			}
 			processor := service.NewNotificationDelivery(store, r, bytes.NewReader(make([]byte, 64)))
 			if worked, err := processor.ProcessOne(t.Context()); err != nil || !worked {
 				t.Fatal("notification delivery failed", worked, err)
+			}
+			if tc.cancelled {
+				select {
+				case request := <-requests:
+					t.Fatal("non-matching locality reached Telegram", request)
+				default:
+				}
+				return
 			}
 
 			var request url.Values
@@ -305,7 +326,7 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			if buttons[1].Text != "Google Maps" || buttons[1].CallbackData != "" || maps.Scheme != "https" || maps.Host != "www.google.com" ||
-				maps.Path != "/maps/search/" || maps.Query().Get("api") != "1" || maps.Query().Get("query") != "Straße des 17. Juni 1 & 2, Berlin" || len(maps.Query()) != 2 {
+				maps.Path != "/maps/search/" || maps.Query().Get("api") != "1" || maps.Query().Get("query") != address+", Berlin" || len(maps.Query()) != 2 {
 				t.Fatal("map button has the wrong address or URL", buttons[1])
 			}
 		})

@@ -46,6 +46,27 @@ func TestScreenshotExamples(t *testing.T) {
 	}
 }
 
+func TestParserKeepsExactLocality(t *testing.T) {
+	for address, want := range map[string]string{
+		"Prenzlauer Berg":               "Prenzlauer Berg",
+		"Weißensee":                     "Weißensee",
+		"Pankow (Ortsteil)":             "Pankow",
+		"Pankow":                        "",
+		"Mitte":                         "",
+		"Französisch Buchholz (Pankow)": "Französisch Buchholz",
+		"Am Prenzlauer Berg 1":          "",
+		"Prenzlauer Berg (Mitte)":       "",
+	} {
+		t.Run(address, func(t *testing.T) {
+			text := "Long term: 2 rooms for €950 flat offering at " + address + ", Berlin. https://www.immobilienscout24.de/expose/123"
+			listing, err := (Parser{}).Parse(domain.SourceMessage{Text: text})
+			if err != nil || listing.Locality != want || listing.Address != address+", Berlin" {
+				t.Fatal("parser changed locality or address", listing, err)
+			}
+		})
+	}
+}
+
 func TestMalformedMessagesNeedReview(t *testing.T) {
 	base := "Long term: 2 rooms for €1316 flat offering at Mitte, Berlin. https://www.immobilienscout24.de/expose/172266257#/"
 	for _, tc := range []struct{ name, text, code string }{

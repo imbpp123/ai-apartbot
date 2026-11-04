@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,66 @@ import (
 
 	"apartbot/internal/domain"
 )
+
+func TestToolsLocalityChanges(t *testing.T) {
+	store, _, tools := newTools(t, 30)
+	if err := store.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{Location: []string{"Friedrichshain-Kreuzberg"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		arguments string
+		want      []string
+		valid     bool
+	}{
+		{`{"location":["Prenzlauer Berg"]}`, []string{"Prenzlauer Berg"}, true},
+		{`{"location":["Wedding","Prenzlauer Berg","Wedding"]}`, []string{"Prenzlauer Berg", "Wedding"}, true},
+		{`{"location":[]}`, []string{"Prenzlauer Berg", "Wedding"}, false},
+		{`{"location":["Friedrichshain-Kreuzberg"],"price":{"max":10}}`, []string{"Prenzlauer Berg", "Wedding"}, false},
+		{`{"location":null}`, nil, true},
+	} {
+		result := execute(t, tools, "save_filter", tc.arguments)
+		if result.OK != tc.valid {
+			t.Fatal("wrong locality update result", tc.arguments, result)
+		}
+		if !tc.valid {
+			requireCode(t, result, "invalid_arguments")
+		}
+		got := readEditable(t, store, testUserID)
+		if !slices.Equal(got.Location, tc.want) || got.Price != nil || (got.Location == nil) != (tc.want == nil) {
+			t.Fatal("locality update changed unrelated conditions or saved invalid data", got)
+		}
+	}
+}
+
+func TestLocalityChangesNeedFreshConfirmation(t *testing.T) {
+	store, _, tools := newTools(t, 30)
+	if err := store.SaveActive(t.Context(), testUserID, domain.ApartmentFilter{Location: []string{"Pankow"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !execute(t, tools, "save_filter", `{"location":["Prenzlauer Berg"]}`).OK {
+		t.Fatal("locality was not saved")
+	}
+	approve(t, tools)
+	for _, arguments := range []string{`{"location":["Wedding"]}`, `{"location":["Prenzlauer Berg"]}`} {
+		if !execute(t, tools, "save_filter", arguments).OK {
+			t.Fatal("locality update failed")
+		}
+	}
+	requireCode(t, execute(t, tools, "activate_filter", `{}`), "permission_denied")
+	if got := readActive(t, store, testUserID); got == nil || !slices.Equal(got.Location, []string{"Pankow"}) {
+		t.Fatal("editing changed the active locality", got)
+	}
+	if summary := prepare(t, tools); !strings.Contains(summary, "Localities: Prenzlauer Berg") {
+		t.Fatal("summary does not describe locality search", summary)
+	}
+	approve(t, tools)
+	if !execute(t, tools, "activate_filter", `{}`).OK {
+		t.Fatal("confirmed locality did not activate")
+	}
+	if got := readActive(t, store, testUserID); got == nil || !slices.Equal(got.Location, []string{"Prenzlauer Berg"}) {
+		t.Fatal("wrong locality activated", got)
+	}
+}
 
 func newTools(t *testing.T, max int) (*filterStoreStub, *FilterService, *ToolOrchestration) {
 	t.Helper()

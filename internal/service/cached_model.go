@@ -11,7 +11,7 @@ import (
 )
 
 const defaultIntroduction = "Hi! I help you set up apartment search filters in Berlin.\n\n" +
-	"Tell me your budget, preferred districts, number of rooms or rental period. Start with what you know; all fields are optional.\n\n" +
+	"Tell me your budget, preferred localities (Ortsteile), number of rooms or rental period. Start with what you know; all fields are optional.\n\n" +
 	"I will save your conditions and show the complete filter for your confirmation before activation."
 
 type IntroductionStore interface {

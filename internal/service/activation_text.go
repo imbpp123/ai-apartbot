@@ -20,7 +20,7 @@ func (t activationText) messages() activationMessages {
 	switch t.language {
 	case "ru":
 		return activationMessages{
-			period: "Срок аренды", rooms: "Комнаты", price: "Цена (€/месяц)", location: "Районы",
+			period: "Срок аренды", rooms: "Комнаты", price: "Цена (€/месяц)", location: "Части районов",
 			unrestricted: "без ограничений", allBerlin: "весь Берлин",
 			longTerm: "долгосрочная, без мебели", shortTerm: "краткосрочная, с мебелью",
 			minimum: "от (включительно)", maximum: "меньше", interval: "от %d включительно до %d исключительно",
@@ -31,7 +31,7 @@ func (t activationText) messages() activationMessages {
 		}
 	case "de":
 		return activationMessages{
-			period: "Mietdauer", rooms: "Zimmer", price: "Preis (€/Monat)", location: "Bezirke",
+			period: "Mietdauer", rooms: "Zimmer", price: "Preis (€/Monat)", location: "Ortsteile",
 			unrestricted: "keine Einschränkungen", allBerlin: "ganz Berlin",
 			longTerm: "langfristig, unmöbliert", shortTerm: "kurzfristig, möbliert",
 			minimum: "ab (einschließlich)", maximum: "weniger als", interval: "ab %d einschließlich, unter %d",
@@ -42,7 +42,7 @@ func (t activationText) messages() activationMessages {
 		}
 	default:
 		return activationMessages{
-			period: "Rental period", rooms: "Rooms", price: "Price (€/month)", location: "Location (Bezirk)",
+			period: "Rental period", rooms: "Rooms", price: "Price (€/month)", location: "Localities",
 			unrestricted: "no restrictions", allBerlin: "all of Berlin",
 			longTerm: "long-term (unfurnished)", shortTerm: "short-term (furnished)",
 			minimum: "from (inclusive)", maximum: "less than", interval: "from %d inclusive to %d exclusive",

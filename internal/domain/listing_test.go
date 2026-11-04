@@ -13,8 +13,8 @@ func TestListingValidation(t *testing.T) {
 	}{
 		{"valid", func(*Listing) {}, true},
 		{"zero price", func(l *Listing) { l.PriceEUR = 0 }, true},
-		{"known district", func(l *Listing) { l.District = "Mitte" }, true},
-		{"unknown district", func(l *Listing) { l.District = "Friedenau" }, false},
+		{"known locality", func(l *Listing) { l.Locality = "Friedenau" }, true},
+		{"whole district", func(l *Listing) { l.Locality = "Tempelhof-Schöneberg" }, false},
 		{"period", func(l *Listing) { l.RentalPeriod = "other" }, false},
 		{"rooms", func(l *Listing) { l.Rooms = 0 }, false},
 		{"NaN rooms", func(l *Listing) { l.Rooms = math.NaN() }, false},

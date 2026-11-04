@@ -28,7 +28,7 @@ func saveMatchingListing(t *testing.T, db *postgresTestDatabase, messageID int, 
 	result := validListingResult()
 	result.ID, result.SourceMessageID, result.Listing.ID = uuid.New(), message.ID, uuid.New()
 	result.Listing.SourceMessageID, result.Listing.URL = message.ID, url
-	result.Listing.Address, result.Listing.District, result.Listing.Rooms = "Friedenau, Berlin", "Tempelhof-Schöneberg", 2.5
+	result.Listing.Address, result.Listing.Locality, result.Listing.Rooms = "Friedenau, Berlin", "Friedenau", 2.5
 	if err := NewPostgresListingRepository(db.pool).SaveResult(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func notificationCount(t *testing.T, db *postgresTestDatabase) int {
 
 func TestMatchingPipelinePersistence(t *testing.T) {
 	db := newPostgresTestDatabase(t)
-	filter := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}, Location: []string{"Mitte", "Tempelhof-Schöneberg"}, NotificationLanguage: "ru"}
+	filter := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}, Location: []string{"Mitte", "Friedenau"}, NotificationLanguage: "ru"}
 	user := saveMatchingSubscription(t, db, "42", "active", filter)
 	saveMatchingSubscription(t, db, "43", "active", domain.ApartmentFilter{})
 	saveMatchingSubscription(t, db, "44", "active", domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(1200)}})
@@ -222,7 +222,7 @@ func TestMatchingNoRecipientsIsFinal(t *testing.T) {
 func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{
-		Rooms: &domain.IntRange{Min: intPtr(3), Max: intPtr(4)}, Location: []string{"Tempelhof-Schöneberg"}, NotificationLanguage: "de",
+		Rooms: &domain.IntRange{Min: intPtr(3), Max: intPtr(4)}, Location: []string{"Friedenau"}, NotificationLanguage: "de",
 		Space: &domain.IntRange{Min: intPtr(65), Max: intPtr(65)},
 	})
 	for i, text := range []string{
@@ -246,11 +246,11 @@ func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 	if notificationCount(t, db) != 1 {
 		t.Fatal("parsed source did not produce exactly one notification")
 	}
-	var text, district string
+	var text, locality string
 	var area float64
-	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, l.district, l.area FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &district, &area); err != nil ||
-		district != "Tempelhof-Schöneberg" || area != 45.5 || !strings.Contains(text, "Mietdauer:") || !strings.Contains(text, "Zimmer: 3.5") || strings.Contains(text, "Fläche") {
-		t.Fatal("parser district or notification content was lost", text, district, err)
+	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, l.locality, l.area FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &locality, &area); err != nil ||
+		locality != "Friedenau" || area != 45.5 || !strings.Contains(text, "Mietdauer:") || !strings.Contains(text, "Zimmer: 3.5") || strings.Contains(text, "Fläche") {
+		t.Fatal("parser locality or notification content was lost", text, locality, err)
 	}
 }
 

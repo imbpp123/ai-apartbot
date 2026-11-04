@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestFilterChanges(t *testing.T) {
 	current := ApartmentFilter{
@@ -49,13 +52,23 @@ func TestFilterChanges(t *testing.T) {
 	}
 }
 
-func TestDistrictsReturnsCopy(t *testing.T) {
-	districts := Districts()
-	if len(districts) != 12 {
-		t.Fatal("wrong district count")
+func TestLocalities(t *testing.T) {
+	localities := Localities()
+	if len(localities) != 97 || !slices.IsSorted(localities) || len(slices.Compact(slices.Clone(localities))) != 97 {
+		t.Fatal("localities must contain 97 sorted unique names")
 	}
-	districts[0] = "Invalid"
-	if Districts()[0] == "Invalid" {
-		t.Fatal("district list can be changed")
+	for _, name := range []string{"Prenzlauer Berg", "Wedding", "Friedenau", "Schlachtensee", "Pankow"} {
+		if !slices.Contains(localities, name) {
+			t.Errorf("missing locality %q", name)
+		}
+	}
+	for _, name := range []string{"Friedrichshain-Kreuzberg", "Tempelhof-Schöneberg"} {
+		if slices.Contains(localities, name) {
+			t.Errorf("whole district %q is selectable", name)
+		}
+	}
+	localities[0] = "Invalid"
+	if Localities()[0] == "Invalid" {
+		t.Fatal("locality list can be changed")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -96,7 +97,7 @@ func TestCachedIntroductionFallbackAndRetry(t *testing.T) {
 			}
 			cache := NewCachedModel(model, store, "v1")
 			text, err := cache.Introduce(t.Context(), "ru")
-			if err != nil || text != defaultIntroduction || store.saves != 0 {
+			if err != nil || text != defaultIntroduction || !strings.Contains(text, "localities (Ortsteile)") || store.saves != 0 {
 				t.Fatal("failed introduction was cached or English fallback was lost", text, err)
 			}
 			store.readErr, store.saveErr = nil, nil

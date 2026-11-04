@@ -87,6 +87,29 @@ func TestAcceptanceReportsEveryOutcome(t *testing.T) {
 	}
 }
 
+func TestAcceptanceExplainsLocalityResults(t *testing.T) {
+	for _, tc := range []struct {
+		address, status, reason, explanation string
+	}{
+		{"Prenzlauer Berg", "matched", "", ""},
+		{"Weißensee", "not_matched", "locality", "часть района не входит в выбранные"},
+		{"Pankow", "insufficient_data", "unknown_locality", "часть района не определена"},
+	} {
+		t.Run(tc.address, func(t *testing.T) {
+			processor, store := acceptanceFixture()
+			store.filter.Location = []string{"Prenzlauer Berg"}
+			store.message.Text = strings.Replace(store.message.Text, "Prenzlauer Berg", tc.address, 1)
+			if err := processor.Process(t.Context(), 7, "channel:42"); err != nil {
+				t.Fatal(err)
+			}
+			report := store.result.Notification
+			if report.AcceptanceStatus != tc.status || report.AcceptanceReason != tc.reason || !strings.Contains(report.Text, tc.explanation) {
+				t.Fatal("wrong locality acceptance report", report)
+			}
+		})
+	}
+}
+
 func TestAcceptanceIgnoresAreaAndKeepsStoredValue(t *testing.T) {
 	p, store := acceptanceFixture()
 	store.filter.Space = &domain.IntRange{Min: intPtr(65), Max: intPtr(65)}

@@ -47,7 +47,7 @@ func saveAcceptanceMessage(t *testing.T, db *postgresTestDatabase, number int, p
 func TestAcceptancePipelineAndDeliveryArePrivate(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	owner := saveMatchingSubscription(t, db, "7", "active", domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)},
-		Price: &domain.IntRange{Max: intPtr(1000)}, Space: &domain.IntRange{Min: intPtr(80), Max: intPtr(80)}, Location: []string{"Pankow"}})
+		Price: &domain.IntRange{Max: intPtr(1000)}, Space: &domain.IntRange{Min: intPtr(80), Max: intPtr(80)}, Location: []string{"Prenzlauer Berg"}})
 	saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{})
 	preview := []byte(`{"Media":{"Webpage":{"URL":"https://www.immobilienscout24.de/expose/123","Description":"2.5 Zimmer - 70 qm"}}}`)
 	saveAcceptanceMessage(t, db, 1, 950, preview)

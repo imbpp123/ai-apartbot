@@ -31,9 +31,10 @@ func TestFilterValidation(t *testing.T) {
 		{"zero rent", ApartmentFilter{Price: &IntRange{Max: intPtr(0)}}, true},
 		{"negative rent", ApartmentFilter{Price: &IntRange{Min: intPtr(-1)}}, false},
 		{"ignored zero area", ApartmentFilter{Space: &IntRange{Max: intPtr(0)}}, true},
-		{"district", ApartmentFilter{Location: []string{"Neukölln", "Mitte"}}, true},
-		{"empty districts", ApartmentFilter{Location: []string{}}, false},
-		{"unknown district", ApartmentFilter{Location: []string{"Berlin"}}, false},
+		{"localities", ApartmentFilter{Location: []string{"Neukölln", "Mitte", "Prenzlauer Berg", "Wedding", "Friedenau"}}, true},
+		{"whole district", ApartmentFilter{Location: []string{"Friedrichshain-Kreuzberg"}}, false},
+		{"empty localities", ApartmentFilter{Location: []string{}}, false},
+		{"unknown locality", ApartmentFilter{Location: []string{"Berlin"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if (tc.filter.Validate() == nil) != tc.valid {
