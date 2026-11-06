@@ -220,11 +220,13 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 		name, language, kind, parseStatus, label string
 		address, locality                        string
 		noFilter                                 bool
+		translated                               bool
 		cancelled                                bool
 	}{
 		{name: "Russian", language: "ru", parseStatus: "parsed", label: "Перейти"},
 		{name: "German", language: "de", parseStatus: "parsed", label: "Zum Angebot"},
 		{name: "English", language: "en", parseStatus: "parsed", label: "View listing"},
+		{name: "French catalog", language: "fr", parseStatus: "parsed", label: "Voir annonce", translated: true},
 		{name: "fallback", language: "fr", parseStatus: "parsed", label: "View listing"},
 		{name: "acceptance", language: "de", kind: "acceptance", parseStatus: "parsed", label: "Перейти"},
 		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "Перейти", noFilter: true},
@@ -277,7 +279,14 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 			if tc.noFilter {
 				store.state.Filter = nil
 			}
-			processor := service.NewNotificationDelivery(store, r, bytes.NewReader(make([]byte, 64)))
+			var catalogs *service.Translations
+			if tc.translated {
+				catalogs = service.NewTranslations(buttonTranslationStore{}, nil, "v1")
+				if err := catalogs.Load(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			processor := service.NewNotificationDelivery(store, r, bytes.NewReader(make([]byte, 64)), catalogs)
 			if worked, err := processor.ProcessOne(t.Context()); err != nil || !worked {
 				t.Fatal("notification delivery failed", worked, err)
 			}
@@ -348,4 +357,20 @@ func TestRuntimeStopsOnDeliveryUnauthorized(t *testing.T) {
 	if err := r.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "TELEGRAM_BOT_TOKEN") {
 		t.Fatal("delivery failure did not stop polling", err)
 	}
+}
+
+type buttonTranslationStore struct{}
+
+func (buttonTranslationStore) Read(context.Context, string, string) (domain.Translation, error) {
+	return domain.Translation{}, nil
+}
+
+func (buttonTranslationStore) Save(_ context.Context, row domain.Translation) (domain.Translation, error) {
+	return row, nil
+}
+
+func (buttonTranslationStore) List(context.Context, string) ([]domain.Translation, error) {
+	c := service.EnglishCatalog()
+	c["openListing"] = "Voir annonce"
+	return []domain.Translation{{ID: uuid.New(), Language: "fr", Version: "v1", Texts: c}}, nil
 }

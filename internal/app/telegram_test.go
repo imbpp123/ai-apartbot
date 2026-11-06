@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -120,5 +121,59 @@ func TestDialogueFactoryRejectsInvalidInputs(t *testing.T) {
 		if _, err := factory.New(id, &dialogueOutputStub{}); err == nil {
 			t.Fatal("invalid dialogue setting accepted", stage)
 		}
+	}
+}
+
+type catalogAssemblyStore struct{}
+
+func (catalogAssemblyStore) Read(context.Context, string, string) (domain.Translation, error) {
+	return domain.Translation{}, nil
+}
+
+func (catalogAssemblyStore) Save(_ context.Context, row domain.Translation) (domain.Translation, error) {
+	return row, nil
+}
+
+func (catalogAssemblyStore) List(context.Context, string) ([]domain.Translation, error) {
+	c := service.EnglishCatalog()
+	c["rooms"] = "Pièces"
+	return []domain.Translation{{ID: uuid.New(), Language: "fr", Version: "v1", Texts: c}}, nil
+}
+
+type frenchAssemblyModel struct{ dialogueModelStub }
+
+func (m *frenchAssemblyModel) Respond(context.Context, []domain.Message, []service.ModelExchange) (service.ModelReply, error) {
+	m.calls++
+	if m.calls > 1 {
+		return service.ModelReply{Text: "Continue"}, nil
+	}
+	return service.ModelReply{Calls: []service.ToolCall{{ID: "prepare", Name: "prepare_activation", Arguments: []byte(`{"language":"fr"}`)}}}, nil
+}
+
+func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
+	catalogs := service.NewTranslations(catalogAssemblyStore{}, nil, "v1")
+	if err := catalogs.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	store := &filterStoreStub{}
+	factory := &dialogueFactory{config: testConfig(t), model: &frenchAssemblyModel{}, filters: store, conversation: &conversationStoreStub{}, translations: catalogs}
+	output := &dialogueOutputStub{}
+	id := uuid.New()
+	dialogue, err := factory.New(id, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dialogue.Handle(t.Context(), "ready"); err != nil {
+		t.Fatal(err)
+	}
+	if len(output.texts) == 0 || !strings.Contains(output.texts[0], "Pièces") {
+		t.Fatal(output.texts)
+	}
+	if err := dialogue.Handle(t.Context(), "yes"); err != nil {
+		t.Fatal(err)
+	}
+	active, err := store.ReadActive(t.Context(), id)
+	if err != nil || active.NotificationLanguage != "fr" {
+		t.Fatal(active, err)
 	}
 }

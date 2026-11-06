@@ -268,7 +268,7 @@ func TestToolValidationAndBudgets(t *testing.T) {
 }
 
 func TestActivationLanguageValidation(t *testing.T) {
-	for _, raw := range []string{`{}`, `{"language":null}`, `{"language":1}`, `{"language":true}`, `{"language":[]}`, `{"language":""}`, `{"language":"RU"}`, `{"language":"fr"}`, `{"language":"ru","approved":true}`} {
+	for _, raw := range []string{`{}`, `{"language":null}`, `{"language":1}`, `{"language":true}`, `{"language":[]}`, `{"language":""}`, `{"language":"r"}`, `{"language":"bad_tag"}`, `{"language":"ru","approved":true}`} {
 		t.Run(raw, func(t *testing.T) {
 			_, _, tools := newTools(t, 6)
 			requireCode(t, execute(t, tools, "prepare_activation", raw), "invalid_arguments")

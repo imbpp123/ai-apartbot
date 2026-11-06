@@ -121,7 +121,7 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 					return err
 				}
 
-				s.activation = activationText{language: activation.Language}
+				s.activation = activationText{language: activation.Language, catalog: s.tools.service.catalog}
 				summaryDisplayed = true
 			}
 

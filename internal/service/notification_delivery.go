@@ -36,15 +36,20 @@ func (e *DeliveryError) Error() string {
 }
 
 type NotificationDelivery struct {
-	store  NotificationDeliveryStore
-	sender NotificationSender
-	random io.Reader
-	now    func() time.Time
-	pause  func(context.Context, time.Duration) error
+	translations *Translations
+	store        NotificationDeliveryStore
+	sender       NotificationSender
+	random       io.Reader
+	now          func() time.Time
+	pause        func(context.Context, time.Duration) error
 }
 
-func NewNotificationDelivery(store NotificationDeliveryStore, sender NotificationSender, random io.Reader) *NotificationDelivery {
-	return &NotificationDelivery{store: store, sender: sender, random: random, now: time.Now, pause: pauseDelivery}
+func NewNotificationDelivery(store NotificationDeliveryStore, sender NotificationSender, random io.Reader, translations ...*Translations) *NotificationDelivery {
+	p := &NotificationDelivery{store: store, sender: sender, random: random, now: time.Now, pause: pauseDelivery}
+	if len(translations) > 0 {
+		p.translations = translations[0]
+	}
+	return p
 }
 
 func (p *NotificationDelivery) Run(ctx context.Context) error {
@@ -94,13 +99,13 @@ func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
 		now := p.now()
 		var links []NotificationLink
 		fresh, err := p.store.Prepare(ctx, delivery, now, now.Add(notificationLease), func(state domain.DeliveryState) (domain.Notification, error) {
-			notification, err := prepareDelivery(state, p.now())
+			notification, err := prepareDelivery(state, p.now(), p.translations)
 			if err == nil && state.ParseStatus == "parsed" {
 				language := notification.FilterSnapshot.NotificationLanguage
 				if notification.Kind == "acceptance" {
 					language = "ru"
 				}
-				links = notificationLinks(state.Listing, language)
+				links = notificationLinks(state.Listing, language, p.translations.Lookup(language))
 			}
 			return notification, err
 		})
@@ -130,7 +135,7 @@ func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
 	return true, p.finish(ctx, delivery, result)
 }
 
-func prepareDelivery(state domain.DeliveryState, now time.Time) (domain.Notification, error) {
+func prepareDelivery(state domain.DeliveryState, now time.Time, translations ...*Translations) (domain.Notification, error) {
 	n := state.Delivery.Notification
 	deadline := state.SentAt.Add(domain.SourceMessageMaxAge)
 	if deadline.Before(n.ExpiresAt) {
@@ -150,7 +155,11 @@ func prepareDelivery(state domain.DeliveryState, now time.Time) (domain.Notifica
 		state.Listing.URL != n.URL || domain.MatchListing(state.Listing, *state.Filter).Status != domain.Matched {
 		return domain.Notification{}, domain.ErrNotificationCancelled
 	}
-	text, err := compactNotification(state.Listing, state.Filter.NotificationLanguage)
+	var catalogs []TextCatalog
+	if len(translations) > 0 {
+		catalogs = append(catalogs, translations[0].Lookup(state.Filter.NotificationLanguage))
+	}
+	text, err := compactNotification(state.Listing, state.Filter.NotificationLanguage, catalogs...)
 	if err != nil {
 		return domain.Notification{}, err
 	}

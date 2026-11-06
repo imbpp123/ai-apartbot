@@ -48,7 +48,7 @@ func TestToolSchema(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if len(d.Parameters.Properties) != 1 || !slices.Equal(d.Parameters.Required, []string{"language"}) || language.Type != "string" || !slices.Equal(language.Enum, []string{"en", "ru", "de"}) {
+			if len(d.Parameters.Properties) != 1 || !slices.Equal(d.Parameters.Required, []string{"language"}) || language.Type != "string" || len(language.Enum) != 0 {
 				t.Fatal("activation must require a supported language")
 			}
 

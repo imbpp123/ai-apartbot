@@ -4,6 +4,7 @@ import "strings"
 
 type activationText struct {
 	language string
+	catalog  TextCatalog
 }
 
 type activationMessages struct {
@@ -16,7 +17,7 @@ type activationMessages struct {
 	activated, declined, failed    string
 }
 
-func (t activationText) messages() activationMessages {
+func (t activationText) builtinMessages() activationMessages {
 	switch t.language {
 	case "ru":
 		return activationMessages{
@@ -66,4 +67,25 @@ func (t activationText) confirmation(text string) (approved, recognized bool) {
 	default:
 		return false, false
 	}
+}
+
+func (t activationText) messages() activationMessages {
+	m := t.builtinMessages()
+	if t.catalog != nil {
+		m.period = t.catalog["period"]
+		m.rooms = t.catalog["rooms"]
+		m.price = t.catalog["price"]
+		m.location = t.catalog["location"]
+		m.unrestricted = t.catalog["unrestricted"]
+		m.allBerlin = t.catalog["allBerlin"]
+		m.longTerm = t.catalog["longTerm"]
+		m.shortTerm = t.catalog["shortTerm"]
+		m.allMessages = t.catalog["allMessages"]
+		m.prompt = t.catalog["prompt"]
+		m.activated = t.catalog["activated"]
+		m.declined = t.catalog["declined"]
+		m.failed = t.catalog["failed"]
+		m.prompt = strings.NewReplacer("{yes}", m.yes, "{no}", m.no).Replace(m.prompt)
+	}
+	return m
 }

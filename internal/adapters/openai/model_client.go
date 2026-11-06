@@ -50,7 +50,7 @@ func (m *ModelClient) Introduce(ctx context.Context, language string) (string, e
 	return reply.Text, nil
 }
 
-func (m *ModelClient) respond(ctx context.Context, history []domain.Message, technical []service.ModelExchange, instructions string, withTools bool) (service.ModelReply, error) {
+func (m *ModelClient) respond(ctx context.Context, history []domain.Message, technical []service.ModelExchange, instructions string, withTools bool, formats ...responses.ResponseTextConfigParam) (service.ModelReply, error) {
 	if len(history) == 0 {
 		return service.ModelReply{}, fmt.Errorf("conversation history must not be empty")
 	}
@@ -94,10 +94,14 @@ func (m *ModelClient) respond(ctx context.Context, history []domain.Message, tec
 		tools = append(tools, param.Override[responses.ToolUnionParam](raw))
 	}
 
-	response, err := m.client.Responses.New(ctx, responses.ResponseNewParams{
+	params := responses.ResponseNewParams{
 		Model: m.model, Instructions: openai.String(instructions), Input: responses.ResponseNewParamsInputUnion{OfInputItemList: inputs},
 		Tools: tools, Store: openai.Bool(false), ParallelToolCalls: openai.Bool(false), MaxOutputTokens: openai.Int(int64(m.maxTokens)),
-	})
+	}
+	if len(formats) > 0 {
+		params.Text = formats[0]
+	}
+	response, err := m.client.Responses.New(ctx, params)
 	if err != nil {
 		return service.ModelReply{}, fmt.Errorf("OpenAI request failed; please try again")
 	}
