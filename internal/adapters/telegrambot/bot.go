@@ -72,9 +72,9 @@ type NotificationStore interface {
 	recipientStore
 }
 
-func (r *Runtime) ConfigureNotifications(store NotificationStore, random io.Reader) {
+func (r *Runtime) ConfigureNotifications(store NotificationStore, random io.Reader, translations ...*service.Translations) {
 	r.sender.recipients = store
-	r.delivery = service.NewNotificationDelivery(store, r, random)
+	r.delivery = service.NewNotificationDelivery(store, r, random, translations...)
 }
 
 func New(token string, users userService, factory SessionFactory, concurrency, queueSize int) (*Runtime, error) {

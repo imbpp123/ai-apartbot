@@ -125,3 +125,20 @@ each log from approved event names and fixed build metadata, including logs emit
 directly through the SDK. Local handler levels and write failures do not suppress
 remote records. Error records still create error events as well as structured logs.
 [Configuration](configuration.md#logs-and-sentry) owns runtime settings and limits.
+
+## Saved UI translations
+
+A shared service loads versioned translation catalogs from PostgreSQL before workers
+start. Missing catalogs are generated during filter preparation, validated and
+saved with application-generated UUIDs. The version hashes the translation prompt
+and English key/parameter contract. Existing English, Russian and German texts
+are built in; Russian and German are saved on first preparation without a model call.
+Concurrent preparation requests for one language share generation in this process.
+Crashes and failed requests may cause another generation attempt.
+
+Matching and final notification delivery use memory-only catalog lookup. The
+application renders values, warnings, range bounds and both listing/map links;
+the model only translates fixed text. The listing button label is translated;
+Google Maps keeps its name. Invalid or unavailable translations use English and
+are not saved as successful translations. Cancellation remains an error.
+Catalog validation checks structure and parameters, not linguistic accuracy.

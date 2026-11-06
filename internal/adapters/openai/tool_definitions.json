@@ -253,12 +253,7 @@
       "additionalProperties": false,
       "properties": {
         "language": {
-          "description": "User's conversation language: ru for Russian, de for German, en for English and other languages.",
-          "enum": [
-            "en",
-            "ru",
-            "de"
-          ],
+          "description": "Conversation language tag, such as ru, de, en, fr or pt-br.",
           "type": "string"
         }
       },

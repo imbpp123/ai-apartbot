@@ -18,6 +18,7 @@ import (
 )
 
 type dialogueFactory struct {
+	translations *service.Translations
 	config       Config
 	model        service.Model
 	filters      service.FilterStore
@@ -25,7 +26,7 @@ type dialogueFactory struct {
 }
 
 func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegrambot.Dialogue, error) {
-	filters, err := service.NewFilterService(f.filters, userID)
+	filters, err := service.NewFilterService(f.filters, userID, f.translations)
 	if err != nil {
 		return nil, err
 	}
@@ -38,22 +39,25 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
 }
 
-func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, delivery telegrambot.NotificationStore, acceptance service.AcceptanceStore, random io.Reader) (*Application, error) {
+func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, delivery telegrambot.NotificationStore, acceptance service.AcceptanceStore, random io.Reader, translations ...*service.Translations) (*Application, error) {
 	factory, err := newDialogueFactory(config, filters, conversation, introductions)
 	if err != nil {
 		return nil, err
 	}
 
+	if len(translations) > 0 {
+		factory.translations = translations[0]
+	}
 	runtime, err := telegrambot.New(config.TelegramToken, service.NewTelegramUserService(users, random), factory, config.MaxConcurrentTurns, config.UserQueueSize)
 	if err != nil {
 		return nil, err
 	}
 
 	if delivery != nil {
-		runtime.ConfigureNotifications(delivery, random)
+		runtime.ConfigureNotifications(delivery, random, translations...)
 	}
 	processor := service.NewListingProcessor(listings, map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}, random)
-	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources, sourcePipeline{processor, service.NewMatchingProcessor(matching, random), service.NewAcceptanceProcessor(acceptance, berlinflats.Parser{}, random)})
+	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources, sourcePipeline{processor, service.NewMatchingProcessor(matching, random, translations...), service.NewAcceptanceProcessor(acceptance, berlinflats.Parser{}, random)})
 	account.ConfigureAcceptance(config.TelegramAccount.AcceptanceChat)
 	return &Application{telegram: runtime, account: account}, nil
 }
@@ -81,4 +85,13 @@ func (p sourcePipeline) Process(ctx context.Context, name string, accountID int6
 	parseErr := p.listings.Process(ctx, name, accountID, source)
 	matchErr := p.matching.Process(ctx, accountID, source)
 	return errors.Join(parseErr, matchErr)
+}
+
+func newTranslations(config Config, store service.TranslationStore) (*service.Translations, error) {
+	client := openai.NewClient(option.WithAPIKey(strings.TrimSpace(config.APIKey)), option.WithMaxRetries(config.MaxRetries), option.WithRequestTimeout(config.RequestTimeout))
+	model, err := openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
+	if err != nil {
+		return nil, err
+	}
+	return service.NewTranslations(store, model, openaiadapter.TranslationVersion()), nil
 }

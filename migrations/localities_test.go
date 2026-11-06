@@ -19,7 +19,7 @@ func TestListingLocalitiesMigration(t *testing.T) {
 		VALUES ($1, 7, 'user:42', 1, now(), 'Original source', '{}')`, messageID)
 	d.exec(t, `INSERT INTO listings (id, source_message_id, rental_period, rooms, price_eur, address, url, external_id, paywall, district)
 		VALUES ($1, $2, 'long', 2, 950, 'Prenzlauer Berg, Berlin', 'https://example.com/1', '1', false, 'Pankow')`, listingID, messageID)
-	if _, err := provider.Up(d.ctx); err != nil {
+	if _, err := provider.UpTo(d.ctx, 17); err != nil {
 		t.Fatal(err)
 	}
 	var id, locality, address string

@@ -174,8 +174,8 @@ func (t *ToolOrchestration) Execute(ctx context.Context, name string, arguments 
 		}
 	case "prepare_activation":
 		var language string
-		if len(args) != 1 || json.Unmarshal(args["language"], &language) != nil || (language != "en" && language != "ru" && language != "de") {
-			return t.failure("invalid_arguments", fmt.Errorf("language must be en, ru or de, with no other arguments"))
+		if len(args) != 1 || json.Unmarshal(args["language"], &language) != nil || !validLanguage(language) {
+			return t.failure("invalid_arguments", fmt.Errorf("language must be a valid tag, with no other arguments"))
 		}
 
 		t.clearPermission()
@@ -184,7 +184,7 @@ func (t *ToolOrchestration) Execute(ctx context.Context, name string, arguments 
 			f := t.service.prepared.Clone()
 			t.snapshot = &f
 			t.revision = t.service.revision
-			result = ActivationSummary{Summary: t.summary, Filter: f.Clone(), Language: language}
+			result = ActivationSummary{Summary: t.summary, Filter: f.Clone(), Language: f.NotificationLanguage}
 		}
 	case "activate_filter":
 		var pending bool
@@ -210,4 +210,9 @@ func (t *ToolOrchestration) Execute(ctx context.Context, name string, arguments 
 	}
 
 	return ToolResult{OK: true, Result: result}
+}
+
+func validLanguage(language string) bool {
+	_, err := NormalizeLanguage(language)
+	return err == nil
 }

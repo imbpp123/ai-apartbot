@@ -11,19 +11,25 @@ import (
 )
 
 type FilterService struct {
-	userID     uuid.UUID
-	repository FilterStore
-	prepared   *domain.ApartmentFilter
-	revision   uint64
+	translations *Translations
+	catalog      TextCatalog
+	userID       uuid.UUID
+	repository   FilterStore
+	prepared     *domain.ApartmentFilter
+	revision     uint64
 }
 
-func NewFilterService(repository FilterStore, userID uuid.UUID) (*FilterService, error) {
+func NewFilterService(repository FilterStore, userID uuid.UUID, translations ...*Translations) (*FilterService, error) {
 	user := domain.User{ID: userID}
 	if err := user.Validate(); err != nil {
 		return nil, err
 	}
 
-	return &FilterService{repository: repository, userID: userID}, nil
+	s := &FilterService{repository: repository, userID: userID}
+	if len(translations) > 0 {
+		s.translations = translations[0]
+	}
+	return s, nil
 }
 
 func (s *FilterService) ReadEditable(ctx context.Context) (domain.ApartmentFilter, error) {
@@ -80,14 +86,21 @@ func (s *FilterService) Prepare(ctx context.Context, language string) (string, e
 	if err := f.Validate(); err != nil {
 		return "", err
 	}
-	f.NotificationLanguage = language
-	if language != "ru" && language != "de" {
-		f.NotificationLanguage = "en"
+	language, err = NormalizeLanguage(language)
+	if err != nil {
+		return "", err
 	}
+	if s.translations != nil {
+		s.catalog, err = s.translations.Ensure(ctx, language)
+		if err != nil {
+			return "", err
+		}
+	}
+	f.NotificationLanguage = language
 	s.prepared = &f
 	s.revision++
 
-	return (FilterSummary{language: language}).Format(f), nil
+	return (FilterSummary{language: language, catalog: s.catalog}).Format(f), nil
 }
 
 func (s *FilterService) Activate(ctx context.Context) (domain.ApartmentFilter, error) {

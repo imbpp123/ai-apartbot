@@ -9,9 +9,23 @@ import (
 
 type FilterSummary struct {
 	language string
+	catalog  TextCatalog
 }
 
 func (s FilterSummary) formatRange(r *domain.IntRange) string {
+	if s.catalog != nil {
+		c := s.catalog
+		if r == nil {
+			return c["unrestricted"]
+		}
+		if r.Min == nil {
+			return strings.ReplaceAll(c["maximum"], "{max}", fmt.Sprint(*r.Max))
+		}
+		if r.Max == nil {
+			return strings.ReplaceAll(c["minimum"], "{min}", fmt.Sprint(*r.Min))
+		}
+		return strings.NewReplacer("{min}", fmt.Sprint(*r.Min), "{max}", fmt.Sprint(*r.Max)).Replace(c["range"])
+	}
 	text := activationText(s).messages()
 	if r == nil {
 		return text.unrestricted

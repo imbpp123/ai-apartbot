@@ -25,13 +25,11 @@ type notificationLabels struct {
 	paywall, exchange          string
 }
 
-func formatNotification(listing domain.Listing, language string) string {
-	labels := notificationLabels{"New apartment", "Rental period", "long-term", "short-term", "Rooms", "Price", "Address", "Paid provider account required", "Apartment exchange required"}
-	switch language {
-	case "ru":
-		labels = notificationLabels{"Новое объявление", "Срок аренды", "долгосрочная", "краткосрочная", "Комнаты", "Цена", "Адрес", "Требуется платный аккаунт на площадке", "Требуется обмен квартиры"}
-	case "de":
-		labels = notificationLabels{"Neues Wohnungsangebot", "Mietdauer", "langfristig", "kurzfristig", "Zimmer", "Preis", "Adresse", "Kostenpflichtiges Anbieterkonto erforderlich", "Wohnungstausch erforderlich"}
+func formatNotification(listing domain.Listing, language string, catalogs ...TextCatalog) string {
+	labels := notificationLabelsFor(language)
+	if len(catalogs) > 0 && catalogs[0] != nil {
+		c := catalogs[0]
+		labels = notificationLabels{c["n0"], c["n1"], c["n2"], c["n3"], c["n4"], c["n5"], c["n6"], c["n7"], c["n8"]}
 	}
 	period := labels.long
 	if listing.RentalPeriod == "short" {
@@ -48,18 +46,18 @@ func formatNotification(listing domain.Listing, language string) string {
 	return text
 }
 
-func compactNotification(listing domain.Listing, language string) (string, error) {
-	return compactNotificationLimit(listing, language, 4096)
+func compactNotification(listing domain.Listing, language string, catalogs ...TextCatalog) (string, error) {
+	return compactNotificationLimit(listing, language, 4096, catalogs...)
 }
 
-func compactNotificationLimit(listing domain.Listing, language string, limit int) (string, error) {
-	text := formatNotification(listing, language)
+func compactNotificationLimit(listing domain.Listing, language string, limit int, catalogs ...TextCatalog) (string, error) {
+	text := formatNotification(listing, language, catalogs...)
 	if notificationUnits(text) <= limit {
 		return text, nil
 	}
 	address := listing.Address
 	listing.Address = ""
-	budget := limit - notificationUnits(formatNotification(listing, language)) - 1
+	budget := limit - notificationUnits(formatNotification(listing, language, catalogs...)) - 1
 	if budget < 0 {
 		return "", &DeliveryError{Code: "message_too_long"}
 	}
@@ -76,7 +74,7 @@ func compactNotificationLimit(listing domain.Listing, language string, limit int
 		prefix = append(prefix, char)
 	}
 	listing.Address = string(prefix) + "…"
-	return formatNotification(listing, language), nil
+	return formatNotification(listing, language, catalogs...), nil
 }
 
 func notificationUnits(text string) int {
@@ -90,7 +88,7 @@ func notificationUnits(text string) int {
 	return units
 }
 
-func notificationLinks(listing domain.Listing, language string) []NotificationLink {
+func notificationLinks(listing domain.Listing, language string, catalogs ...TextCatalog) []NotificationLink {
 	if strings.TrimSpace(listing.URL) == "" {
 		return nil
 	}
@@ -101,6 +99,9 @@ func notificationLinks(listing domain.Listing, language string) []NotificationLi
 		label = "Перейти"
 	case "de":
 		label = "Zum Angebot"
+	}
+	if len(catalogs) > 0 && catalogs[0] != nil {
+		label = catalogs[0]["openListing"]
 	}
 	links := []NotificationLink{{Text: label, URL: listing.URL}}
 	address := strings.TrimSpace(listing.Address)
@@ -113,4 +114,15 @@ func notificationLinks(listing domain.Listing, language string) []NotificationLi
 		links = append(links, NotificationLink{Text: "Google Maps", URL: mapsURL})
 	}
 	return links
+}
+
+func notificationLabelsFor(language string) notificationLabels {
+	labels := notificationLabels{"New apartment", "Rental period", "long-term", "short-term", "Rooms", "Price", "Address", "Paid provider account required", "Apartment exchange required"}
+	switch language {
+	case "ru":
+		labels = notificationLabels{"Новое объявление", "Срок аренды", "долгосрочная", "краткосрочная", "Комнаты", "Цена", "Адрес", "Требуется платный аккаунт на площадке", "Требуется обмен квартиры"}
+	case "de":
+		labels = notificationLabels{"Neues Wohnungsangebot", "Mietdauer", "langfristig", "kurzfristig", "Zimmer", "Preis", "Adresse", "Kostenpflichtiges Anbieterkonto erforderlich", "Wohnungstausch erforderlich"}
+	}
+	return labels
 }

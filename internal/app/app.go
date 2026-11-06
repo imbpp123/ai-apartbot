@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -54,8 +55,16 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 		return nil, fmt.Errorf("cannot connect to PostgreSQL; check DATABASE_URL and server availability")
 	}
 
+	translations, err := newTranslations(config, repository.NewPostgresTranslationRepository(db))
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := translations.Load(startupCtx); err != nil {
+		slog.Warn("translations unavailable at startup; using built-in texts")
+	}
 	application, err := newApplication(config,
-		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), repository.NewPostgresIntroductionRepository(db), repository.NewPostgresSourceRepository(db), repository.NewPostgresListingRepository(db), repository.NewPostgresMatchingRepository(db), repository.NewPostgresNotificationDelivery(db), repository.NewPostgresAcceptanceRepository(db), rand.Reader)
+		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), repository.NewPostgresIntroductionRepository(db), repository.NewPostgresSourceRepository(db), repository.NewPostgresListingRepository(db), repository.NewPostgresMatchingRepository(db), repository.NewPostgresNotificationDelivery(db), repository.NewPostgresAcceptanceRepository(db), rand.Reader, translations)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -65,7 +74,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	return application, nil
 }
 
-func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, delivery telegrambot.NotificationStore, acceptance service.AcceptanceStore, random io.Reader) (*Application, error) {
+func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, delivery telegrambot.NotificationStore, acceptance service.AcceptanceStore, random io.Reader, translations ...*service.Translations) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -73,7 +82,7 @@ func newApplication(config Config, users service.TelegramUserStore, filters serv
 		return nil, err
 	}
 
-	return newTelegramApplication(config, users, filters, conversation, introductions, sources, listings, matching, delivery, acceptance, random)
+	return newTelegramApplication(config, users, filters, conversation, introductions, sources, listings, matching, delivery, acceptance, random, translations...)
 }
 
 func (a Application) Run(ctx context.Context) error {

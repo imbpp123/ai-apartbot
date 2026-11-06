@@ -103,8 +103,8 @@ func setFilterRanges(f *domain.ApartmentFilter, rooms, price, space domain.IntRa
 }
 
 func notificationLanguage(language string) string {
-	if language == "ru" || language == "de" {
-		return language
+	if language == "" {
+		return "en"
 	}
-	return "en"
+	return language
 }

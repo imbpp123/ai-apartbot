@@ -28,8 +28,19 @@ Invalid active filters do not produce matching notifications. Informal Kieze,
 street-based areas and radius search are not supported.
 
 Ask to activate, review the complete summary and send a separate confirmation.
-The bot supports Russian, German and English summaries, with English fallback.
-Use `да`/`нет`, `ja`/`nein` or `yes`/`no`; English yes/y/no/n work in all three.
+Summaries and listing notifications use shared saved translations. Russian,
+German and English are available without generation; another language is generated
+on first filter preparation and reused across users and restarts. Missing or
+failed translations use English. Supported tags contain a two/three-letter language
+and optional two-to-eight-character script/region parts, such as `fr` or `pt-br`;
+tags are normalized to lowercase and limited to 63 characters.
+Use `да`/`нет`, `ja`/`nein` or `yes`/`no`; English yes/y/no/n work in every language.
+For new languages the translated prompt explicitly offers `yes/no`.
+The two notification buttons remain: the translated listing button and Google Maps.
+Translation generation has a ten-second budget; errors can be retried during a
+later preparation. Changing the translation version requires new generation for
+languages without built-in texts. Rolling back the translation migration replaces
+new-language filter selections with English.
 Editing keeps the previous active filter until the changed filter is confirmed.
 After restart or a failed reply, prepare a new activation summary. Model prose
 cannot activate a filter without the application's confirmation check.

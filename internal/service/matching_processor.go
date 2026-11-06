@@ -19,13 +19,18 @@ type MatchingStore interface {
 }
 
 type MatchingProcessor struct {
-	store  MatchingStore
-	random io.Reader
-	now    func() time.Time
+	translations *Translations
+	store        MatchingStore
+	random       io.Reader
+	now          func() time.Time
 }
 
-func NewMatchingProcessor(store MatchingStore, random io.Reader) *MatchingProcessor {
-	return &MatchingProcessor{store: store, random: random, now: time.Now}
+func NewMatchingProcessor(store MatchingStore, random io.Reader, translations ...*Translations) *MatchingProcessor {
+	p := &MatchingProcessor{store: store, random: random, now: time.Now}
+	if len(translations) > 0 {
+		p.translations = translations[0]
+	}
+	return p
 }
 
 func (p *MatchingProcessor) Process(ctx context.Context, accountID int64, source string) error {
@@ -63,7 +68,7 @@ func (p *MatchingProcessor) prepare(listings []domain.MatchingListing, subscript
 			notifications = append(notifications, domain.Notification{
 				ID: id, UserID: subscription.UserID, ListingID: candidate.Listing.ID,
 				TelegramID: subscription.TelegramID, URL: candidate.Listing.URL,
-				FilterSnapshot: subscription.Filter.Clone(), Text: formatNotification(candidate.Listing, subscription.Filter.NotificationLanguage),
+				FilterSnapshot: subscription.Filter.Clone(), Text: formatNotification(candidate.Listing, subscription.Filter.NotificationLanguage, p.translations.Lookup(subscription.Filter.NotificationLanguage)),
 				CreatedAt: now, ExpiresAt: candidate.SentAt.Add(domain.SourceMessageMaxAge), Status: "pending",
 			})
 		}
