@@ -7,7 +7,7 @@ type Change[T any] struct {
 
 type FilterChanges struct {
 	RentalPeriod Change[*string]
-	Rooms        Change[*IntRange]
+	Rooms        Change[*RoomFilter]
 	Price        Change[*IntRange]
 	Location     Change[[]string]
 	Space        Change[*IntRange]

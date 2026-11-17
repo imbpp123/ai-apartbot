@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 
@@ -38,28 +39,63 @@ func (r *IntRange) clone() *IntRange {
 		return nil
 	}
 
-	copy := *r
-	if r.Min != nil {
-		n := *r.Min
-		copy.Min = &n
+	return &IntRange{Min: cloneNumber(r.Min), Max: cloneNumber(r.Max)}
+}
+
+func cloneNumber[T int | float64](value *T) *T {
+	if value == nil {
+		return nil
 	}
 
-	if r.Max != nil {
-		n := *r.Max
-		copy.Max = &n
+	return new(*value)
+}
+
+type RoomFilter struct {
+	Min   *int     `json:"min"`
+	Max   *int     `json:"max"`
+	Exact *float64 `json:"exact,omitempty"`
+}
+
+func (r *RoomFilter) Bounds() *IntRange {
+	if r == nil || r.Exact != nil {
+		return nil
 	}
 
-	return &copy
+	return &IntRange{Min: r.Min, Max: r.Max}
+}
+
+func (r *RoomFilter) validate() error {
+	if r == nil || r.Exact == nil {
+		return r.Bounds().validate(1)
+	}
+
+	if r.Min != nil || r.Max != nil {
+		return fmt.Errorf("exact cannot be combined with room bounds")
+	}
+
+	if *r.Exact <= 0 || math.IsNaN(*r.Exact) || math.IsInf(*r.Exact, 0) {
+		return fmt.Errorf("exact must be a positive number")
+	}
+
+	return nil
+}
+
+func (r *RoomFilter) clone() *RoomFilter {
+	if r == nil {
+		return nil
+	}
+
+	return &RoomFilter{Min: cloneNumber(r.Min), Max: cloneNumber(r.Max), Exact: cloneNumber(r.Exact)}
 }
 
 type ApartmentFilter struct {
-	ID                   uuid.UUID `json:"-"`
-	NotificationLanguage string    `json:"-"`
-	RentalPeriod         *string   `json:"rental_period"`
-	Rooms                *IntRange `json:"rooms"`
-	Price                *IntRange `json:"price"`
-	Location             []string  `json:"location"`
-	Space                *IntRange `json:"-"` // Kept for stored filters; area filtering is disabled.
+	ID                   uuid.UUID   `json:"-"`
+	NotificationLanguage string      `json:"-"`
+	RentalPeriod         *string     `json:"rental_period"`
+	Rooms                *RoomFilter `json:"rooms"`
+	Price                *IntRange   `json:"price"`
+	Location             []string    `json:"location"`
+	Space                *IntRange   `json:"-"` // Kept for stored filters; area filtering is disabled.
 }
 
 func (f ApartmentFilter) Validate() error {
@@ -67,14 +103,12 @@ func (f ApartmentFilter) Validate() error {
 		return fmt.Errorf("rental_period must be long, short or null")
 	}
 
-	for _, field := range []struct {
-		name    string
-		value   *IntRange
-		minimum int
-	}{{"rooms", f.Rooms, 1}, {"price", f.Price, 0}} {
-		if err := field.value.validate(field.minimum); err != nil {
-			return fmt.Errorf("%s: %w", field.name, err)
-		}
+	if err := f.Rooms.validate(); err != nil {
+		return fmt.Errorf("rooms: %w", err)
+	}
+
+	if err := f.Price.validate(0); err != nil {
+		return fmt.Errorf("price: %w", err)
 	}
 
 	if f.Location != nil && len(f.Location) == 0 {

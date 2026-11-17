@@ -100,7 +100,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 				return nil, request.Context().Err()
 			}
 			body = `{"ok":true,"result":[
-			{"update_id":2,"message":{"message_id":2,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"ready"}},
+			{"update_id":2,"message":{"message_id":2,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"2.5 rooms, below 900 euros. Ready to activate."}},
 			{"update_id":3,"message":{"message_id":3,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"/start"}},
 			{"update_id":4,"message":{"message_id":4,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"yes"}},
 			{"update_id":5,"message":{"message_id":5,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"/other"}}
@@ -131,7 +131,7 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 			case 1:
 				body = `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hi! Generated introduction."}]}]}`
 			case 2:
-				body = `{"status":"completed","output":[{"type":"function_call","call_id":"save","name":"save_filter","arguments":"{\"price\":{\"max\":900}}"}]}`
+				body = `{"status":"completed","output":[{"type":"function_call","call_id":"save","name":"save_filter","arguments":"{\"rooms\":{\"exact\":2.5},\"price\":{\"max\":900}}"}]}`
 			case 3:
 				body = `{"status":"completed","output":[{"type":"function_call","call_id":"prepare","name":"prepare_activation","arguments":"{\"language\":\"en\"}"}]}`
 			}
@@ -159,6 +159,9 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 	if transportErr != nil || modelCalls != 4 || len(sent) != 6 || !strings.HasPrefix(sent[0], "Hi!") || sent[3] != sent[0] || sent[4] != "Filter activated." || strings.Contains(strings.Join(sent, ""), "Hidden") {
 		t.Fatal("Telegram dialogue failed", modelCalls, sent, transportErr)
 	}
+	if !strings.Contains(sent[1], "\nRooms: 2.5\n") {
+		t.Fatal("Telegram summary lost the exact room count", sent[1])
+	}
 
 	users := repository.NewPostgresUserRepository(application.db)
 	user, err := users.GetByTelegramID(t.Context(), "42")
@@ -169,8 +172,11 @@ func TestTelegramApplicationRegistersFirstMessage(t *testing.T) {
 	if err != nil || active.Price == nil || *active.Price.Max != 900 {
 		t.Fatal("Telegram filter was not saved", active, err)
 	}
+	if active.Rooms == nil || active.Rooms.Exact == nil || *active.Rooms.Exact != 2.5 {
+		t.Fatal("Telegram activation lost the exact room count")
+	}
 	history, err := repository.NewPostgresConversationRepository(application.db).Read(t.Context(), user.ID)
-	if err != nil || len(history) != 6 || history[0].Content != sent[0] || history[1].Content != "ready" || history[3].Content != sent[0] || history[5].Content != "Filter activated." {
+	if err != nil || len(history) != 6 || history[0].Content != sent[0] || history[1].Content != "2.5 rooms, below 900 euros. Ready to activate." || history[3].Content != sent[0] || history[5].Content != "Filter activated." {
 		t.Fatal("Telegram history was not saved", history, err)
 	}
 	var count int

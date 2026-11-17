@@ -27,7 +27,9 @@ func TestEmbeddedPromptRoomRequirements(t *testing.T) {
 		`"от 2 комнат" means rooms={"min":2}`,
 		`"меньше 3 комнат" means rooms={"max":3}`,
 		`"2–3 комнаты" means rooms={"min":2,"max":3}`,
-		`Do not silently include half rooms or save equal bounds`,
+		`"2 комнаты" and "ровно 2 комнаты" mean rooms={"exact":2}`,
+		`"2,5 комнаты" means rooms={"exact":2.5}`,
+		`Save it directly without asking for bounds`,
 	} {
 		if !strings.Contains(defaultPrompt, rule) {
 			t.Fatalf("embedded prompt is missing a room rule: %s", rule)

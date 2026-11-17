@@ -64,13 +64,14 @@ func notificationCount(t *testing.T, db *postgresTestDatabase) int {
 
 func TestMatchingPipelinePersistence(t *testing.T) {
 	db := newPostgresTestDatabase(t)
-	filter := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}, Location: []string{"Mitte", "Friedenau"}, NotificationLanguage: "ru"}
+	filter := domain.ApartmentFilter{Rooms: &domain.RoomFilter{Exact: new(2.5)}, Location: []string{"Mitte", "Friedenau"}, NotificationLanguage: "ru"}
 	user := saveMatchingSubscription(t, db, "42", "active", filter)
 	saveMatchingSubscription(t, db, "43", "active", domain.ApartmentFilter{})
 	saveMatchingSubscription(t, db, "44", "active", domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(1200)}})
 	saveMatchingSubscription(t, db, "45", "active", domain.ApartmentFilter{Space: &domain.IntRange{Min: intPtr(1)}})
 	saveMatchingSubscription(t, db, "46", "editable", domain.ApartmentFilter{})
-	saveMatchingSubscription(t, db, "47", "active", domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}})
+	saveMatchingSubscription(t, db, "47", "active", domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}})
+	saveMatchingSubscription(t, db, "49", "active", domain.ApartmentFilter{Rooms: &domain.RoomFilter{Exact: new(2.0)}})
 	url := "https://www.immobilienscout24.de/expose/123"
 	result := saveMatchingListing(t, db, 1, time.Now().UTC(), url)
 	saveMatchingListing(t, db, 2, time.Now().UTC(), url)
@@ -222,7 +223,7 @@ func TestMatchingNoRecipientsIsFinal(t *testing.T) {
 func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{
-		Rooms: &domain.IntRange{Min: intPtr(3), Max: intPtr(4)}, Location: []string{"Friedenau"}, NotificationLanguage: "de",
+		Rooms: &domain.RoomFilter{Min: intPtr(3), Max: intPtr(4)}, Location: []string{"Friedenau"}, NotificationLanguage: "de",
 		Space: &domain.IntRange{Min: intPtr(65), Max: intPtr(65)},
 	})
 	for i, text := range []string{

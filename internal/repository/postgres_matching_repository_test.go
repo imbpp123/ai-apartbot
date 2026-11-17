@@ -165,7 +165,7 @@ func TestNotificationRejectsInvalidData(t *testing.T) {
 			case "expiry":
 				n.ExpiresAt = n.CreatedAt.Add(-time.Second)
 			case "filter":
-				n.FilterSnapshot.Rooms = &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}
+				n.FilterSnapshot.Rooms = &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}
 			}
 			if err := saveNotification(t.Context(), db.tx, n); err == nil || db.tx.execCalls != 0 {
 				t.Fatal("invalid notification reached storage", err)

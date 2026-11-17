@@ -46,7 +46,7 @@ func saveAcceptanceMessage(t *testing.T, db *postgresTestDatabase, number int, p
 
 func TestAcceptancePipelineAndDeliveryArePrivate(t *testing.T) {
 	db := newPostgresTestDatabase(t)
-	owner := saveMatchingSubscription(t, db, "7", "active", domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)},
+	owner := saveMatchingSubscription(t, db, "7", "active", domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)},
 		Price: &domain.IntRange{Max: intPtr(1000)}, Space: &domain.IntRange{Min: intPtr(80), Max: intPtr(80)}, Location: []string{"Prenzlauer Berg"}})
 	saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{})
 	preview := []byte(`{"Media":{"Webpage":{"URL":"https://www.immobilienscout24.de/expose/123","Description":"2.5 Zimmer - 70 qm"}}}`)
@@ -127,7 +127,7 @@ func TestAcceptanceRollbackAndCurrentInvalidFilter(t *testing.T) {
 	if err := processor.Process(t.Context(), 7, "channel:42"); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewPostgresFilterRepository(db.pool).SaveActive(t.Context(), owner.ID, domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}}); err != nil {
+	if err := NewPostgresFilterRepository(db.pool).SaveActive(t.Context(), owner.ID, domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}}); err != nil {
 		t.Fatal(err)
 	}
 	sender := &acceptanceSenderStub{}

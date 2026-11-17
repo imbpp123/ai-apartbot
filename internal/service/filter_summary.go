@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"apartbot/internal/domain"
@@ -56,7 +57,14 @@ func (s FilterSummary) Format(f domain.ApartmentFilter) string {
 		location = strings.Join(f.Clone().Location, ", ")
 	}
 
-	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", messages.period, period, messages.rooms, s.formatRange(f.Rooms), messages.price, s.formatRange(f.Price), messages.location, location)
+	var rooms string
+	if f.Rooms != nil && f.Rooms.Exact != nil {
+		rooms = strconv.FormatFloat(*f.Rooms.Exact, 'f', -1, 64)
+	} else {
+		rooms = s.formatRange(f.Rooms.Bounds())
+	}
+
+	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", messages.period, period, messages.rooms, rooms, messages.price, s.formatRange(f.Price), messages.location, location)
 	if f.Equal(domain.ApartmentFilter{}) {
 		text += "\n" + messages.allMessages
 	}

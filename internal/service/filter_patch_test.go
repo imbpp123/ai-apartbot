@@ -37,7 +37,7 @@ func TestPatchValidationAndAtomicity(t *testing.T) {
 		})
 	}
 
-	current := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(900)}}
+	current := domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(900)}}
 	updated, err := applyPatch(`{"rooms":{"min":2},"price":null,"location":["Mitte","Mitte"]}`, current)
 	if err != nil {
 		t.Fatal(err)
@@ -56,18 +56,21 @@ func TestPatchValidationAndAtomicity(t *testing.T) {
 func TestRoomRangeReplacement(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		current *domain.IntRange
+		current *domain.RoomFilter
 		patch   string
-		want    *domain.IntRange
+		want    *domain.RoomFilter
 	}{
-		{"new interval", nil, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
-		{"minimum to interval", &domain.IntRange{Min: intPtr(3)}, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
-		{"maximum to interval", &domain.IntRange{Max: intPtr(1)}, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
-		{"interval to interval", &domain.IntRange{Min: intPtr(1), Max: intPtr(4)}, `{"rooms":{"min":2,"max":3}}`, &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
-		{"legacy equal range to minimum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":3}}`, &domain.IntRange{Min: intPtr(3)}},
-		{"legacy equal range to maximum", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"max":1}}`, &domain.IntRange{Max: intPtr(1)}},
-		{"legacy equal range to interval", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":1,"max":3}}`, &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}},
-		{"clear legacy equal range", &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":null}`, nil},
+		{"new interval", nil, `{"rooms":{"min":2,"max":3}}`, &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}},
+		{"exact to minimum", &domain.RoomFilter{Exact: new(3.0)}, `{"rooms":{"min":2}}`, &domain.RoomFilter{Min: intPtr(2)}},
+		{"exact to maximum", &domain.RoomFilter{Exact: new(3.0)}, `{"rooms":{"max":4}}`, &domain.RoomFilter{Max: intPtr(4)}},
+		{"clear exact", &domain.RoomFilter{Exact: new(2.5)}, `{"rooms":null}`, nil},
+		{"minimum to interval", &domain.RoomFilter{Min: intPtr(3)}, `{"rooms":{"min":2,"max":3}}`, &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}},
+		{"maximum to interval", &domain.RoomFilter{Max: intPtr(1)}, `{"rooms":{"min":2,"max":3}}`, &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}},
+		{"interval to interval", &domain.RoomFilter{Min: intPtr(1), Max: intPtr(4)}, `{"rooms":{"min":2,"max":3}}`, &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}},
+		{"legacy equal range to minimum", &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":3}}`, &domain.RoomFilter{Min: intPtr(3)}},
+		{"legacy equal range to maximum", &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"max":1}}`, &domain.RoomFilter{Max: intPtr(1)}},
+		{"legacy equal range to interval", &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":{"min":1,"max":3}}`, &domain.RoomFilter{Min: intPtr(1), Max: intPtr(3)}},
+		{"clear legacy equal range", &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}, `{"rooms":null}`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			current := domain.ApartmentFilter{
@@ -91,6 +94,46 @@ func TestRoomRangeReplacement(t *testing.T) {
 
 			if !current.Equal(before) {
 				t.Fatal("room update changed the input filter")
+			}
+		})
+	}
+}
+
+func TestExactRoomFilter(t *testing.T) {
+	for _, tc := range []struct {
+		patch   string
+		summary string
+		rooms   float64
+	}{
+		{patch: `{"rooms":{"exact":2}}`, summary: "Комнаты: 2", rooms: 2},
+		{patch: `{"rooms":{"exact":2.5}}`, summary: "Комнаты: 2.5", rooms: 2.5},
+	} {
+		t.Run(tc.patch, func(t *testing.T) {
+			current, err := applyPatch(`{"rooms":{"min":2,"max":3}}`, domain.ApartmentFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			filter, err := applyPatch(tc.patch, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			summary := (FilterSummary{language: "ru", catalog: builtInCatalog("ru")}).Format(filter)
+			if !strings.Contains(summary, "\n"+tc.summary+"\n") {
+				t.Fatalf("wrong exact room summary: %s", summary)
+			}
+
+			for _, rooms := range []float64{1.5, 2, 2.5, 3} {
+				listing := domain.Listing{RentalPeriod: "long", Rooms: rooms, Address: "Berlin", URL: "https://example.com/1", ExternalID: "1"}
+				want := domain.NotMatched
+				if rooms == tc.rooms {
+					want = domain.Matched
+				}
+
+				if got := domain.MatchListing(listing, filter); got.Status != want {
+					t.Errorf("listing with %v rooms: got %+v, want %s", rooms, got, want)
+				}
 			}
 		})
 	}

@@ -51,6 +51,8 @@ Add numbered SQL files under [migrations](../migrations); never edit a migration
 already applied to a shared database. Runtime startup does not apply migrations.
 Production updates use [release deployment](deployment.md), without automatic down
 migrations or database backups.
+To roll back migration 19, first replace or clear any exact room conditions.
+The rollback stops if dropping the column would broaden a saved filter.
 
 ## Checks
 

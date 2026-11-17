@@ -100,7 +100,7 @@ func readMatchingListings(ctx context.Context, tx pgx.Tx, accountID int64, sourc
 
 func readSubscriptions(ctx context.Context, tx pgx.Tx, after uuid.UUID) ([]domain.Subscription, error) {
 	rows, err := tx.Query(ctx, `SELECT f.id, f.user_id, u.telegram_id, f.rental_period, f.rooms_min, f.rooms_max,
-		f.price_min, f.price_max, f.location, f.space_min, f.space_max, f.notification_language
+		f.price_min, f.price_max, f.location, f.space_min, f.space_max, f.notification_language, f.rooms_exact
 		FROM filters f JOIN users u ON u.id = f.user_id
 		WHERE f.state = 'active' AND f.id > $1 AND u.telegram_id IS NOT NULL AND u.telegram_id <> ''
 		ORDER BY f.id LIMIT 100 FOR SHARE OF f, u`, after)
@@ -112,9 +112,10 @@ func readSubscriptions(ctx context.Context, tx pgx.Tx, after uuid.UUID) ([]domai
 	for rows.Next() {
 		var subscription domain.Subscription
 		f := &subscription.Filter
-		var rooms, price, space domain.IntRange
+		var rooms domain.RoomFilter
+		var price, space domain.IntRange
 		if err := rows.Scan(&f.ID, &subscription.UserID, &subscription.TelegramID, &f.RentalPeriod, &rooms.Min, &rooms.Max,
-			&price.Min, &price.Max, &f.Location, &space.Min, &space.Max, &f.NotificationLanguage); err != nil {
+			&price.Min, &price.Max, &f.Location, &space.Min, &space.Max, &f.NotificationLanguage, &rooms.Exact); err != nil {
 			return nil, fmt.Errorf("read active subscription: %w", err)
 		}
 		setFilterRanges(f, rooms, price, space)

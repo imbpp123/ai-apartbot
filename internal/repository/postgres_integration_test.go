@@ -104,7 +104,7 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal("new user has history")
 	}
 
-	full := domain.ApartmentFilter{RentalPeriod: stringPtr("long"), Rooms: &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Min: intPtr(0), Max: intPtr(1200)}, Location: []string{"Pankow", "Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(10), Max: intPtr(80)}}
+	full := domain.ApartmentFilter{RentalPeriod: stringPtr("long"), Rooms: &domain.RoomFilter{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Min: intPtr(0), Max: intPtr(1200)}, Location: []string{"Pankow", "Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(10), Max: intPtr(80)}}
 	if err := filters.SaveEditable(t.Context(), user.ID, full); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,16 @@ func TestPostgresRepositoryPersistence(t *testing.T) {
 		t.Fatal("read changed stored filters")
 	}
 
-	partial := domain.ApartmentFilter{Rooms: &domain.IntRange{Max: intPtr(2)}, Price: &domain.IntRange{Min: intPtr(0)}, Space: &domain.IntRange{Max: intPtr(60)}}
+	exact := domain.ApartmentFilter{Rooms: &domain.RoomFilter{Exact: new(2.5)}}
+	if err := filters.SaveEditable(t.Context(), user.ID, exact); err != nil {
+		t.Fatal(err)
+	}
+
+	if !readEditable(t, filters, user.ID).Equal(exact) || !readActive(t, filters, user.ID).Equal(full) {
+		t.Fatal("saving an exact count lost the edit or changed the active filter")
+	}
+
+	partial := domain.ApartmentFilter{Rooms: &domain.RoomFilter{Max: intPtr(2)}, Price: &domain.IntRange{Min: intPtr(0)}, Space: &domain.IntRange{Max: intPtr(60)}}
 	if err := filters.SaveEditable(t.Context(), user.ID, partial); err != nil {
 		t.Fatal(err)
 	}

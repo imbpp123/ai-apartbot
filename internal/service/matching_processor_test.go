@@ -54,7 +54,7 @@ func matchingFixture(now time.Time) (*MatchingProcessor, *matchingStoreStub) {
 func TestMatchingProcessorPreparesNotifications(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 	p, store := matchingFixture(now)
-	store.subscriptions[0].Filter.Rooms = &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}
+	store.subscriptions[0].Filter.Rooms = &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}
 	if err := p.Process(t.Context(), 7, "user:42"); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestMatchingProcessorSkipsNonMatches(t *testing.T) {
 				store.listings[0].Listing.Locality = ""
 				store.subscriptions[0].Filter.Location = []string{"Mitte"}
 			case "invalid legacy filter":
-				store.subscriptions[0].Filter.Rooms = &domain.IntRange{Min: intPtr(2), Max: intPtr(2)}
+				store.subscriptions[0].Filter.Rooms = &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}
 			case "expired":
 				store.listings[0].SentAt = now.Add(-domain.SourceMessageMaxAge - time.Nanosecond)
 			case "no subscribers":

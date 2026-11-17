@@ -102,8 +102,8 @@ func TestPostgresFilterReads(t *testing.T) {
 		want   domain.ApartmentFilter
 	}{
 		{"empty", make([]any, 8), domain.ApartmentFilter{}},
-		{"lower bounds", []any{stringPtr("long"), intPtr(1), nil, intPtr(0), nil, []string{"Pankow", "Mitte", "Pankow"}, intPtr(10), nil}, domain.ApartmentFilter{RentalPeriod: stringPtr("long"), Rooms: &domain.IntRange{Min: intPtr(1)}, Price: &domain.IntRange{Min: intPtr(0)}, Location: []string{"Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(10)}}},
-		{"upper bounds", []any{nil, nil, intPtr(3), nil, intPtr(1500), nil, nil, intPtr(100)}, domain.ApartmentFilter{Rooms: &domain.IntRange{Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(1500)}, Space: &domain.IntRange{Max: intPtr(100)}}},
+		{"lower bounds", []any{stringPtr("long"), intPtr(1), nil, intPtr(0), nil, []string{"Pankow", "Mitte", "Pankow"}, intPtr(10), nil}, domain.ApartmentFilter{RentalPeriod: stringPtr("long"), Rooms: &domain.RoomFilter{Min: intPtr(1)}, Price: &domain.IntRange{Min: intPtr(0)}, Location: []string{"Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(10)}}},
+		{"upper bounds", []any{nil, nil, intPtr(3), nil, intPtr(1500), nil, nil, intPtr(100)}, domain.ApartmentFilter{Rooms: &domain.RoomFilter{Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(1500)}, Space: &domain.IntRange{Max: intPtr(100)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := &databaseStub{row: rowStub{values: append(append([]any{testUserID}, tc.values...), "en")}}
@@ -159,7 +159,7 @@ func TestPostgresFilterMissingAndErrors(t *testing.T) {
 func TestPostgresFilterSaves(t *testing.T) {
 	db := &databaseStub{}
 	r := NewPostgresFilterRepository(db)
-	f := domain.ApartmentFilter{RentalPeriod: stringPtr("short"), Rooms: &domain.IntRange{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(900)}, Location: []string{"Pankow", "Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(20)}}
+	f := domain.ApartmentFilter{RentalPeriod: stringPtr("short"), Rooms: &domain.RoomFilter{Min: intPtr(1), Max: intPtr(3)}, Price: &domain.IntRange{Max: intPtr(900)}, Location: []string{"Pankow", "Mitte", "Pankow"}, Space: &domain.IntRange{Min: intPtr(20)}}
 	if err := r.SaveEditable(t.Context(), testUserID, f); err != nil {
 		t.Fatal(err)
 	}
@@ -169,12 +169,12 @@ func TestPostgresFilterSaves(t *testing.T) {
 	}
 
 	call := db.calls[0]
-	want := []any{testUserID.String(), "editable", stringPtr("short"), intPtr(1), intPtr(3), (*int)(nil), intPtr(900), []string{"Mitte", "Pankow"}, intPtr(20), (*int)(nil), "en"}
+	want := []any{testUserID.String(), "editable", stringPtr("short"), intPtr(1), intPtr(3), (*int)(nil), intPtr(900), []string{"Mitte", "Pankow"}, intPtr(20), (*int)(nil), "en", (*float64)(nil)}
 	if !reflect.DeepEqual(call.args, want) || call.ctx != t.Context() || !slices.Equal(f.Location, []string{"Pankow", "Mitte", "Pankow"}) {
 		t.Fatal("filter values or input isolation changed", call.args)
 	}
 
-	want = []any{testUserID.String(), "active", (*string)(nil), (*int)(nil), (*int)(nil), (*int)(nil), (*int)(nil), []string(nil), (*int)(nil), (*int)(nil), "en"}
+	want = []any{testUserID.String(), "active", (*string)(nil), (*int)(nil), (*int)(nil), (*int)(nil), (*int)(nil), []string(nil), (*int)(nil), (*int)(nil), "en", (*float64)(nil)}
 	if !reflect.DeepEqual(db.calls[1].args, want) || db.calls[1].ctx != t.Context() {
 		t.Fatal("empty filter was not saved as nullable values")
 	}

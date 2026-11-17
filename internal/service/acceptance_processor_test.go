@@ -40,7 +40,7 @@ func acceptanceFixture() (*AcceptanceProcessor, *acceptanceStoreStub) {
 		message: domain.SourceMessage{ID: uuid.New(), AccountID: 7, Source: "channel:42", MessageID: 13, SentAt: time.Now(),
 			Text: "Long term: 2.5 rooms for €950 flat offering at Prenzlauer Berg, Berlin. https://www.immobilienscout24.de/expose/123"},
 		user:   domain.User{ID: uuid.New(), TelegramID: "7"},
-		filter: &domain.ApartmentFilter{ID: uuid.New(), Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}},
+		filter: &domain.ApartmentFilter{ID: uuid.New(), Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}},
 	}
 	p := NewAcceptanceProcessor(store, berlinflats.Parser{}, bytes.NewReader(make([]byte, 256)))
 	return p, store

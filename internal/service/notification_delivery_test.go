@@ -107,7 +107,7 @@ func deliveryFixture() (*NotificationDelivery, *deliveryStoreStub, *notification
 		Delivery: domain.NotificationDelivery{Notification: domain.Notification{ID: uuid.New(), UserID: uuid.New(), ListingID: listing.ID,
 			TelegramID: "42", URL: listing.URL, Text: "Old text", CreatedAt: now, ExpiresAt: now.Add(domain.SourceMessageMaxAge), Status: "sending"}},
 		Listing: listing, SentAt: now, ParseStatus: "parsed", TelegramID: "42", Recipient: domain.TelegramRecipient{Epoch: 2},
-		Filter: &domain.ApartmentFilter{ID: uuid.New(), Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}, NotificationLanguage: "ru"},
+		Filter: &domain.ApartmentFilter{ID: uuid.New(), Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}, NotificationLanguage: "ru"},
 	}}
 	sender := &notificationSenderStub{messageID: 123}
 	p := NewNotificationDelivery(store, sender, bytes.NewReader(make([]byte, 1024)))
