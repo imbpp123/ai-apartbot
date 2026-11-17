@@ -115,7 +115,8 @@ func TestToolSchema(t *testing.T) {
 						`From 2 means {"min":2}`,
 						`below 3 means {"max":3}`,
 						`2 to 3 means {"min":2,"max":3}`,
-						`do not silently include half rooms`,
+						`2 rooms means {"exact":2}`,
+						`2.5 rooms means {"exact":2.5}`,
 					} {
 						if !strings.Contains(bounds.Description, rule) {
 							t.Fatalf("room description is missing a rule: %s", rule)
@@ -127,8 +128,21 @@ func TestToolSchema(t *testing.T) {
 					t.Fatal("bad range schema")
 				}
 
-				if len(bounds.Properties) != 2 || len(bounds.AnyOf) != 3 || bounds.AnyOf[0].Type != "null" {
-					t.Fatal("range must allow null or at least one integer bound")
+				wantProperties := 2
+				if name == "rooms" {
+					wantProperties++
+				}
+				if len(bounds.Properties) != wantProperties || len(bounds.AnyOf) != wantProperties+1 || bounds.AnyOf[0].Type != "null" {
+					t.Fatal("unexpected choices for the filter")
+				}
+
+				if name == "rooms" {
+					exact := bounds.AnyOf[3]
+					if !slices.Equal(bounds.Properties["exact"].Type, []string{"number", "null"}) ||
+						!slices.Equal(exact.Required, []string{"exact"}) || exact.Properties["exact"].Type != "number" ||
+						exact.Properties["min"].Type != "null" || exact.Properties["max"].Type != "null" {
+						t.Fatal("rooms must accept an exact count on its own")
+					}
 				}
 
 				minimum := 1
@@ -136,15 +150,18 @@ func TestToolSchema(t *testing.T) {
 					minimum = 0
 				}
 
-				for i, name := range []string{"min", "max"} {
-					property := bounds.Properties[name]
+				for i, bound := range []string{"min", "max"} {
+					property := bounds.Properties[bound]
 					if !slices.Equal(property.Type, []string{"integer", "null"}) || property.Minimum == nil || *property.Minimum != minimum {
-						t.Fatalf("bad %s bound", name)
+						t.Fatalf("bad %s bound", bound)
 					}
 
 					variant := bounds.AnyOf[i+1]
-					if !slices.Equal(variant.Required, []string{name}) || variant.Properties[name].Type != "integer" {
-						t.Fatalf("%s must support a non-null bound", name)
+					if name == "rooms" && variant.Properties["exact"].Type != "null" {
+						t.Fatal("a room bound cannot be combined with an exact count")
+					}
+					if !slices.Equal(variant.Required, []string{bound}) || variant.Properties[bound].Type != "integer" {
+						t.Fatalf("%s must support a non-null bound", bound)
 					}
 				}
 			})

@@ -30,7 +30,7 @@ func MatchListing(listing Listing, filter ApartmentFilter) MatchResult {
 	if filter.RentalPeriod != nil && *filter.RentalPeriod != listing.RentalPeriod {
 		return MatchResult{NotMatched, "rental_period"}
 	}
-	if !inRange(listing.Rooms, filter.Rooms) {
+	if !filter.Rooms.matches(listing.Rooms) {
 		return MatchResult{NotMatched, "rooms"}
 	}
 	if filter.Price != nil && (filter.Price.Min != nil && listing.PriceEUR < *filter.Price.Min || filter.Price.Max != nil && listing.PriceEUR >= *filter.Price.Max) {
@@ -45,8 +45,16 @@ func MatchListing(listing Listing, filter ApartmentFilter) MatchResult {
 	return MatchResult{Matched, ""}
 }
 
-func inRange(value float64, bounds *IntRange) bool {
-	return bounds == nil || (bounds.Min == nil || value >= float64(*bounds.Min)) && (bounds.Max == nil || value < float64(*bounds.Max))
+func (r *RoomFilter) matches(rooms float64) bool {
+	if r == nil {
+		return true
+	}
+
+	if r.Exact != nil {
+		return rooms == *r.Exact
+	}
+
+	return (r.Min == nil || rooms >= float64(*r.Min)) && (r.Max == nil || rooms < float64(*r.Max))
 }
 
 type MatchingListing struct {

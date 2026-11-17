@@ -199,6 +199,9 @@
               "properties": {
                 "min": {
                   "type": "integer"
+                },
+                "exact": {
+                  "type": "null"
                 }
               },
               "required": [
@@ -209,14 +212,33 @@
               "properties": {
                 "max": {
                   "type": "integer"
+                },
+                "exact": {
+                  "type": "null"
                 }
               },
               "required": [
                 "max"
               ]
+            },
+            {
+              "properties": {
+                "exact": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "null"
+                },
+                "max": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "exact"
+              ]
             }
           ],
-          "description": "Integer room bounds: min is inclusive, max is exclusive; min must be less than max. At least one bound is required. From 2 means {\"min\":2}, below 3 means {\"max\":3}, and 2 to 3 means {\"min\":2,\"max\":3}, accepting 2 and 2.5 rooms. Equal bounds are invalid. For an exact room count, explain the supported ranges and ask which range the user accepts; do not silently include half rooms. Replaces the whole range. Preserve the other bound only for an explicit change to a single existing bound. Null removes the condition.",
+          "description": "Save a single room count as exact, including half rooms. For example, 2 rooms means {\"exact\":2} and 2.5 rooms means {\"exact\":2.5}. For a range, min is inclusive, max is exclusive. From 2 means {\"min\":2}, below 3 means {\"max\":3}, and 2 to 3 means {\"min\":2,\"max\":3}. Each bound is optional, but a range needs at least one. Equal bounds are invalid. Replace the whole room condition. Null removes it.",
           "properties": {
             "max": {
               "minimum": 1,
@@ -229,6 +251,13 @@
               "minimum": 1,
               "type": [
                 "integer",
+                "null"
+              ]
+            },
+            "exact": {
+              "exclusiveMinimum": 0,
+              "type": [
+                "number",
                 "null"
               ]
             }

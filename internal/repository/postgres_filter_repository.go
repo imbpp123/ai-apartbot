@@ -43,11 +43,12 @@ func (r *PostgresFilterRepository) SaveActive(ctx context.Context, id uuid.UUID,
 
 func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state string) (domain.ApartmentFilter, error) {
 	var f domain.ApartmentFilter
-	var rooms, price, space domain.IntRange
+	var rooms domain.RoomFilter
+	var price, space domain.IntRange
 	err := r.db.QueryRow(ctx, `
-		SELECT id, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max, notification_language
+		SELECT id, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max, notification_language, rooms_exact
 		FROM filters WHERE user_id = $1 AND state = $2`, id.String(), state).
-		Scan(&f.ID, &f.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &f.Location, &space.Min, &space.Max, &f.NotificationLanguage)
+		Scan(&f.ID, &f.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &f.Location, &space.Min, &space.Max, &f.NotificationLanguage, &rooms.Exact)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ApartmentFilter{}, fmt.Errorf("read %s filter for user %s: %w", state, id, domain.ErrFilterNotFound)
 	}
@@ -62,7 +63,8 @@ func (r *PostgresFilterRepository) read(ctx context.Context, id uuid.UUID, state
 
 func (r *PostgresFilterRepository) save(ctx context.Context, id uuid.UUID, state string, f domain.ApartmentFilter) error {
 	f = f.Clone()
-	var rooms, price, space domain.IntRange
+	var rooms domain.RoomFilter
+	var price, space domain.IntRange
 	if f.Rooms != nil {
 		rooms = *f.Rooms
 	}
@@ -74,15 +76,15 @@ func (r *PostgresFilterRepository) save(ctx context.Context, id uuid.UUID, state
 	}
 
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO filters (id, user_id, state, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max, notification_language)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO filters (id, user_id, state, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max, notification_language, rooms_exact)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (user_id, state) DO UPDATE SET
 		    rental_period = EXCLUDED.rental_period,
-		    rooms_min = EXCLUDED.rooms_min, rooms_max = EXCLUDED.rooms_max,
+		    rooms_min = EXCLUDED.rooms_min, rooms_max = EXCLUDED.rooms_max, rooms_exact = EXCLUDED.rooms_exact,
 		    price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
 		    location = EXCLUDED.location,
 		    space_min = EXCLUDED.space_min, space_max = EXCLUDED.space_max, notification_language = EXCLUDED.notification_language`,
-		id.String(), state, f.RentalPeriod, rooms.Min, rooms.Max, price.Min, price.Max, f.Location, space.Min, space.Max, notificationLanguage(f.NotificationLanguage))
+		id.String(), state, f.RentalPeriod, rooms.Min, rooms.Max, price.Min, price.Max, f.Location, space.Min, space.Max, notificationLanguage(f.NotificationLanguage), rooms.Exact)
 	if err != nil {
 		return fmt.Errorf("save %s filter: %w", state, err)
 	}
@@ -90,8 +92,8 @@ func (r *PostgresFilterRepository) save(ctx context.Context, id uuid.UUID, state
 	return nil
 }
 
-func setFilterRanges(f *domain.ApartmentFilter, rooms, price, space domain.IntRange) {
-	if rooms.Min != nil || rooms.Max != nil {
+func setFilterRanges(f *domain.ApartmentFilter, rooms domain.RoomFilter, price, space domain.IntRange) {
+	if rooms.Min != nil || rooms.Max != nil || rooms.Exact != nil {
 		f.Rooms = &rooms
 	}
 	if price.Min != nil || price.Max != nil {

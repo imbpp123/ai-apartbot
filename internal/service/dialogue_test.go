@@ -106,7 +106,7 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 		t.Run(tc.language, func(t *testing.T) {
 			store, _, tools := newTools(t, 6)
 			model := &scriptedModel{replies: []ModelReply{
-				toolReply("save", "save_filter", `{"rooms":{"min":1,"max":2},"price":{"max":900}}`),
+				toolReply("save", "save_filter", `{"rooms":{"exact":1},"price":{"max":900}}`),
 				{Text: tc.invitation},
 				toolReply("prepare", "prepare_activation", `{"language":"`+tc.language+`"}`),
 				{Text: "Hidden"},
@@ -143,6 +143,10 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 			active := readActive(t, store, testUserID)
 			if active == nil || !active.Equal(readEditable(t, store, testUserID)) || model.calls != 4 {
 				t.Fatal("separate confirmation did not activate the saved filter", active, model.calls)
+			}
+
+			if active.Rooms == nil || active.Rooms.Exact == nil || *active.Rooms.Exact != 1 {
+				t.Fatal("activation lost the exact room count")
 			}
 		})
 	}

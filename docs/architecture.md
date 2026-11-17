@@ -45,6 +45,8 @@ shared pool closes.
 ## Activation and model boundary
 
 `FilterChanges` distinguishes omission, explicit null removal and replacement.
+The room condition is either an exact count or a half-open integer range.
+Changing it replaces the entire previous room condition.
 Locations use canonical Ortsteil names with set semantics. Whole districts are
 not filter values. Listing locality is parsed from complete address components;
 district metadata only disambiguates names and never broadens matching. Missing

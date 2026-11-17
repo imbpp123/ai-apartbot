@@ -146,7 +146,7 @@ func TestNotificationDeliveryIgnoresStoredArea(t *testing.T) {
 }
 
 func TestNotificationDeliveryCancelsChangedConditions(t *testing.T) {
-	for _, mode := range []string{"filter", "review", "URL", "no filter", "blocked", "source age", "recipient removed"} {
+	for _, mode := range []string{"filter", "exact rooms", "review", "URL", "no filter", "blocked", "source age", "recipient removed"} {
 		t.Run(mode, func(t *testing.T) {
 			db, store, user := deliveryDatabaseFixture(t)
 			sender := &deliverySenderStub{before: func() {
@@ -154,6 +154,8 @@ func TestNotificationDeliveryCancelsChangedConditions(t *testing.T) {
 				switch mode {
 				case "filter":
 					query = "UPDATE filters SET price_max = 1200 WHERE state = 'active'"
+				case "exact rooms":
+					query = "UPDATE filters SET rooms_exact = 2 WHERE state = 'active'"
 				case "review":
 					query = "UPDATE listing_parse_results SET status = 'review', reason_code = 'conflict', reason = 'conflict'"
 				case "URL":

@@ -10,7 +10,7 @@ import (
 func TestLocalizedSummary(t *testing.T) {
 	filter := domain.ApartmentFilter{
 		RentalPeriod: stringPtr("long"),
-		Rooms:        &domain.IntRange{Min: intPtr(2), Max: intPtr(3)},
+		Rooms:        &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)},
 		Price:        &domain.IntRange{Max: intPtr(2000)},
 		Location:     []string{"Pankow", "Mitte"},
 		Space:        &domain.IntRange{Min: intPtr(65)},

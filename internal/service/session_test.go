@@ -136,7 +136,7 @@ func TestChatRoomIntervalActivation(t *testing.T) {
 			store, _, history, ui := runChat(t, []string{tc.request, tc.answer}, model, 6, 8)
 			want := domain.ApartmentFilter{
 				RentalPeriod: stringPtr("long"),
-				Rooms:        &domain.IntRange{Min: intPtr(2), Max: intPtr(3)},
+				Rooms:        &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)},
 				Price:        &domain.IntRange{Max: intPtr(2000)},
 				Location:     []string{"Pankow"},
 			}

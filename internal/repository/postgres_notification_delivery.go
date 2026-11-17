@@ -147,11 +147,12 @@ func readDeliveryState(ctx context.Context, tx pgx.Tx, claim domain.Notification
 
 func readDeliveryFilter(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (*domain.ApartmentFilter, error) {
 	var filter domain.ApartmentFilter
-	var rooms, price, space domain.IntRange
+	var rooms domain.RoomFilter
+	var price, space domain.IntRange
 	err := tx.QueryRow(ctx, `SELECT id, rental_period, rooms_min, rooms_max, price_min, price_max, location,
-		space_min, space_max, notification_language FROM filters WHERE user_id = $1 AND state = 'active' FOR SHARE`, userID).
+		space_min, space_max, notification_language, rooms_exact FROM filters WHERE user_id = $1 AND state = 'active' FOR SHARE`, userID).
 		Scan(&filter.ID, &filter.RentalPeriod, &rooms.Min, &rooms.Max, &price.Min, &price.Max, &filter.Location,
-			&space.Min, &space.Max, &filter.NotificationLanguage)
+			&space.Min, &space.Max, &filter.NotificationLanguage, &rooms.Exact)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

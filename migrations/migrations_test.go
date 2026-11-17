@@ -94,7 +94,7 @@ func (d *testDatabase) provider(t *testing.T) *goose.Provider {
 }
 
 func TestPostgresMigrationLifecycle(t *testing.T) {
-	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18}
+	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19}
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
@@ -151,6 +151,35 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 	}
 }
 
+func TestExactRoomsRollbackPreservesSavedFilter(t *testing.T) {
+	d := newTestDatabase(t)
+	provider := d.provider(t)
+	if _, err := provider.UpTo(d.ctx, 19); err != nil {
+		t.Fatal(err)
+	}
+
+	userID := uuid.New()
+	d.exec(t, "INSERT INTO users (id) VALUES ($1)", userID)
+	d.exec(t, "INSERT INTO filters (id, user_id, state, rooms_exact) VALUES ($1, $2, 'active', 2.5)", uuid.New(), userID)
+	d.reject(t, "23514", "UPDATE filters SET rooms_min = 2")
+	d.reject(t, "23514", "UPDATE filters SET rooms_max = 3")
+	d.reject(t, "23514", "UPDATE filters SET rooms_exact = 0")
+
+	if _, err := provider.Down(d.ctx); err == nil {
+		t.Fatal("rollback removed a saved exact count")
+	}
+
+	var exact float64
+	if err := d.db.QueryRowContext(d.ctx, "SELECT rooms_exact FROM filters WHERE user_id = $1", userID).Scan(&exact); err != nil || exact != 2.5 {
+		t.Fatal("rollback changed the saved filter", exact, err)
+	}
+
+	d.exec(t, "UPDATE filters SET rooms_exact = NULL, rooms_min = 2")
+	if _, err := provider.Down(d.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPostgresSchemaConstraints(t *testing.T) {
 	d := newTestDatabase(t)
 	if _, err := d.provider(t).Up(d.ctx); err != nil {
@@ -176,6 +205,7 @@ func TestPostgresSchemaConstraints(t *testing.T) {
 		{"lower bounds", ", rooms_min, price_min, space_min", ", 1, 0, 1"},
 		{"upper bounds", ", rooms_max, price_max, space_max", ", 2, 1000, 50"},
 		{"equal bounds", ", rooms_min, rooms_max, price_min, price_max, space_min, space_max", ", 2, 2, 0, 0, 1, 1"},
+		{"exact count", ", rooms_exact", ", 2.5"},
 		{"short rental", ", rental_period", ", 'short'"},
 		{"new rental period", ", rental_period", ", 'other'"},
 		{"new location", ", location", ", ARRAY['New location']"},

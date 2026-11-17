@@ -184,7 +184,7 @@ func TestCatalogFourthLanguageSummaryAndDelivery(t *testing.T) {
 	c["rooms"] = "Pièces"
 	c["range"] = "de {min} inclus à {max} exclu"
 	c["openListing"] = "Voir l'annonce"
-	summary := (FilterSummary{language: "fr", catalog: c}).Format(domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2), Max: intPtr(3)}})
+	summary := (FilterSummary{language: "fr", catalog: c}).Format(domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}})
 	if !strings.Contains(summary, "Pièces: de 2 inclus à 3 exclu") {
 		t.Fatal(summary)
 	}

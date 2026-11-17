@@ -8,7 +8,7 @@ import (
 func TestFilterChanges(t *testing.T) {
 	current := ApartmentFilter{
 		RentalPeriod: stringPtr("long"),
-		Rooms:        &IntRange{Min: intPtr(1), Max: intPtr(3)},
+		Rooms:        &RoomFilter{Min: intPtr(1), Max: intPtr(3)},
 		Price:        &IntRange{Max: intPtr(900)},
 		Location:     []string{"Mitte"},
 		Space:        &IntRange{Min: intPtr(40)},
@@ -16,7 +16,7 @@ func TestFilterChanges(t *testing.T) {
 	before := current.Clone()
 	changes := FilterChanges{
 		RentalPeriod: Change[*string]{Present: true, Value: stringPtr("short")},
-		Rooms:        Change[*IntRange]{Present: true, Value: &IntRange{Min: intPtr(2)}},
+		Rooms:        Change[*RoomFilter]{Present: true, Value: &RoomFilter{Min: intPtr(2)}},
 		Price:        Change[*IntRange]{Present: true},
 		Location:     Change[[]string]{Present: true, Value: []string{"Pankow", "Pankow"}},
 		Space:        Change[*IntRange]{Present: true, Value: &IntRange{Max: intPtr(80)}},
@@ -46,7 +46,7 @@ func TestFilterChanges(t *testing.T) {
 		t.Fatal("returned filter shares data")
 	}
 
-	invalid := FilterChanges{Rooms: Change[*IntRange]{Present: true, Value: &IntRange{Min: intPtr(0)}}}
+	invalid := FilterChanges{Rooms: Change[*RoomFilter]{Present: true, Value: &RoomFilter{Min: intPtr(0)}}}
 	if _, err := invalid.Apply(current); err == nil || !current.Equal(before) {
 		t.Fatal("invalid update changed filter")
 	}

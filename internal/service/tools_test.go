@@ -385,11 +385,11 @@ func TestPermissionGuard(t *testing.T) {
 		t.Fatal("confirmed without display")
 	}
 
-	if g.Record(domain.ApartmentFilter{Rooms: &domain.IntRange{}}, 1) == nil {
+	if g.Record(domain.ApartmentFilter{Rooms: &domain.RoomFilter{}}, 1) == nil {
 		t.Fatal("invalid display")
 	}
 
-	f := domain.ApartmentFilter{Rooms: &domain.IntRange{Min: intPtr(2)}}
+	f := domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(2)}}
 	if err := g.Record(f, 2); err != nil {
 		t.Fatal(err)
 	}

@@ -13,8 +13,11 @@ localities (Ortsteile), such as Prenzlauer Berg, Wedding or Friedenau. Whole
 districts (Bezirke) are not selectable. Conditions are optional. Apartment area is not offered or matched;
 old area values remain stored but inactive.
 
-Ranges include the minimum and exclude the maximum: `[2, 3)` allows 2 and 2.5,
-not 3. Equal/reversed bounds are invalid. All selected conditions must match;
+Say "2 rooms" for exactly 2, or "2.5 rooms" for exactly 2.5. For a range,
+either bound is optional. "From 2 rooms" includes 2 and larger counts.
+Ranges include the minimum and exclude the maximum. For example, `[2, 3)`
+allows 2 and 2.5 and excludes 3. Equal or reversed bounds are invalid.
+All selected conditions must match;
 localities within one selection are alternatives. Missing listing data blocks a
 match when that condition is required. Paywall and exchange offers are retained
 with explicit warnings. An active empty filter accepts every valid listing;

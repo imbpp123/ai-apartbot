@@ -187,7 +187,7 @@ func TestFilterServiceRejectsInvalidUserID(t *testing.T) {
 func TestFilterServiceRejectsInvalidUpdate(t *testing.T) {
 	r := &filterStoreStub{}
 	s := newFilterService(t, r, testUserID)
-	changes := domain.FilterChanges{Rooms: domain.Change[*domain.IntRange]{Present: true, Value: &domain.IntRange{}}}
+	changes := domain.FilterChanges{Rooms: domain.Change[*domain.RoomFilter]{Present: true, Value: &domain.RoomFilter{}}}
 	if _, err := s.Update(t.Context(), changes); err == nil {
 		t.Fatal("invalid update accepted")
 	}
@@ -199,7 +199,7 @@ func TestFilterServiceRejectsInvalidUpdate(t *testing.T) {
 
 func TestFilterServiceRejectsInvalidPreparation(t *testing.T) {
 	r := &filterStoreStub{}
-	if err := r.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{Rooms: &domain.IntRange{}}); err != nil {
+	if err := r.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{Rooms: &domain.RoomFilter{}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -221,7 +221,7 @@ func TestFilterServiceRejectsInvalidActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := r.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{Rooms: &domain.IntRange{}}); err != nil {
+	if err := r.SaveEditable(t.Context(), testUserID, domain.ApartmentFilter{Rooms: &domain.RoomFilter{}}); err != nil {
 		t.Fatal(err)
 	}
 

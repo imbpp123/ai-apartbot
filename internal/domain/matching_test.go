@@ -20,9 +20,9 @@ func TestMatchListing(t *testing.T) {
 	}{
 		{"empty filter", ApartmentFilter{}, Matched, ""},
 		{"period", ApartmentFilter{RentalPeriod: stringPtr("short")}, NotMatched, "rental_period"},
-		{"room interval", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(3)}}, Matched, ""},
-		{"room below min", ApartmentFilter{Rooms: &IntRange{Min: intPtr(3)}}, NotMatched, "rooms"},
-		{"room above max", ApartmentFilter{Rooms: &IntRange{Max: intPtr(2)}}, NotMatched, "rooms"},
+		{"room interval", ApartmentFilter{Rooms: &RoomFilter{Min: intPtr(2), Max: intPtr(3)}}, Matched, ""},
+		{"room below min", ApartmentFilter{Rooms: &RoomFilter{Min: intPtr(3)}}, NotMatched, "rooms"},
+		{"room above max", ApartmentFilter{Rooms: &RoomFilter{Max: intPtr(2)}}, NotMatched, "rooms"},
 		{"price min included", ApartmentFilter{Price: &IntRange{Min: intPtr(1200)}}, Matched, ""},
 		{"price max excluded", ApartmentFilter{Price: &IntRange{Max: intPtr(1200)}}, NotMatched, "price"},
 		{"price below min", ApartmentFilter{Price: &IntRange{Min: intPtr(1201)}}, NotMatched, "price"},
@@ -32,7 +32,7 @@ func TestMatchListing(t *testing.T) {
 		{"area below min", ApartmentFilter{Space: &IntRange{Min: intPtr(66)}}, Matched, ""},
 		{"any chosen locality", ApartmentFilter{Location: []string{"Wedding", "Friedenau"}}, Matched, ""},
 		{"other locality", ApartmentFilter{Location: []string{"Mitte"}}, NotMatched, "locality"},
-		{"legacy equal bounds", ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(2)}}, InsufficientData, "invalid_filter"},
+		{"legacy equal bounds", ApartmentFilter{Rooms: &RoomFilter{Min: intPtr(2), Max: intPtr(2)}}, InsufficientData, "invalid_filter"},
 		{"invalid locality", ApartmentFilter{Location: []string{"Tempelhof-Schöneberg"}}, InsufficientData, "invalid_filter"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,7 +50,7 @@ func TestMatchHalfOpenBounds(t *testing.T) {
 	}{{1.5, NotMatched}, {2, Matched}, {2.5, Matched}, {3, NotMatched}, {3.5, NotMatched}} {
 		listing := matchingListing()
 		listing.Rooms = tc.value
-		filter := ApartmentFilter{Rooms: &IntRange{Min: intPtr(2), Max: intPtr(3)}}
+		filter := ApartmentFilter{Rooms: &RoomFilter{Min: intPtr(2), Max: intPtr(3)}}
 		if got := MatchListing(listing, filter); got.Status != tc.want {
 			t.Fatalf("rooms %v: %+v", tc.value, got)
 		}
