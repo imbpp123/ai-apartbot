@@ -4,6 +4,7 @@ package domain
 // notifications show. Telegram sources show no name.
 var webSourceNames = map[string]string{
 	"stadtundland": "Stadt und Land",
+	"covivio":      "Covivio",
 }
 
 // SourceName returns the display name of a web source parser, or "".

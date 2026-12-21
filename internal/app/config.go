@@ -21,6 +21,7 @@ type Config struct {
 	MaxToolCalls       int
 	MaxModelRounds     int
 	StadtUndLand       bool
+	Covivio            bool
 	// DailyMessageLimit is the number of model turns for one user per day.
 	DailyMessageLimit int
 	// GlobalDailyMessageLimit is the number of model turns for all users per day.
@@ -43,6 +44,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		MaxToolCalls:       6,
 		MaxModelRounds:     8,
 		StadtUndLand:       true,
+		Covivio:            true,
 
 		DailyMessageLimit:       20,
 		GlobalDailyMessageLimit: 300,
@@ -93,6 +95,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		config.StadtUndLand = false
 	default:
 		return Config{}, fmt.Errorf("STADTUNDLAND_ENABLED must be true or false")
+	}
+
+	switch raw := strings.TrimSpace(getenv("COVIVIO_ENABLED")); raw {
+	case "", "true":
+	case "false":
+		config.Covivio = false
+	default:
+		return Config{}, fmt.Errorf("COVIVIO_ENABLED must be true or false")
 	}
 
 	if err := config.validate(); err != nil {

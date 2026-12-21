@@ -73,6 +73,11 @@ with the total rent (Gesamtmiete) as price. On the first start it sends all
 current flats that match a filter, later only new ones. A price change or a
 removed offer does not send anything. `STADTUNDLAND_ENABLED=false` turns it off.
 
+The bot polls the [Covivio](https://www.covivio.immo/wohnen/immobilie-finden/)
+object search the same way. It takes only flats in Berlin, not commercial units
+or parking, with the Warmmiete as price. It also sends flats only for seniors or
+only with a WBS. `COVIVIO_ENABLED=false` turns it off.
+
 When an address names no Ortsteil, the bot uses its postal code. A postal code
 can cover several Ortsteile; then the listing matches a filter with any of them.
 

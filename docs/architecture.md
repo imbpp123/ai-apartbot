@@ -28,6 +28,7 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/adapters/berlinflats` | Parser for `@BerlinFlatsBot` messages |
 | `internal/websource` | Shared poller for web sources: interval, backoff, alerts, seen offers |
 | `internal/adapters/stadtundland` | Client and parser for the Stadt und Land search API |
+| `internal/adapters/covivio` | Client and parser for the Covivio object search |
 | `internal/observability` | Sentry setup and data cleaning |
 
 Rules:
