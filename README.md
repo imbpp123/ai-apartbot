@@ -3,21 +3,25 @@
 Wohnzilla is a Telegram bot that helps people find an apartment in Berlin.
 
 You describe what you want in a normal chat: rooms, price, rental type and
-area. The bot reads new listings from Telegram channels, checks them against
-your filter and sends you a message when a listing fits.
+part of the city (Ortsteil). The bot reads new listings from Telegram and from
+landlord websites, checks them against your filter and sends you a message when
+a listing fits.
 
 **Try it:** [@wohnzilla_bot](https://t.me/wohnzilla_bot) in Telegram. It is free.
 
 ## How it works
 
 1. A user chats with the bot. An OpenAI model turns the chat into a filter.
-2. A personal Telegram account reads source chats, such as `@BerlinFlatsBot`.
-3. A parser turns each new message into a listing.
+2. A personal Telegram account reads source chats, such as `@BerlinFlatsBot`,
+   and the bot checks landlord websites every five minutes.
+3. A parser turns each new message or offer into a listing.
 4. The bot compares the listing with all active filters.
 5. The bot sends a notification with a listing link and a Google Maps link.
 
 The bot speaks English, German and Russian. It can translate its texts into
 other languages with the model.
+
+In the code and in the settings the project has its old name, `apartbot`.
 
 ## Tech stack
 
@@ -45,9 +49,10 @@ On the first start the bot asks for your Telegram phone number and login code.
 
 | Guide | Contents |
 | --- | --- |
-| [Configuration](docs/configuration.md) | Environment variables, credentials, logs |
+| [Configuration](docs/configuration.md) | Environment variables and credentials |
 | [Usage](docs/usage.md) | Filters, sources, notifications |
-| [Development](docs/development.md) | Build, tests, migrations, Docker |
+| [Operations](docs/operations.md) | Server start, updates, backups, logs and alerts |
+| [Development](docs/development.md) | Tests, migrations, Docker image |
 | [Architecture](docs/architecture.md) | Packages and main design rules |
 
 ## License

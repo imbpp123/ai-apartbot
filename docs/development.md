@@ -4,22 +4,19 @@ You need:
 
 - Go, the version from [go.mod](../go.mod);
 - Docker with Compose;
-- [golangci-lint](https://golangci-lint.run) v2.
+- [golangci-lint](https://golangci-lint.run), the version from [ci.yml](../.github/workflows/ci.yml).
 
 Use a separate test bot and Telegram session for local work.
 
-## Run locally
+golangci-lint must be built with the Go version of this project. If it reports
+that its Go version is too old, build it yourself with the two versions:
 
 ```sh
-make setup
-docker compose up -d --wait
-make migrate-up
-make run
+GOTOOLCHAIN=go<version> go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@<version>
 ```
 
-`make setup` downloads modules and creates `.env` from `.env.example`.
-It does not overwrite an existing `.env`. See [configuration](configuration.md)
-for the values.
+The [README](../README.md#quick-start) shows how to start the bot. `make setup`
+does not overwrite an existing `.env`. `make help` lists all commands.
 
 ## Checks
 
@@ -28,7 +25,8 @@ make check      # race tests, lint and format check
 make coverage   # test coverage
 ```
 
-The PostgreSQL integration tests need an empty test database:
+The PostgreSQL integration tests need a test database. Each test creates its own
+schema there and deletes it at the end:
 
 ```sh
 TEST_DATABASE_URL='postgresql://user:password@127.0.0.1:5432/apartbot_test?sslmode=disable' make test-integration
@@ -75,7 +73,7 @@ make build VERSION=v1.0.0
 Prompts, tool schemas and migrations are embedded in the binaries.
 Rebuild after you change them.
 
-## Docker
+## Docker image
 
 ```sh
 make image VERSION=v1.0.0 IMAGE=wohnzilla:v1.0.0
@@ -83,21 +81,17 @@ make image VERSION=v1.0.0 IMAGE=wohnzilla:v1.0.0
 
 A stable GitHub release `vX.Y.Z` runs the checks and publishes
 `ghcr.io/imbpp123/wohnzilla:vX.Y.Z` ([release workflow](../.github/workflows/release.yml)).
-Deployment is manual.
+Deployment is manual, see [operations](operations.md).
 
-The image runs as user `65532` and stores the Telegram session in
-`/var/lib/wohnzilla/telegram`. Mount a private directory there, so the session
-survives a restart. Create the directory first and give it to user `65532`.
-Otherwise Docker creates it as root, and the bot cannot save the session:
+## Acceptance channel
 
-```sh
-mkdir -m 700 session
-sudo chown 65532:65532 session
-docker run --rm wohnzilla:v1.0.0 --version
-docker run --rm --network host --entrypoint /usr/local/bin/migrate --env-file prod.env wohnzilla:v1.0.0 up
-docker run -it --network host --env-file prod.env -v "$PWD/session:/var/lib/wohnzilla/telegram" wohnzilla:v1.0.0
-```
+You can test the parser and the filter by hand:
 
-Docker reads `--env-file` literally, so write values without quotes.
-`--network host` lets the container reach PostgreSQL on `127.0.0.1`.
-`-it` is needed only for the first Telegram login.
+1. Create a private channel and add the personal account to it.
+2. Start the bot from the personal account.
+3. Put the channel invite link into `TELEGRAM_ACCEPTANCE_CHAT`.
+4. Post or forward a fresh listing into the channel.
+
+The bot checks the post against the personal account's active filter and sends
+the account a report in Russian. The result is `matched`, `not_matched`,
+`insufficient_data`, `parse_error` or `ignored`. Other users do not get these posts.

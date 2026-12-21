@@ -11,7 +11,7 @@ PLATFORM ?= linux/amd64
 
 .PHONY: help setup env run telegram build image test test-integration coverage lint format format-check check migrate-up migrate-down migrate-status postalcodes
 help:
-	@printf '%s\n' 'make setup    Download modules and create .env' 'make run      Start Apartbot with both Telegram clients' 'make telegram Alias for make run' 'make build    Build bin/apartbot and bin/migrate' 'make image    Build the Docker image' 'make check    Run tests, golangci-lint and format checks' 'make coverage Show test coverage' 'make lint     Run golangci-lint' 'make migrate-up      Apply pending migrations' 'make migrate-down    Roll back the last migration (deletes its data)' 'make migrate-status  Show migration status' 'make test-integration Run PostgreSQL tests using TEST_DATABASE_URL' 'make postalcodes Rebuild the postal code to Ortsteil table'
+	@printf '%s\n' 'make setup    Download modules and create .env' 'make run      Start Apartbot with both Telegram clients' 'make telegram Alias for make run' 'make build    Build bin/apartbot and bin/migrate' 'make image    Build the Docker image' 'make check    Run tests, golangci-lint and format checks' 'make test     Run all tests with the race detector' 'make format   Format the Go code' 'make coverage Show test coverage' 'make lint     Run golangci-lint' 'make migrate-up      Apply pending migrations' 'make migrate-down    Roll back the last migration (deletes its data)' 'make migrate-status  Show migration status' 'make test-integration Run PostgreSQL tests using TEST_DATABASE_URL' 'make postalcodes Rebuild the postal code to Ortsteil table'
 
 setup: env
 	go mod download

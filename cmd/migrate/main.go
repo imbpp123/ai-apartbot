@@ -17,7 +17,13 @@ import (
 	"apartbot/migrations"
 )
 
-const usage = "Usage: migrate <up|down|status> | --version"
+const usage = `Usage: migrate <up|down|status> | --version
+
+  up      apply all new migrations
+  down    roll back the last migration; this can delete data
+  status  show all migrations
+
+DATABASE_URL must hold the PostgreSQL connection string.`
 
 var version = "dev"
 

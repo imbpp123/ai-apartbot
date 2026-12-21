@@ -21,7 +21,7 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TELEGRAM_SOURCE_CHATS` | `BerlinFlatsBot` | Source chat usernames, separated by commas |
-| `TELEGRAM_ACCEPTANCE_CHAT` | empty | Private channel invite for manual tests, see [usage](usage.md#acceptance-channel) |
+| `TELEGRAM_ACCEPTANCE_CHAT` | empty | Private channel invite for manual tests, see [development](development.md#acceptance-channel) |
 | `TELEGRAM_SESSION_PATH` | `.telegram/account.json` | Session file of the personal account |
 | `OPENAI_REQUEST_TIMEOUT` | `30s` | Timeout of one model request |
 | `OPENAI_MAX_RETRIES` | `0` | Retries of a failed model request |
@@ -44,6 +44,9 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 The bot trims all values. An empty optional value uses the default.
 The bot does not start if a value is not valid.
 
+The `POSTGRES_*` values in `.env.example` are only for the local PostgreSQL of
+Docker Compose. The bot itself uses only `DATABASE_URL`.
+
 Set `APARTBOT_ADMIN_TELEGRAM_IDS` only in the env file on the server. Do not
 put real IDs into the code, the docs or `.env.example`.
 
@@ -62,42 +65,8 @@ The session file gives full access to the account. Keep it private and never
 commit it. Use only one running process for each session and each bot token.
 You can end the session in Telegram under Settings > Devices.
 
-## Logs and Sentry
+`@BerlinFlatsBot` sends listings only to accounts that asked for them. Open it
+from the personal account, send `/search` and set a wide search, because the
+bot can pass on only the listings that this search gives.
 
-The bot writes logs to stderr. Two lines show that it is ready:
-
-- `Telegram bot ready; starting long polling`
-- `Telegram account ready`
-
-Logs do not contain message texts or credentials.
-
-If reading a source chat fails, the log shows a short `reason`, for example
-the Telegram error `AUTH_KEY_UNREGISTERED`. After a failure the bot waits
-longer before each new try: 15 s, 30 s, 1 min, then 2 min until a sync works
-again. The first two failures log a warning. The third failure in a row (about
-45 seconds after the first) logs one error `source sync keeps failing`, and then
-one more error per hour until `source sync recovered`. With Sentry this creates
-an issue, so you can set an alert for it.
-
-A source can also stop without a failure. Then the bot logs one of these errors:
-
-| Error | Meaning |
-| --- | --- |
-| `source subscription was deactivated` | `@BerlinFlatsBot` stopped sending. Send `/search` to it from the personal account |
-| `source gave no listings for a day` | A Telegram source had no readable listing for 24 hours |
-| `source listings cannot be read` | The parser could not read 10 messages in a row. The format has probably changed |
-| `web source lists no offers` | A website answered, but its list was empty for 24 hours |
-
-If an OpenAI request fails, the bot logs the error `OpenAI request failed` with
-the OpenAI error code as `reason`, for example `expired_secret_key` or
-`insufficient_quota`. The user sees "Wohnzilla is temporarily unavailable".
-
-When the global daily limit is reached, the bot logs one error
-`global daily message limit reached` per day, so Sentry creates an issue. When a
-user reaches their own limit, the bot logs one warning `daily message limit
-reached` per user and day, with the internal user UUID only.
-
-When `SENTRY_DSN` is set, the bot sends errors, panics and INFO+ logs to Sentry.
-Before sending, it removes user data, chat IDs, raw error texts and local
-variables. Only known event names, code locations, the short `reason` and the
-name of the source, for example `covivio`, are sent. Each source gets its own issue.
+See [operations](operations.md) for a server, logs and alerts.
