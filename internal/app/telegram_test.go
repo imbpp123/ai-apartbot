@@ -69,11 +69,11 @@ func TestDialogueFactoryIsolatesUsersAndFreshPermission(t *testing.T) {
 	factory := &dialogueFactory{config: testConfig(t), model: model, filters: filters, conversation: &conversationStoreStub{}}
 	firstID, secondID := uuid.New(), uuid.New()
 	firstOutput, secondOutput := &dialogueOutputStub{}, &dialogueOutputStub{}
-	first, err := factory.New(firstID, firstOutput)
+	first, err := factory.New(domain.User{ID: firstID}, firstOutput)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := factory.New(secondID, secondOutput)
+	second, err := factory.New(domain.User{ID: secondID}, secondOutput)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestDialogueFactoryIsolatesUsersAndFreshPermission(t *testing.T) {
 	if _, err := filters.ReadActive(t.Context(), secondID); !errors.Is(err, domain.ErrFilterNotFound) {
 		t.Fatal("second user inherited permission", err)
 	}
-	resumed, err := factory.New(firstID, &dialogueOutputStub{})
+	resumed, err := factory.New(domain.User{ID: firstID}, &dialogueOutputStub{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestDialogueFactoryRejectsInvalidInputs(t *testing.T) {
 		case "rounds":
 			factory.config.MaxModelRounds = 0
 		}
-		if _, err := factory.New(id, &dialogueOutputStub{}); err == nil {
+		if _, err := factory.New(domain.User{ID: id}, &dialogueOutputStub{}); err == nil {
 			t.Fatal("invalid dialogue setting accepted", stage)
 		}
 	}
@@ -160,7 +160,7 @@ func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
 	factory := &dialogueFactory{config: testConfig(t), model: &frenchAssemblyModel{}, filters: store, conversation: &conversationStoreStub{}, translations: catalogs}
 	output := &dialogueOutputStub{}
 	id := uuid.New()
-	dialogue, err := factory.New(id, output)
+	dialogue, err := factory.New(domain.User{ID: id}, output)
 	if err != nil {
 		t.Fatal(err)
 	}
