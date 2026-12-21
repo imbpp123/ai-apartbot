@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"apartbot/internal/adapters/telegrambot"
+	"apartbot/internal/domain"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -114,7 +115,7 @@ func TestApplicationRequestSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := application.Handle(t.Context(), "hello"); err != nil {
+			if err := application.Handle(t.Context(), "hello", ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -152,7 +153,7 @@ func TestApplicationToolLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := application.Handle(t.Context(), "hello"); err != nil {
+			if err := application.Handle(t.Context(), "hello", ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -201,5 +202,5 @@ func newTestDialogue(t *testing.T, config Config, output io.Writer) (telegrambot
 		return nil, err
 	}
 
-	return factory.New(uuid.MustParse("00000000-0000-4000-8000-000000000001"), writerOutput{output})
+	return factory.New(domain.User{ID: uuid.MustParse("00000000-0000-4000-8000-000000000001")}, writerOutput{output})
 }

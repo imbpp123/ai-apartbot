@@ -87,6 +87,7 @@ type stores struct {
 	delivery      telegrambot.NotificationStore
 	acceptance    service.AcceptanceStore
 	webSources    websource.Store
+	usage         service.UsageStore
 }
 
 func newPostgresStores(db *pgxpool.Pool) stores {
@@ -101,6 +102,7 @@ func newPostgresStores(db *pgxpool.Pool) stores {
 		delivery:      repository.NewPostgresNotificationDelivery(db),
 		acceptance:    repository.NewPostgresAcceptanceRepository(db),
 		webSources:    repository.NewPostgresWebSourceRepository(db),
+		usage:         repository.NewPostgresUsageRepository(db),
 	}
 }
 

@@ -82,7 +82,7 @@ func runChat(t *testing.T, inputs []string, model *scriptedModel, maxCalls, maxR
 			t.Fatal(err)
 		}
 		ui.prompts = append(ui.prompts, prompt)
-		if err := session.Handle(t.Context(), text); err != nil {
+		if err := session.Handle(t.Context(), text, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -246,7 +246,7 @@ func TestChatLocalizedSummaryOutputFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if session.handleMessage(context.Background(), "готово") == nil {
+	if session.handleMessage(context.Background(), "готово", "") == nil {
 		t.Fatal("summary output failure was ignored")
 	}
 
@@ -398,7 +398,7 @@ func TestChatRejectsEmptyMessages(t *testing.T) {
 			if tc.agent {
 				err = session.say(t.Context(), tc.text)
 			} else {
-				err = session.handleMessage(context.Background(), tc.text)
+				err = session.handleMessage(context.Background(), tc.text, "")
 			}
 			if err == nil {
 				t.Fatal("empty message accepted")
@@ -430,7 +430,7 @@ func TestChatUsesConversationInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := session.Handle(t.Context(), "hello"); err == nil || err.Error() != "history write failed" {
+	if err := session.Handle(t.Context(), "hello", ""); err == nil || err.Error() != "history write failed" {
 		t.Fatalf("repository error was lost: %v", err)
 	}
 
@@ -459,7 +459,7 @@ func TestChatStopsOnHistoryReadFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := session.Handle(t.Context(), "hello"); !errors.Is(err, want) || model.calls != 0 {
+	if err := session.Handle(t.Context(), "hello", ""); !errors.Is(err, want) || model.calls != 0 {
 		t.Fatal("history error was lost or model called without history", err)
 	}
 
@@ -498,11 +498,11 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 		}
 	}
 
-	if err := sessions[0].handleMessage(context.Background(), "first user ready"); err != nil {
+	if err := sessions[0].handleMessage(context.Background(), "first user ready", ""); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := sessions[1].handleMessage(context.Background(), "yes"); err != nil {
+	if err := sessions[1].handleMessage(context.Background(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -529,7 +529,7 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 	}
 
 	secondHistory := readHistory(t, history, ids[1])
-	if err := sessions[0].handleMessage(context.Background(), "yes"); err != nil {
+	if err := sessions[0].handleMessage(context.Background(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -542,7 +542,7 @@ func TestChatSessionsKeepUserDataAndPermissionSeparate(t *testing.T) {
 		t.Fatal("confirmation changed another user's state")
 	}
 
-	if err := sessions[1].handleMessage(context.Background(), "no"); err != nil {
+	if err := sessions[1].handleMessage(context.Background(), "no", ""); err != nil {
 		t.Fatal(err)
 	}
 

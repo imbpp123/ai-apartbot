@@ -34,7 +34,7 @@ func TestDialogueActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Handle(t.Context(), "готово"); err != nil {
+	if err := session.Handle(t.Context(), "готово", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -42,7 +42,7 @@ func TestDialogueActivation(t *testing.T) {
 	if err != nil || !strings.Contains(prompt, "Активировать") || output.ctx != t.Context() || len(output.texts) != 1 {
 		t.Fatal("dialogue lost the output context or confirmation", prompt, err, output)
 	}
-	if err := session.Handle(t.Context(), "да"); err != nil || readActive(t, store, testUserID) == nil {
+	if err := session.Handle(t.Context(), "да", ""); err != nil || readActive(t, store, testUserID) == nil {
 		t.Fatal("dialogue did not activate the filter", err)
 	}
 
@@ -66,7 +66,7 @@ func TestDialogueFailedDeliveryAndStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := session.Handle(t.Context(), "ready"); err == nil {
+		if err := session.Handle(t.Context(), "ready", ""); err == nil {
 			t.Fatal("failed summary was accepted")
 		}
 		if err := tools.ConfirmActivation(t.Context(), true); err == nil || readActive(t, store, testUserID) != nil {
@@ -116,7 +116,7 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := session.Handle(t.Context(), "1 room, up to 900 euros"); err != nil {
+			if err := session.Handle(t.Context(), "1 room, up to 900 euros", ""); err != nil {
 				t.Fatal(err)
 			}
 			if len(output.texts) != 1 || output.texts[0] != tc.invitation || readActive(t, store, testUserID) != nil {
@@ -126,7 +126,7 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 				t.Fatal("offer was treated as a displayed summary", prompt, err)
 			}
 
-			if err := session.Handle(t.Context(), tc.request); err != nil {
+			if err := session.Handle(t.Context(), tc.request, ""); err != nil {
 				t.Fatal(err)
 			}
 			want := (FilterSummary{language: tc.language}).Format(readEditable(t, store, testUserID))
@@ -137,7 +137,7 @@ func TestDialogueActivationOfferNeedsSummaryAndSeparateConfirmation(t *testing.T
 				t.Fatal("summary did not request confirmation", prompt, err)
 			}
 
-			if err := session.Handle(t.Context(), tc.confirmation); err != nil {
+			if err := session.Handle(t.Context(), tc.confirmation, ""); err != nil {
 				t.Fatal(err)
 			}
 			active := readActive(t, store, testUserID)
@@ -165,7 +165,7 @@ func TestIntroductionKeepsPendingActivationAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Handle(t.Context(), "готово"); err != nil {
+	if err := session.Handle(t.Context(), "готово", ""); err != nil {
 		t.Fatal(err)
 	}
 	before, err := session.ConfirmationPrompt(t.Context())
@@ -183,7 +183,7 @@ func TestIntroductionKeepsPendingActivationAndHistory(t *testing.T) {
 	if len(messages) != 3 || messages[2].Role != domain.RoleAgent || messages[2].Content != "Привет!" {
 		t.Fatal("introduction was not saved", messages)
 	}
-	if err := session.Handle(t.Context(), "да"); err != nil || readActive(t, store, testUserID) == nil || model.calls != 3 {
+	if err := session.Handle(t.Context(), "да", ""); err != nil || readActive(t, store, testUserID) == nil || model.calls != 3 {
 		t.Fatal("introduction lost confirmation permission", err)
 	}
 }

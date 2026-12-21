@@ -36,6 +36,26 @@ The bot has built-in English, German and Russian texts. For other languages it
 asks the model to translate its texts once and saves the result. If the
 translation fails, the bot uses English.
 
+## Daily limits
+
+Each user can send `APARTBOT_DAILY_MESSAGE_LIMIT` messages (default 20) per day
+to the model. All users together can send `APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT`
+messages (default 300) per day. A day is a calendar day in Berlin time, so the
+counters reset at 00:00 Berlin time.
+
+- A message counts when the bot accepts it, before the model request. It
+  counts also when OpenAI fails.
+- Commands such as `/start`, empty messages and the `yes`/`no` answer to the
+  filter summary do not count.
+- The first message over the user limit gets a notice that the limit resets at
+  00:00 Berlin time. Later messages that day get no answer.
+- When the global limit is reached, each user gets one notice that the bot is
+  overloaded today. After that the bot does not answer this user until the
+  next day.
+- The notices use the Telegram language of the user, with English as fallback.
+- Users in `APARTBOT_ADMIN_TELEGRAM_IDS` are never limited and never counted.
+- Apartment notifications are never limited.
+
 ## Sources
 
 The personal account reads the chats in `TELEGRAM_SOURCE_CHATS` every 15 seconds.

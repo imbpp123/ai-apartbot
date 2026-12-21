@@ -30,12 +30,18 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | `APARTBOT_MAX_MODEL_ROUNDS` | `8` | Model requests for one user message |
 | `APARTBOT_MAX_CONCURRENT_TURNS` | `4` | User messages processed at the same time |
 | `APARTBOT_USER_QUEUE_SIZE` | `16` | Waiting messages for one user |
+| `APARTBOT_DAILY_MESSAGE_LIMIT` | `20` | Messages to the model for one user per day, see [usage](usage.md#daily-limits) |
+| `APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT` | `300` | Messages to the model for all users together per day |
+| `APARTBOT_ADMIN_TELEGRAM_IDS` | empty | Telegram user IDs without limits, separated by commas |
 | `STADTUNDLAND_ENABLED` | `true` | `true` or `false`: poll the Stadt und Land apartment search |
 | `SENTRY_DSN` | empty | Sentry project DSN. Empty turns Sentry off |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification` |
 
 The bot trims all values. An empty optional value uses the default.
 The bot does not start if a value is not valid.
+
+Set `APARTBOT_ADMIN_TELEGRAM_IDS` only in the env file on the server. Do not
+put real IDs into the code, the docs or `.env.example`.
 
 ## Telegram account and session
 
@@ -72,6 +78,11 @@ log nothing until `source sync recovered`.
 If an OpenAI request fails, the bot logs the error `OpenAI request failed` with
 the OpenAI error code as `reason`, for example `expired_secret_key` or
 `insufficient_quota`. The user sees "Wohnzilla is temporarily unavailable".
+
+When the global daily limit is reached, the bot logs one error
+`global daily message limit reached` per day, so Sentry creates an issue. When a
+user reaches their own limit, the bot logs one warning `daily message limit
+reached` per user and day, with the internal user UUID only.
 
 When `SENTRY_DSN` is set, the bot sends errors, panics and INFO+ logs to Sentry.
 Before sending, it removes user data, chat IDs, raw error texts and local
