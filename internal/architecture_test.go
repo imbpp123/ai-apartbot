@@ -22,7 +22,16 @@ func TestLayerDependencies(t *testing.T) {
 		"adapters/telegramaccount": {"domain": true, "observability": true},
 		"adapters/telegrambot":     {"domain": true, "service": true, "observability": true},
 		"adapters/openai":          {"domain": true, "service": true},
+		"websource":                {"domain": true},
 		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true},
+	}
+
+	for layer, rules := range allowed {
+		for dependency := range rules {
+			if strings.HasPrefix(layer, "adapters/") && (strings.HasPrefix(dependency, "adapters/") || dependency == "websource") {
+				t.Errorf("source adapter %s must stay independent of %s", layer, dependency)
+			}
+		}
 	}
 
 	_, source, _, _ := runtime.Caller(0)
