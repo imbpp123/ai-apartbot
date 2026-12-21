@@ -14,18 +14,22 @@ user says otherwise.
 - **Source key.** Source name and `source` column: `stadtundland`. Account ID:
   `0` (no Telegram account). A migration allows `account_id = 0` in
   `source_messages` and `source_cursors`.
-- **Offer identity.** A new nullable column `source_messages.external_key`
-  holds `immoNumber`, with a unique index on `(account_id, source,
-  external_key)`. "Is the offer in the database" means a row with this key
-  exists. `message_id` stays a positive integer: the reader takes it from the
-  source cursor of `stadtundland` (cursor + 1 for each new offer), so ordering
-  and cursors work as today.
+- **Offer identity.** A new table `source_keys` (`id`, `account_id`,
+  `source`, `external_key`, `first_seen_at`, `last_seen_at`, unique
+  `(account_id, source, external_key)`) remembers which `immoNumber` values the
+  bot has seen. "Is the offer in the database" means a row in this table
+  exists. Like a source cursor, it holds no offer data. `source_messages`
+  gets a nullable `external_key` column for tracing. `message_id` stays a
+  positive integer: the reader takes it from the source cursor of
+  `stadtundland` (cursor + 1 for each new offer), so ordering and cursors work
+  as today.
 - **Sent at.** `sent_at` is the time when the bot first saw the offer. So the
   five-minute freshness rule works without changes.
-- **Retention.** Pruning by `sent_at` alone would delete an offer that stays
-  online for more than a month, and the next check would send it again. So for
-  this source, a row older than one month is deleted only when the offer is no
-  longer in the current API list.
+- **Retention.** `source_messages` rows (payload, listing, parse result)
+  are deleted after one month by the existing `PruneExpired`, as for Telegram.
+  A key in `source_keys` stays while the offer is still in the API list, so an
+  offer online for more than a month is not sent again. A key is deleted when
+  its `last_seen_at` is older than one month.
 - **Payload.** `text` is empty, `payload` is the raw JSON of the one offer.
   The parser reads only the payload.
 - **Several localities.** `domain.Listing.Locality string` becomes
@@ -117,23 +121,30 @@ Done when:
 
 Tasks:
 - Migration: allow `account_id = 0` in `source_messages` and
-  `source_cursors`; add `source_messages.external_key TEXT` and the unique
-  index `(account_id, source, external_key)`.
+  `source_cursors`; add `source_messages.external_key TEXT`; create
+  `source_keys` (see Assumptions).
 - `domain.SourceMessage.ExternalKey string`.
 - Repository methods for the new reader (interface defined in the reader
   package):
   - `KnownKeys(ctx, accountID, source, keys) (map[string]bool, error)`.
-  - `SaveOffers(ctx, accountID, source, messages)`: in one transaction, read
-    the cursor, give each new message `cursor + i` as `message_id`, insert
-    with `ON CONFLICT DO NOTHING`, save the new cursor.
-  - `PruneMissing(ctx, accountID, source, currentKeys, now)`: delete rows
-    older than one month whose key is not in `currentKeys`.
-- Tests: integration tests for all three methods, including a repeat save of
-  the same key and a prune that keeps an offer still online.
+  - `SaveOffers(ctx, accountID, source, messages, seenKeys, now)`: in one
+    transaction, read the cursor, give each new message `cursor + i` as
+    `message_id`, insert the messages and their keys with
+    `ON CONFLICT DO NOTHING`, set `last_seen_at = now` for all `seenKeys`,
+    save the new cursor.
+  - `PruneKeys(ctx, accountID, source, now)`: delete keys with
+    `last_seen_at` older than one month. Messages use the existing
+    `PruneExpired`.
+- Tests: integration tests for all methods, including a repeat save of the
+  same key, a message pruned after a month while its key stays, and a key
+  pruned after a month without sightings.
 
 Done when:
 - [ ] `make check` and `make test-integration` pass.
-- [ ] Saving the same `immoNumber` twice gives one row (integration test).
+- [ ] Saving the same `immoNumber` twice gives one key and one message
+      (integration test).
+- [ ] An offer still online after its message was pruned is not saved again
+      (integration test).
 - [ ] Telegram source tests pass without changes.
 
 ## Part 4: Stadt und Land client and parser
@@ -171,8 +182,8 @@ Done when:
 
 Tasks:
 - Reader in `internal/adapters/stadtundland`: every 5 minutes ± 30 seconds:
-  fetch all flats, prune missing old rows, save the offers whose key is not
-  known, then call the source pipeline (`Process(ctx, "stadtundland", 0,
+  fetch all flats, prune old messages and keys, save the offers whose key
+  is not known and update `last_seen_at` of all current keys, then call the source pipeline (`Process(ctx, "stadtundland", 0,
   "stadtundland")`). Failure series, hourly Sentry, recovery log and backoff
   as in Assumptions. Stops cleanly when the context ends, also during a
   check.
