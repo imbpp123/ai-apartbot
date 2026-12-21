@@ -22,6 +22,8 @@ type Listing struct {
 	Area             *float64
 	Paywall          bool
 	ExchangeRequired bool
+	// Parser names the parser that built the listing. It is read, not stored.
+	Parser string
 }
 
 func (l Listing) Validate() error {

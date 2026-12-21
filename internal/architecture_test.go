@@ -23,7 +23,8 @@ func TestLayerDependencies(t *testing.T) {
 		"adapters/telegrambot":     {"domain": true, "service": true, "observability": true},
 		"adapters/openai":          {"domain": true, "service": true},
 		"websource":                {"domain": true},
-		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true},
+		"adapters/stadtundland":    {"domain": true},
+		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true, "adapters/stadtundland": true, "websource": true},
 	}
 
 	for layer, rules := range allowed {

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"apartbot/internal/domain"
+	"apartbot/internal/repository"
 	"apartbot/internal/service"
 )
 
@@ -175,5 +176,37 @@ func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
 	active, err := store.ReadActive(t.Context(), id)
 	if err != nil || active.NotificationLanguage != "fr" {
 		t.Fatal(active, err)
+	}
+}
+
+func TestWebSourcePollersFollowConfig(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		config := testConfig(t)
+		config.StadtUndLand = enabled
+		application, err := newApplication(config, stores{users: &telegramUsersStub{}, filters: &filterStoreStub{}, conversation: &conversationStoreStub{},
+			webSources: repository.NewPostgresWebSourceRepository(nil)}, bytes.NewReader(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := 0
+		if enabled {
+			want = 1
+		}
+
+		if len(application.web) != want {
+			t.Fatalf("enabled %v: %d pollers", enabled, len(application.web))
+		}
+	}
+}
+
+func TestWebSourceList(t *testing.T) {
+	seen := map[string]bool{}
+	for _, source := range webSources(testConfig(t)) {
+		if source.key == "" || seen[source.key] || source.fetcher == nil || source.parser == nil || domain.SourceName(source.key) == "" {
+			t.Fatalf("bad web source %+v", source)
+		}
+
+		seen[source.key] = true
 	}
 }

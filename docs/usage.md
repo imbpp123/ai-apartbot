@@ -47,12 +47,22 @@ listings. It reads the rental type, rooms, price and address. Messages that the
 parser does not understand are saved for review. Messages from other sources are
 saved without parsing.
 
+The bot also polls the [Stadt und Land](https://www.stadtundland.de/wohnungssuche)
+apartment search every five minutes. It takes all flats, not parking spaces,
+with the total rent (Gesamtmiete) as price. On the first start it sends all
+current flats that match a filter, later only new ones. A price change or a
+removed offer does not send anything. `STADTUNDLAND_ENABLED=false` turns it off.
+
+When an address names no Ortsteil, the bot uses its postal code. A postal code
+can cover several Ortsteile; then the listing matches a filter with any of them.
+
 The bot keeps source messages and their listings for one month.
 
 ## Notifications
 
 A notification shows the rental type, rooms, price, address and warnings, for
-example about a paywall. It has two buttons: one opens the listing and one opens
+example about a paywall. Listings from a web source have one more line with the
+source name, for example "Stadt und Land". It has two buttons: one opens the listing and one opens
 the address in Google Maps.
 
 The bot sends each listing to a user only once. A notification is valid for five

@@ -18,6 +18,7 @@ import (
 	"apartbot/internal/observability"
 	"apartbot/internal/repository"
 	"apartbot/internal/service"
+	"apartbot/internal/websource"
 )
 
 type runner interface {
@@ -27,6 +28,7 @@ type runner interface {
 type Application struct {
 	telegram runner
 	account  runner
+	web      []runner
 	db       *pgxpool.Pool
 }
 
@@ -84,6 +86,7 @@ type stores struct {
 	matching      service.MatchingStore
 	delivery      telegrambot.NotificationStore
 	acceptance    service.AcceptanceStore
+	webSources    websource.Store
 }
 
 func newPostgresStores(db *pgxpool.Pool) stores {
@@ -97,6 +100,7 @@ func newPostgresStores(db *pgxpool.Pool) stores {
 		matching:      repository.NewPostgresMatchingRepository(db),
 		delivery:      repository.NewPostgresNotificationDelivery(db),
 		acceptance:    repository.NewPostgresAcceptanceRepository(db),
+		webSources:    repository.NewPostgresWebSourceRepository(db),
 	}
 }
 
@@ -113,12 +117,12 @@ func newApplication(config Config, stores stores, random io.Reader, translations
 
 func (a Application) Run(ctx context.Context) error {
 	group, runCtx := errgroup.WithContext(ctx)
-	for _, client := range []runner{a.telegram, a.account} {
+	for _, client := range append([]runner{a.telegram, a.account}, a.web...) {
 		group.Go(func() error {
 			defer observability.Recover()
 			err := client.Run(runCtx)
 			if err == nil && runCtx.Err() == nil {
-				return fmt.Errorf("a Telegram client stopped unexpectedly")
+				return fmt.Errorf("a client stopped unexpectedly")
 			}
 			return err
 		})

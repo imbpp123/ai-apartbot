@@ -15,6 +15,7 @@ import (
 	"apartbot/internal/adapters/telegramaccount"
 	"apartbot/internal/adapters/telegrambot"
 	"apartbot/internal/service"
+	"apartbot/internal/websource"
 )
 
 type dialogueFactory struct {
@@ -60,6 +61,11 @@ func newTelegramApplication(config Config, stores stores, random io.Reader, tran
 	}
 
 	parsers := map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}
+	sources := enabledWebSources(config)
+	for _, source := range sources {
+		parsers[source.key] = source.parser
+	}
+
 	pipeline := sourcePipeline{
 		listings:   service.NewListingProcessor(stores.listings, parsers, random),
 		matching:   service.NewMatchingProcessor(stores.matching, random, translations...),
@@ -75,7 +81,14 @@ func newTelegramApplication(config Config, stores stores, random io.Reader, tran
 	)
 	account.ConfigureAcceptance(config.TelegramAccount.AcceptanceChat)
 
-	return &Application{telegram: runtime, account: account}, nil
+	application := &Application{telegram: runtime, account: account}
+	if stores.webSources != nil {
+		for _, source := range sources {
+			application.web = append(application.web, websource.NewPoller(source.key, source.fetcher, stores.webSources, pipeline))
+		}
+	}
+
+	return application, nil
 }
 
 func newDialogueFactory(config Config, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore) (*dialogueFactory, error) {
