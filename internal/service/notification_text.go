@@ -1,7 +1,7 @@
 package service
 
 import (
-	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -19,34 +19,40 @@ type NotificationLink struct {
 	URL  string
 }
 
-type notificationLabels struct {
-	title, period, long, short string
-	rooms, price, address      string
-	paywall, exchange          string
-}
-
 func formatNotification(listing domain.Listing, language string, catalogs ...TextCatalog) string {
-	labels := notificationLabelsFor(language)
+	c := builtInCatalog(language)
 	if len(catalogs) > 0 && catalogs[0] != nil {
-		c := catalogs[0]
-		labels = notificationLabels{c["n0"], c["n1"], c["n2"], c["n3"], c["n4"], c["n5"], c["n6"], c["n7"], c["n8"]}
+		c = catalogs[0]
 	}
-	period := labels.long
+
+	source := domain.ListingSourceName(listing)
+	card := "🏠 " + strconv.FormatFloat(listing.Rooms, 'f', -1, 64) + " " + c["nRooms"]
+	if listing.Area != nil {
+		card += " · " + strconv.FormatFloat(math.Round(*listing.Area), 'f', 0, 64) + " " + c["nArea"]
+	}
+	card += " · €" + strconv.Itoa(listing.PriceEUR)
+	if source != "" {
+		card += " warm"
+	}
 	if listing.RentalPeriod == "short" {
-		period = labels.short
+		card += " · " + c["nShort"]
 	}
-	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: €%d\n%s: %s", labels.period, period,
-		labels.rooms, strconv.FormatFloat(listing.Rooms, 'f', -1, 64), labels.price, listing.PriceEUR, labels.address, listing.Address)
+
+	lines := []string{card}
+	if len(listing.Localities) > 0 {
+		lines = append(lines, "📍 "+strings.Join(listing.Localities, ", "))
+	}
+	lines = append(lines, listing.Address)
 	if listing.Paywall {
-		text += "\n" + labels.paywall
+		lines = append(lines, "⚠️ "+c["nPaywall"])
 	}
 	if listing.ExchangeRequired {
-		text += "\n" + labels.exchange
+		lines = append(lines, "⚠️ "+c["nExchange"])
 	}
-	if name := domain.ListingSourceName(listing); name != "" {
-		text += "\n" + name
+	if source != "" {
+		lines = append(lines, "", "🏢 "+c["nSource"]+": "+source)
 	}
-	return text
+	return strings.Join(lines, "\n")
 }
 
 func compactNotification(listing domain.Listing, language string, catalogs ...TextCatalog) (string, error) {
@@ -96,17 +102,12 @@ func notificationLinks(listing domain.Listing, language string, catalogs ...Text
 		return nil
 	}
 
-	label := "View listing"
-	switch language {
-	case "ru":
-		label = "Перейти"
-	case "de":
-		label = "Zum Angebot"
-	}
+	c := builtInCatalog(language)
 	if len(catalogs) > 0 && catalogs[0] != nil {
-		label = catalogs[0]["openListing"]
+		c = catalogs[0]
 	}
-	links := []NotificationLink{{Text: label, URL: listing.URL}}
+
+	links := []NotificationLink{{Text: "🔗 " + c["openListing"], URL: listing.URL}}
 	address := strings.TrimSpace(listing.Address)
 	if address == "" {
 		return links
@@ -114,18 +115,7 @@ func notificationLinks(listing domain.Listing, language string, catalogs ...Text
 
 	mapsURL := "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(address)
 	if len(mapsURL) <= 2048 {
-		links = append(links, NotificationLink{Text: "Google Maps", URL: mapsURL})
+		links = append(links, NotificationLink{Text: "🗺 " + c["openMap"], URL: mapsURL})
 	}
 	return links
-}
-
-func notificationLabelsFor(language string) notificationLabels {
-	labels := notificationLabels{"New apartment", "Rental period", "long-term", "short-term", "Rooms", "Price", "Address", "Paid provider account required", "Apartment exchange required"}
-	switch language {
-	case "ru":
-		labels = notificationLabels{"Новое объявление", "Срок аренды", "долгосрочная", "краткосрочная", "Комнаты", "Цена", "Адрес", "Требуется платный аккаунт на площадке", "Требуется обмен квартиры"}
-	case "de":
-		labels = notificationLabels{"Neues Wohnungsangebot", "Mietdauer", "langfristig", "kurzfristig", "Zimmer", "Preis", "Adresse", "Kostenpflichtiges Anbieterkonto erforderlich", "Wohnungstausch erforderlich"}
-	}
-	return labels
 }

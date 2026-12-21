@@ -21,18 +21,15 @@ func NormalizeLanguage(language string) (string, error) {
 }
 
 func builtInCatalog(language string) TextCatalog {
-	n := notificationLabelsFor(language)
+	n := notificationTexts(language)
 	a := (activationText{language: language}).builtinMessages()
 	c := TextCatalog{
-		"n0":           n.title,
-		"n1":           n.period,
-		"n2":           n.long,
-		"n3":           n.short,
-		"n4":           n.rooms,
-		"n5":           n.price,
-		"n6":           n.address,
-		"n7":           n.paywall,
-		"n8":           n.exchange,
+		"nRooms":       n.rooms,
+		"nArea":        n.area,
+		"nShort":       n.short,
+		"nPaywall":     n.paywall,
+		"nExchange":    n.exchange,
+		"nSource":      n.source,
 		"period":       a.period,
 		"rooms":        a.rooms,
 		"price":        a.price,
@@ -49,16 +46,28 @@ func builtInCatalog(language string) TextCatalog {
 		"minimum": a.minimum + " {min}", "maximum": a.maximum + " {max}",
 		"range":       strings.Replace(strings.Replace(a.interval, "%d", "{min}", 1), "%d", "{max}", 1),
 		"prompt":      strings.NewReplacer("["+a.yes+"/"+a.no, "[{yes}/{no}").Replace(a.prompt),
-		"openListing": "View listing",
-	}
-	if language == "ru" {
-		c["openListing"] = "Перейти"
-	}
-	if language == "de" {
-		c["openListing"] = "Zum Angebot"
+		"openListing": n.listing,
+		"openMap":     n.mapLabel,
 	}
 	c["userLimit"], c["globalLimit"] = limitTexts(language)
 	return c
+}
+
+type notificationLabels struct {
+	rooms, area, short, paywall, exchange, source string
+	listing, mapLabel                             string
+}
+
+// notificationTexts returns the built-in labels of the notification card.
+func notificationTexts(language string) notificationLabels {
+	switch language {
+	case "ru":
+		return notificationLabels{"комн.", "м²", "на короткий срок", "Требуется платный аккаунт на площадке", "Требуется обмен квартиры", "Источник", "Объявление", "Карта"}
+	case "de":
+		return notificationLabels{"Zi.", "m²", "befristet", "Kostenpflichtiges Anbieterkonto erforderlich", "Wohnungstausch erforderlich", "Quelle", "Angebot", "Karte"}
+	default:
+		return notificationLabels{"rooms", "m²", "short-term", "Paid provider account required", "Apartment exchange required", "Source", "Listing", "Map"}
+	}
 }
 
 // limitTexts returns the notices for the user limit and the global limit.
@@ -85,7 +94,7 @@ func validateCatalog(c TextCatalog) error {
 	}
 	for key, original := range source {
 		value, ok := c[key]
-		if key == "openListing" && notificationUnits(value) > 64 {
+		if (key == "openListing" || key == "openMap") && notificationUnits(value) > 64 {
 			return fmt.Errorf("button label too long")
 		}
 		if !ok || strings.TrimSpace(value) == "" || !utf8.ValidString(value) || notificationUnits(value) > 512 {

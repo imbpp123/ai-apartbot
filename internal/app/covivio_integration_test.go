@@ -109,7 +109,7 @@ func TestCovivioOffersAreSentOnceAcrossRestarts(t *testing.T) {
 		t.Fatal("wrong notifications", notifications, err)
 	}
 
-	if !strings.Contains(text, "Stellingdamm") || !strings.HasSuffix(text, "\nCovivio") {
+	if !strings.Contains(text, "Stellingdamm") || !strings.HasSuffix(text, "\n\n🏢 Quelle: Covivio") {
 		t.Fatalf("wrong notification text: %q", text)
 	}
 }

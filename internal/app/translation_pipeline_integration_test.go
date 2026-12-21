@@ -23,11 +23,11 @@ import (
 
 func TestTranslationPipelineRestartAndFallback(t *testing.T) {
 	for _, tc := range []struct {
-		name, summary, prompt, activation, notification, button string
-		fail                                                    bool
+		name, summary, prompt, activation, notification, button, mapButton string
+		fail                                                               bool
 	}{
-		{name: "saved translation", summary: "Pièces:", prompt: "Activer [yes/no]", activation: "Filtre activé.", notification: "Pièces: 2", button: "Voir annonce"},
-		{name: "generation failure", fail: true, summary: "Rooms:", prompt: "Activate this filter? [yes/no", activation: "Filter activated.", notification: "Rooms: 2", button: "View listing"},
+		{name: "saved translation", summary: "Pièces:", prompt: "Activer [yes/no]", activation: "Filtre activé.", notification: "🏠 2 pièces", button: "🔗 Voir annonce", mapButton: "🗺 Carte"},
+		{name: "generation failure", fail: true, summary: "Rooms:", prompt: "Activate this filter? [yes/no", activation: "Filter activated.", notification: "🏠 2 rooms", button: "🔗 Listing", mapButton: "🗺 Map"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := testConfig(t)
@@ -120,7 +120,7 @@ func TestTranslationPipelineRestartAndFallback(t *testing.T) {
 						return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"unavailable","type":"invalid_request_error"}}`))}, nil
 					case isTranslation:
 						catalog := service.EnglishCatalog()
-						catalog["rooms"], catalog["n4"], catalog["openListing"] = "Pièces", "Pièces", "Voir annonce"
+						catalog["rooms"], catalog["nRooms"], catalog["openListing"], catalog["openMap"] = "Pièces", "pièces", "Voir annonce", "Carte"
 						catalog["prompt"], catalog["activated"] = "Activer [{yes}/{no}]", "Filtre activé."
 						translated, _ := json.Marshal(catalog)
 						reply, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": string(translated)}}}}})
@@ -208,7 +208,7 @@ func TestTranslationPipelineRestartAndFallback(t *testing.T) {
 			mu.Lock()
 			notification, buttons, calls, sendErr := notificationText, markup, translationCalls, transportErr
 			mu.Unlock()
-			if sendErr != nil || calls != initialCalls || !strings.Contains(notification, tc.notification) || !strings.Contains(buttons, tc.button) || !strings.Contains(buttons, "Google Maps") {
+			if sendErr != nil || calls != initialCalls || !strings.Contains(notification, tc.notification) || !strings.Contains(buttons, tc.button) || !strings.Contains(buttons, tc.mapButton) {
 				t.Fatal("delivery did not use saved catalog or fallback", notification, buttons, calls, sendErr)
 			}
 			var status string

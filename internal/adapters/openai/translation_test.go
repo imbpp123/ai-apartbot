@@ -28,7 +28,7 @@ func TestTranslationRequestUsesSchemaAndNoTools(t *testing.T) {
 		return httpReply(string(raw)), nil
 	})
 	got, err := m.Generate(t.Context(), "fr")
-	if err != nil || got["n0"] != "New apartment" {
+	if err != nil || got["nSource"] != "Source" {
 		t.Fatal(got, err)
 	}
 }
@@ -44,5 +44,20 @@ func TestTranslationVersionCoversLimitNotices(t *testing.T) {
 	source, _ := json.Marshal(catalog)
 	if TranslationVersion() == fmt.Sprintf("%x", sha256.Sum256(append([]byte(translationPrompt), source...))) {
 		t.Fatal("translation version does not change with the limit notices")
+	}
+}
+
+func TestTranslationVersionCoversNotificationCard(t *testing.T) {
+	catalog := service.EnglishCatalog()
+	for _, key := range []string{"nRooms", "nArea", "nShort", "nSource", "openMap"} {
+		if catalog[key] == "" {
+			t.Fatal("notification card key is missing from the catalog", key)
+		}
+		delete(catalog, key)
+	}
+
+	source, _ := json.Marshal(catalog)
+	if TranslationVersion() == fmt.Sprintf("%x", sha256.Sum256(append([]byte(translationPrompt), source...))) {
+		t.Fatal("translation version does not change with the notification card")
 	}
 }

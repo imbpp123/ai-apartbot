@@ -117,7 +117,7 @@ func TestAcceptanceIgnoresAreaAndKeepsStoredValue(t *testing.T) {
 	if err := p.Process(t.Context(), 7, "channel:42"); err != nil {
 		t.Fatal(err)
 	}
-	if n := store.result.Notification; n.AcceptanceStatus != "matched" || strings.Contains(n.Text, "Площадь") {
+	if n := store.result.Notification; n.AcceptanceStatus != "matched" || !strings.Contains(n.Text, "\n\n🏠 2.5 комн. · 46 м² · €") {
 		t.Fatal("area affected acceptance report", n)
 	}
 	if listing := store.result.ParseResult.Listing; listing == nil || listing.Area == nil || *listing.Area != 45.5 {

@@ -100,7 +100,7 @@ func TestAcceptancePipelineAndDeliveryArePrivate(t *testing.T) {
 			t.Fatal("report was not delivered", worked, err)
 		}
 	}
-	if len(sender.texts) != 5 || !strings.Contains(sender.texts[0], "matched") || !strings.Contains(sender.texts[0], "Цена: €950") || strings.Contains(sender.texts[0], "Площадь") {
+	if len(sender.texts) != 5 || !strings.Contains(sender.texts[0], "matched") || !strings.Contains(sender.texts[0], "\n\n🏠 2.5 комн. · 70 м² · €950\n") {
 		t.Fatal("real listing details or report delivery were lost", sender.texts)
 	}
 	var sent int

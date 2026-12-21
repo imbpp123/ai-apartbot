@@ -93,7 +93,7 @@ func TestDeliveryRefreshesLinksAfterWaiting(t *testing.T) {
 	if _, err := p.ProcessOne(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.links) != 2 || sender.links[0].Text != "Zum Angebot" || sender.links[0].URL != "https://example.com/1" ||
+	if len(sender.links) != 2 || sender.links[0].Text != "🔗 Angebot" || sender.links[0].URL != "https://example.com/1" ||
 		sender.links[1].URL != "https://www.google.com/maps/search/?api=1&query=Pankow%2C+Berlin" {
 		t.Fatal("notification links used old listing data or language", sender.links)
 	}
@@ -123,7 +123,7 @@ func TestNotificationDeliverySuccessAndResultRetry(t *testing.T) {
 	if err != nil || !worked || sender.calls != 1 || store.prepared != 1 || len(store.results) != 2 || store.results[1].Status != "sent" || store.results[1].MessageID != 123 {
 		t.Fatal("delivery or result retry failed", worked, err, store.results)
 	}
-	if !strings.Contains(sender.text, "Срок аренды:") || store.state.Delivery.Attempts != 1 || store.state.Delivery.RecipientEpoch != 2 ||
+	if sender.text != "🏠 2.5 комн. · €1200\n📍 Friedenau\nFriedenau, Berlin" || store.state.Delivery.Attempts != 1 || store.state.Delivery.RecipientEpoch != 2 ||
 		store.state.Delivery.FilterSnapshot.ID != store.state.Filter.ID {
 		t.Fatal("fresh text, attempt or snapshot was lost", sender.text)
 	}
@@ -208,7 +208,7 @@ func TestDeliveryRechecksAfterWaiting(t *testing.T) {
 			}
 			if reason == "fresh data" {
 				want = "sent"
-				if sender.calls != 1 || !strings.Contains(sender.text, "Preis: €1300") || !strings.Contains(sender.text, "Mietdauer:") {
+				if sender.calls != 1 || !strings.HasPrefix(sender.text, "🏠 2.5 Zi. · €1300\n") {
 					t.Fatal("changed data was not refreshed", sender.text)
 				}
 			} else if reason == "missing area" {
