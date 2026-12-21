@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -220,7 +221,7 @@ func TestNotificationDeliveryRetriesAndBlocksRecipients(t *testing.T) {
 			if worked, err := processor.ProcessOne(t.Context()); worked || err != nil || sender.calls != 1 {
 				t.Fatal("retry delay was ignored", worked, err)
 			}
-			for range 2 {
+			for range domain.MaxDeliveryAttempts - 1 {
 				if _, err := db.pool.Exec(t.Context(), "UPDATE listing_notifications SET next_attempt_at = now() - interval '1 second'"); err != nil {
 					t.Fatal(err)
 				}
@@ -229,7 +230,7 @@ func TestNotificationDeliveryRetriesAndBlocksRecipients(t *testing.T) {
 				}
 			}
 			status, attempts, _ := readDeliveryStatus(t, db)
-			if status != "failed" || attempts != 3 || sender.calls != 3 {
+			if status != "failed" || attempts != domain.MaxDeliveryAttempts || sender.calls != domain.MaxDeliveryAttempts {
 				t.Fatal("attempt limit was not enforced", status, attempts, sender.calls)
 			}
 		})
@@ -303,6 +304,9 @@ func TestDeliveryConcurrentClaimsAndExpiry(t *testing.T) {
 	if _, err := store.Claim(t.Context(), uuid.New(), time.Now(), time.Now().Add(time.Minute)); !errors.Is(err, domain.ErrNoNotification) {
 		t.Fatal("expired notification was claimed", err)
 	}
+	if expired, failed, err := store.CloseStale(t.Context(), time.Now()); err != nil || expired != 1 || failed != 0 {
+		t.Fatal("wrong stale count", expired, failed, err)
+	}
 	status, _, _ := readDeliveryStatus(t, db)
 	if status != "expired" {
 		t.Fatal("expired row was not finalized", status)
@@ -323,11 +327,14 @@ func TestDeliveryClaimsEarliestExpiryAndClosesExhaustedLease(t *testing.T) {
 	if err != nil || claim.URL != "https://example.com/2" {
 		t.Fatal("wrong delivery order", claim, err)
 	}
-	if _, err := db.pool.Exec(t.Context(), `UPDATE listing_notifications SET attempts = 3, lease_until = now() - interval '1 second' WHERE id = $1`, claim.ID); err != nil {
+	if _, err := db.pool.Exec(t.Context(), `UPDATE listing_notifications SET attempts = $2, lease_until = now() - interval '1 second' WHERE id = $1`, claim.ID, domain.MaxDeliveryAttempts); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Claim(t.Context(), uuid.New(), time.Now(), time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
+	}
+	if expired, failed, err := store.CloseStale(t.Context(), time.Now()); err != nil || expired != 0 || failed != 1 {
+		t.Fatal("wrong stale count", expired, failed, err)
 	}
 	var status, code string
 	if err := db.pool.QueryRow(t.Context(), "SELECT status, last_error_code FROM listing_notifications WHERE id = $1", claim.ID).Scan(&status, &code); err != nil || status != "failed" || code != "attempts_exhausted" {
@@ -353,4 +360,68 @@ func TestNotificationDeliveryIgnoresDailyMessageLimit(t *testing.T) {
 	if status, _, _ := readDeliveryStatus(t, db); status != "sent" {
 		t.Fatal("wrong delivery state", status)
 	}
+}
+
+func TestDeliveryServesOtherUsersDuringLongQueue(t *testing.T) {
+	db, store, first := deliveryDatabaseFixture(t)
+	second := saveMatchingSubscription(t, db, "43", "active", domain.ApartmentFilter{})
+	for id := 2; id <= 4; id++ {
+		saveMatchingListing(t, db, id, time.Now(), fmt.Sprintf("https://example.com/%d", id))
+	}
+	if err := service.NewMatchingProcessor(NewPostgresMatchingRepository(db.pool), rand.Reader).Process(t.Context(), 7, "user:42"); err != nil {
+		t.Fatal(err)
+	}
+
+	users := map[uuid.UUID]int{}
+	for range 2 {
+		claim, err := store.Claim(t.Context(), uuid.New(), time.Now(), time.Now().Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		users[claim.UserID]++
+	}
+	if users[first.ID] != 1 || users[second.ID] != 1 {
+		t.Fatal("one user took all workers", users)
+	}
+	if _, err := store.Claim(t.Context(), uuid.New(), time.Now(), time.Now().Add(time.Minute)); !errors.Is(err, domain.ErrNoNotification) {
+		t.Fatal("a user got two parallel notifications", err)
+	}
+}
+
+func TestUnsentNotificationIsQueuedAgain(t *testing.T) {
+	for _, status := range []string{"expired", "failed", "cancelled", "sent"} {
+		t.Run(status, func(t *testing.T) {
+			db, _, _ := deliveryDatabaseFixture(t)
+			if _, err := db.pool.Exec(t.Context(), `UPDATE listing_notifications SET status = $1, attempts = 4, last_error_code = 'old',
+				sent_at = now(), telegram_message_id = 1`, status); err != nil {
+				t.Fatal(err)
+			}
+
+			saveMatchingListing(t, db, 2, time.Now(), readNotificationURL(t, db))
+			if err := service.NewMatchingProcessor(NewPostgresMatchingRepository(db.pool), rand.Reader).Process(t.Context(), 7, "user:42"); err != nil {
+				t.Fatal(err)
+			}
+
+			got, attempts, code := readDeliveryStatus(t, db)
+			if status == "sent" {
+				if got != "sent" || attempts != 4 {
+					t.Fatal("sent notification was queued again", got, attempts)
+				}
+				return
+			}
+			if got != "pending" || attempts != 0 || code != "" {
+				t.Fatal("unsent notification was not queued again", got, attempts, code)
+			}
+		})
+	}
+}
+
+func readNotificationURL(t *testing.T, db *postgresTestDatabase) string {
+	t.Helper()
+	var url string
+	if err := db.pool.QueryRow(t.Context(), "SELECT url FROM listing_notifications").Scan(&url); err != nil {
+		t.Fatal(err)
+	}
+
+	return url
 }

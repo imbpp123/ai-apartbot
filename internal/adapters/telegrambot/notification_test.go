@@ -3,6 +3,7 @@ package telegrambot
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -192,8 +193,13 @@ type runtimeDeliveryStore struct {
 }
 
 func (s *runtimeDeliveryStore) Claim(_ context.Context, token uuid.UUID, _ time.Time, until time.Time) (domain.NotificationDelivery, error) {
-	s.claim.ClaimToken, s.claim.LeaseUntil = token, until
-	return s.claim, nil
+	claim := s.claim
+	claim.ClaimToken, claim.LeaseUntil = token, until
+	return claim, nil
+}
+
+func (s *runtimeDeliveryStore) CloseStale(context.Context, time.Time) (int, int, error) {
+	return 0, 0, nil
 }
 
 func (s *runtimeDeliveryStore) Prepare(_ context.Context, claim domain.NotificationDelivery, _ time.Time, _ time.Time,
@@ -372,7 +378,7 @@ func TestRuntimeStopsOnDeliveryUnauthorized(t *testing.T) {
 	store := &runtimeDeliveryStore{claim: domain.NotificationDelivery{Notification: domain.Notification{
 		ID: uuid.New(), UserID: uuid.New(), TelegramID: "42", URL: "https://example.com/1", ExpiresAt: time.Now().Add(time.Minute),
 	}}}
-	r.ConfigureNotifications(store, bytes.NewReader(make([]byte, 64)))
+	r.ConfigureNotifications(store, rand.Reader)
 	if err := r.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "TELEGRAM_BOT_TOKEN") {
 		t.Fatal("delivery failure did not stop polling", err)
 	}

@@ -19,6 +19,9 @@ import (
 	"apartbot/internal/service"
 )
 
+// deliveryWorkers is the number of users that can get notifications in parallel.
+const deliveryWorkers = 4
+
 type userService interface {
 	Register(context.Context, int64) (domain.User, error)
 	Get(context.Context, int64) (domain.User, error)
@@ -123,15 +126,22 @@ func (r *Runtime) Run(ctx context.Context) error {
 		return nil
 	})
 	if r.delivery != nil {
-		group.Go(func() error {
-			defer observability.Recover()
-			err := r.delivery.Run(runCtx)
-			cancel()
-			if err != nil && !errors.Is(err, ctx.Err()) {
-				return err
-			}
-			return nil
-		})
+		tasks := []func(context.Context) error{r.delivery.Watch}
+		for range deliveryWorkers {
+			tasks = append(tasks, r.delivery.Run)
+		}
+
+		for _, task := range tasks {
+			group.Go(func() error {
+				defer observability.Recover()
+				err := task(runCtx)
+				cancel()
+				if err != nil && !errors.Is(err, ctx.Err()) {
+					return err
+				}
+				return nil
+			})
+		}
 	}
 	err = group.Wait()
 	cancel()

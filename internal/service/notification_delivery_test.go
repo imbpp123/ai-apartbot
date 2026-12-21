@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,12 +25,20 @@ type deliveryStoreStub struct {
 	results      []domain.DeliveryResult
 	claims       int
 	prepared     int
+	expired      int
+	failed       int
 }
 
 func (s *deliveryStoreStub) Claim(_ context.Context, token uuid.UUID, _ time.Time, until time.Time) (domain.NotificationDelivery, error) {
 	s.claims++
 	s.state.Delivery.ClaimToken, s.state.Delivery.LeaseUntil = token, until
 	return s.state.Delivery, s.claimErr
+}
+
+func (s *deliveryStoreStub) CloseStale(context.Context, time.Time) (int, int, error) {
+	expired, failed := s.expired, s.failed
+	s.expired, s.failed = 0, 0
+	return expired, failed, nil
 }
 
 func (s *deliveryStoreStub) Prepare(_ context.Context, claim domain.NotificationDelivery, _ time.Time, until time.Time,
@@ -107,7 +118,7 @@ func deliveryFixture() (*NotificationDelivery, *deliveryStoreStub, *notification
 	store := &deliveryStoreStub{state: domain.DeliveryState{
 		Delivery: domain.NotificationDelivery{Notification: domain.Notification{ID: uuid.New(), UserID: uuid.New(), ListingID: listing.ID,
 			TelegramID: "42", URL: listing.URL, Text: "Old text", CreatedAt: now, ExpiresAt: now.Add(domain.SourceMessageMaxAge), Status: "sending"}},
-		Listing: listing, SentAt: now, ParseStatus: "parsed", TelegramID: "42", Recipient: domain.TelegramRecipient{Epoch: 2},
+		Listing: listing, SentAt: now, SourceAccountID: 7, ParseStatus: "parsed", TelegramID: "42", Recipient: domain.TelegramRecipient{Epoch: 2},
 		Filter: &domain.ApartmentFilter{ID: uuid.New(), Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(3)}, NotificationLanguage: "ru"},
 	}}
 	sender := &notificationSenderStub{messageID: 123}
@@ -239,7 +250,9 @@ func TestDeliveryErrors(t *testing.T) {
 	}{
 		{"temporary", 0, "pending", 2 * time.Second},
 		{"temporary", 1, "pending", 10 * time.Second},
-		{"temporary", 2, "failed", 0},
+		{"temporary", 2, "pending", 30 * time.Second},
+		{"temporary", 3, "pending", time.Minute},
+		{"temporary", domain.MaxDeliveryAttempts - 1, "failed", 0},
 		{"rate_limited", 0, "pending", 7 * time.Second},
 		{"forbidden", 0, "failed", 0},
 		{"invalid_request", 0, "failed", 0},
@@ -247,7 +260,7 @@ func TestDeliveryErrors(t *testing.T) {
 		{"message_too_long", 0, "failed", 0},
 		{"unauthorized", 0, "failed", 0},
 	} {
-		t.Run(tc.code+tc.status, func(t *testing.T) {
+		t.Run(fmt.Sprint(tc.code, tc.attempts), func(t *testing.T) {
 			p, store, sender, now := deliveryFixture()
 			store.state.Delivery.Attempts = tc.attempts
 			sender.err = &DeliveryError{Code: tc.code, RetryAfter: 7 * time.Second}
@@ -329,5 +342,73 @@ func TestDeliveryLostResultAndShutdownSave(t *testing.T) {
 	sender.before = cancel
 	if _, err := p.ProcessOne(ctx); err != nil || store.results[0].Status != "sent" {
 		t.Fatal("known successful result was not saved on shutdown", err)
+	}
+}
+
+func TestWebNotificationsLiveLonger(t *testing.T) {
+	for _, tc := range []struct {
+		accountID int64
+		age       time.Duration
+		status    string
+	}{
+		{7, 6 * time.Minute, "expired"},
+		{domain.WebOfferAccountID, 6 * time.Minute, "sent"},
+		{domain.WebOfferAccountID, 61 * time.Minute, "expired"},
+	} {
+		p, store, _, now := deliveryFixture()
+		store.state.SourceAccountID = tc.accountID
+		store.state.SentAt = now.Add(-tc.age)
+		store.state.Delivery.ExpiresAt = now.Add(time.Hour)
+		if _, err := p.ProcessOne(t.Context()); err != nil || store.results[0].Status != tc.status {
+			t.Fatal("wrong notification lifetime", tc, err, store.results)
+		}
+	}
+}
+
+func TestDeliveryReportsLosses(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	p, store, sender, now := deliveryFixture()
+	clock := now
+	p.now = func() time.Time { return clock }
+	checks := []struct{ expired, failed int }{{3, 0}, {0, 2}, {0, 0}, {1, 0}}
+	pauses := 0
+	p.pause = func(context.Context, time.Duration) error {
+		pauses++
+		if pauses == len(checks) {
+			return context.Canceled
+		}
+
+		store.expired, store.failed = checks[pauses].expired, checks[pauses].failed
+		clock = clock.Add(30 * time.Minute)
+		return nil
+	}
+	store.expired = checks[0].expired
+	if err := p.Watch(t.Context()); !errors.Is(err, context.Canceled) {
+		t.Fatal("watch did not stop", err)
+	}
+
+	var got []string
+	for line := range strings.Lines(output.String()) {
+		fields := strings.Fields(line)
+		got = append(got, fields[1]+" "+strings.Join(fields[len(fields)-2:], " "))
+	}
+	want := []string{"level=ERROR reason=expired count=3", "level=WARN reason=attempts_exhausted count=2", "level=ERROR reason=expired count=1"}
+	if !slices.Equal(got, want) {
+		t.Fatal("wrong loss reports", got)
+	}
+
+	clock = now
+	output.Reset()
+	sender.err = &DeliveryError{Code: "forbidden"}
+	if _, err := p.ProcessOne(t.Context()); err != nil || output.Len() != 0 {
+		t.Fatal("a blocked user was reported as a loss", err, output.String())
+	}
+	sender.err = &DeliveryError{Code: "invalid_request"}
+	if _, err := p.ProcessOne(t.Context()); err != nil || !strings.Contains(output.String(), "reason=invalid_request count=1") {
+		t.Fatal("a failed notification was not reported", err, output.String())
 	}
 }
