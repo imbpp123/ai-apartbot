@@ -222,6 +222,9 @@ func (r *Runtime) SendNotification(ctx context.Context, telegramID string, prepa
 		return 0, err
 	}
 	params := &bot.SendMessageParams{ChatID: chatID, Text: content.Text}
+	if content.Bold != nil {
+		params.Entities = []models.MessageEntity{{Type: models.MessageEntityTypeBold, Offset: content.Bold.Offset, Length: content.Bold.Length}}
+	}
 	if len(content.Links) > 0 {
 		buttons := make([]models.InlineKeyboardButton, 0, len(content.Links))
 		for _, link := range content.Links {

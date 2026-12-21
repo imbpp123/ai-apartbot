@@ -12,6 +12,13 @@ import (
 type NotificationMessage struct {
 	Text  string
 	Links []NotificationLink
+	// Bold marks the card line. Telegram sends it as a bold entity.
+	Bold *TextSpan
+}
+
+// TextSpan is a part of a text in UTF-16 units, as Telegram counts them.
+type TextSpan struct {
+	Offset, Length int
 }
 
 type NotificationLink struct {
@@ -118,4 +125,16 @@ func notificationLinks(listing domain.Listing, language string, catalogs ...Text
 		links = append(links, NotificationLink{Text: "🗺 " + c["openMap"], URL: mapsURL})
 	}
 	return links
+}
+
+// cardBold finds the first line that starts with "🏠 " and returns its span
+// in UTF-16 units, without the line break.
+func cardBold(text string) (offset, length int, ok bool) {
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, "🏠 ") {
+			return offset, notificationUnits(line), true
+		}
+		offset += notificationUnits(line) + 1
+	}
+	return 0, 0, false
 }

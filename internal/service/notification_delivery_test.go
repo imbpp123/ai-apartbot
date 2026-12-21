@@ -63,6 +63,7 @@ type notificationSenderStub struct {
 	calls       int
 	text        string
 	links       []NotificationLink
+	bold        *TextSpan
 	before      func()
 	skipPrepare bool
 	deadline    time.Time
@@ -78,7 +79,7 @@ func (s *notificationSenderStub) SendNotification(ctx context.Context, _ string,
 		if err != nil {
 			return 0, err
 		}
-		s.text, s.links = message.Text, message.Links
+		s.text, s.links, s.bold = message.Text, message.Links, message.Bold
 	}
 	s.calls++
 	return s.messageID, s.err
@@ -126,6 +127,9 @@ func TestNotificationDeliverySuccessAndResultRetry(t *testing.T) {
 	if sender.text != "🏠 2.5 комн. · €1200\n📍 Friedenau\nFriedenau, Berlin" || store.state.Delivery.Attempts != 1 || store.state.Delivery.RecipientEpoch != 2 ||
 		store.state.Delivery.FilterSnapshot.ID != store.state.Filter.ID {
 		t.Fatal("fresh text, attempt or snapshot was lost", sender.text)
+	}
+	if sender.bold == nil || *sender.bold != (TextSpan{Offset: 0, Length: notificationUnits("🏠 2.5 комн. · €1200")}) {
+		t.Fatal("card line is not bold", sender.bold)
 	}
 	if !sender.deadline.Equal(now.Add(notificationLease)) {
 		t.Fatal("request can outlive its claim", sender.deadline)
