@@ -27,7 +27,7 @@ Sentry and helped to use up the shared Sentry log quota.
   - failures 1 and 2: `WARN source sync failed; will retry` with `reason`
     and `failures`, as now;
   - failure 3: one `ERROR source sync keeps failing` with `reason`. With
-    Sentry this creates the issue (about 1 min 45 s after the first failure);
+    Sentry this creates the issue (about 45 s after the first failure);
   - failure 4 and later: no log;
   - recovery: one `INFO source sync recovered` with the failure count.
 - A long failure (for example a whole night) writes 3 records, not hundreds.
