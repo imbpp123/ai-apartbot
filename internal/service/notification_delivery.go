@@ -114,7 +114,11 @@ func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
 			return NotificationMessage{}, err
 		}
 		delivery, attempted = fresh, true
-		return NotificationMessage{Text: fresh.Text, Links: links}, nil
+		message := NotificationMessage{Text: fresh.Text, Links: links}
+		if offset, length, ok := cardBold(fresh.Text); ok {
+			message.Bold = &TextSpan{Offset: offset, Length: length}
+		}
+		return message, nil
 	})
 	cancel()
 

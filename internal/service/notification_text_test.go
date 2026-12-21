@@ -137,3 +137,27 @@ func TestCompactNotificationCutsOnlyAddress(t *testing.T) {
 		t.Fatal("oversized fixed fields were accepted")
 	}
 }
+
+func TestCardBold(t *testing.T) {
+	listing := formatNotification(webListing(), "ru")
+	card := "🏠 1 комн. · 34 м² · €468 warm"
+	for _, tc := range []struct {
+		name, text     string
+		offset, length int
+		ok             bool
+	}{
+		{"listing", listing, 0, notificationUnits(card), true},
+		{"acceptance", "Приёмочный тест #1\nРезультат: matched\n\n" + listing, notificationUnits("Приёмочный тест #1\nРезультат: matched\n\n"), notificationUnits(card), true},
+		{"no card", "Приёмочный тест #1\nРезультат: ignored", 0, 0, false},
+		{"card in address", card + "\n🏠 other\n🏠 next", 0, notificationUnits(card), true},
+	} {
+		offset, length, ok := cardBold(tc.text)
+		if offset != tc.offset || length != tc.length || ok != tc.ok {
+			t.Fatal(tc.name, offset, length, ok)
+		}
+	}
+
+	if _, length, _ := cardBold("🏠 1 rooms · €1"); length != 15 {
+		t.Fatal("emoji must count as two UTF-16 units", length)
+	}
+}

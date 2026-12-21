@@ -30,6 +30,7 @@ type sentMessage struct {
 type clientStub struct {
 	mu       sync.Mutex
 	messages []sentMessage
+	params   []*bot.SendMessageParams
 	sender   *sender
 	errors   []error
 	onSend   func()
@@ -42,6 +43,7 @@ func (c *clientStub) SendMessage(_ context.Context, params *bot.SendMessageParam
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.messages = append(c.messages, sentMessage{params.ChatID.(int64), params.Text})
+	c.params = append(c.params, params)
 	if c.sender != nil {
 		// Delivery tests bypass elapsed pacing; limiter behavior is tested separately.
 		c.sender.mu.Lock()
