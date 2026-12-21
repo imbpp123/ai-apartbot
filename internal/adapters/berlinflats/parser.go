@@ -20,6 +20,9 @@ var (
 	controlPattern = regexp.MustCompile(`^(?:Rental period: (?:any|long term|short term)|Rooms: (?:any|(?:from|to) [0-9]+(?:[.,][0-9]+)?(?: to [0-9]+(?:[.,][0-9]+)?)?)|Living space: (?:any|(?:from|to) [0-9]+(?:[.,][0-9]+)? ?m²)|Advanced filters: Tauschwohnung: (?:included|excluded))$`)
 )
 
+// deactivatedText is the message after which BerlinFlatsBot sends nothing more.
+const deactivatedText = "Your subscription was deactivated, send the request with /search to activate it again."
+
 type Parser struct{}
 
 func (Parser) Version() string {
@@ -28,6 +31,9 @@ func (Parser) Version() string {
 
 func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
 	text := strings.Join(strings.Fields(message.Text), " ")
+	if text == deactivatedText {
+		return domain.Listing{}, domain.ErrSourceDeactivated
+	}
 	if isServiceMessage(text) {
 		return domain.Listing{}, domain.ErrNotListing
 	}
@@ -152,9 +158,6 @@ func isServiceMessage(text string) bool {
 		return false
 	}
 	if controlPattern.MatchString(text) || strings.HasPrefix(text, "Localities: ") {
-		return true
-	}
-	if text == "Your subscription was deactivated, send the request with /search to activate it again." {
 		return true
 	}
 	if strings.HasPrefix(text, "This bot created to automate searching of apartments in Berlin, it will notify you when new apartment will be available.") && strings.Contains(text, "/search will setup your search preferences") {

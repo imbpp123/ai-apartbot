@@ -460,6 +460,47 @@ func TestSourceFailuresAlertOnceAndReset(t *testing.T) {
 	}
 }
 
+func TestSourceFailuresAlertAgainEveryHour(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	reader := testReader(&sourceAPIStub{}, &sourceStoreStub{})
+	clock := time.Unix(1700000000, 0)
+	reader.now = func() time.Time { return clock }
+	for range 63 {
+		reader.recordFailure(errors.New("failed"))
+		clock = clock.Add(maxRetryDelay)
+	}
+
+	// The third failure is at 4 minutes, so the next alerts are at 64 and 124 minutes.
+	if got := strings.Count(output.String(), "level=ERROR"); got != 3 {
+		t.Fatalf("got %d error alerts in two hours, want 3", got)
+	}
+}
+
+func TestSourceHistoryRequestHasTimeout(t *testing.T) {
+	api := &deadlineAPI{}
+	reader := testReader(api, &sourceStoreStub{})
+	if err := reader.sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(api.deadline); left <= 0 || left > requestTimeout {
+		t.Fatal("request has no usable deadline", api.deadline)
+	}
+}
+
+type deadlineAPI struct {
+	sourceAPIStub
+	deadline time.Time
+}
+
+func (a *deadlineAPI) MessagesGetHistory(ctx context.Context, _ *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+	a.deadline, _ = ctx.Deadline()
+	return &tg.MessagesMessages{}, nil
+}
+
 func TestSourceRetryDelay(t *testing.T) {
 	reader := testReader(&sourceAPIStub{}, &sourceStoreStub{})
 	reader.interval = 15 * time.Second
