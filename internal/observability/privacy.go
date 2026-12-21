@@ -133,7 +133,9 @@ func safeLogMessage(message string) string {
 		"source message needs review", "source sync recovered", "daily message limit reached",
 		"web source poller started", "web source checked", "web source recovered",
 		"web source check failed; will retry", "web source pipeline failed; will retry",
-		"web source check read", "web source exposé read failed":
+		"web source check read", "web source exposé read failed",
+		"translation unavailable; using English fallback", "translations unavailable at startup; using built-in texts",
+		"old dialogue messages were not deleted; will retry":
 		return message
 	}
 	if safe := safeMessage(message); safe != "Application error" {
