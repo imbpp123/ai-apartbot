@@ -6,8 +6,7 @@ You describe what you want in a normal chat: rooms, price, rental type and
 area. The bot reads new listings from Telegram channels, checks them against
 your filter and sends you a message when a listing fits.
 
-> **Status:** this project is no longer maintained. The code is public as an
-> example. It works, but nobody runs it as a service.
+**Try it:** [@wohnzilla_bot](https://t.me/wohnzilla_bot) in Telegram. It is free.
 
 ## How it works
 
