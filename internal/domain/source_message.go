@@ -16,6 +16,8 @@ type SourceMessage struct {
 	SentAt    time.Time
 	Text      string
 	Payload   []byte
+	// ExternalKey is the offer key of a web source, empty for Telegram.
+	ExternalKey string
 }
 
 func (m SourceMessage) IsFresh(now time.Time) bool {
