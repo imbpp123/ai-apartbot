@@ -78,6 +78,12 @@ object search the same way. It takes only flats in Berlin, not commercial units
 or parking, with the Warmmiete as price. It also sends flats only for seniors or
 only with a WBS. `COVIVIO_ENABLED=false` turns it off.
 
+The bot polls the Berlin flats of [Vonovia](https://www.vonovia.de/zuhause-finden)
+and [Deutsche Wohnen](https://www.deutsche-wohnen.com/mieten/mietangebote) the
+same way, as two sources. The price is the Warmmiete from the page of each
+flat. `VONOVIA_ENABLED=false` or `DEUTSCHEWOHNEN_ENABLED=false` turns one of
+them off.
+
 When an address names no Ortsteil, the bot uses its postal code. A postal code
 can cover several Ortsteile; then the listing matches a filter with any of them.
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,17 +182,20 @@ func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
 
 func TestWebSourcePollersFollowConfig(t *testing.T) {
 	for _, tc := range []struct {
-		stadtUndLand, covivio bool
-		want                  int
+		stadtUndLand, covivio, vonovia, deutscheWohnen bool
+		want                                           int
 	}{
-		{true, true, 2},
-		{true, false, 1},
-		{false, true, 1},
-		{false, false, 0},
+		{true, true, true, true, 4},
+		{true, false, true, true, 3},
+		{false, true, false, true, 2},
+		{true, true, true, false, 3},
+		{false, false, false, false, 0},
 	} {
 		config := testConfig(t)
 		config.StadtUndLand = tc.stadtUndLand
 		config.Covivio = tc.covivio
+		config.Vonovia = tc.vonovia
+		config.DeutscheWohnen = tc.deutscheWohnen
 		application, err := newApplication(config, stores{users: &telegramUsersStub{}, filters: &filterStoreStub{}, conversation: &conversationStoreStub{},
 			webSources: repository.NewPostgresWebSourceRepository(nil)}, bytes.NewReader(nil))
 		if err != nil {
@@ -201,6 +205,17 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 		if len(application.web) != tc.want {
 			t.Fatalf("%+v: %d pollers", tc, len(application.web))
 		}
+	}
+
+	config := testConfig(t)
+	config.Vonovia = false
+	var keys []string
+	for _, source := range enabledWebSources(config) {
+		keys = append(keys, source.key)
+	}
+
+	if slices.Contains(keys, "vonovia") || !slices.Contains(keys, "deutschewohnen") {
+		t.Fatal("VONOVIA_ENABLED=false must stop only Vonovia", keys)
 	}
 }
 
