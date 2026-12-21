@@ -49,6 +49,21 @@ The bot does not apply migrations on start. Stop the bot before you run them.
 To change the schema, add a new numbered SQL file to [migrations](../migrations).
 Do not edit a migration that is already applied.
 
+## Postal code table
+
+Listings without an Ortsteil in the address get their localities from the
+postal code. The table is generated from the "Adressen Berlin" open data set
+of Geoportal Berlin (license: Datenlizenz Deutschland - Zero - 2.0):
+
+```sh
+make postalcodes
+```
+
+It downloads the data set (about 400,000 addresses) into `.cache/postalcodes/`
+and writes `internal/domain/postal_localities_gen.go`. The generator fails when
+the data has an Ortsteil name that the bot does not know. Run `make check` and
+commit the table. The download is not committed.
+
 ## Build
 
 ```sh
