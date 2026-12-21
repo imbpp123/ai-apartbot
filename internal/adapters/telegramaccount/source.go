@@ -35,8 +35,12 @@ type sourceAPI interface {
 }
 
 // alertAfterFailures is the number of failed cycles in a row before an error alert.
-// With a 15-second interval this is about five minutes.
-const alertAfterFailures = 20
+// Earlier failures log a warning. Later failures log nothing until recovery.
+const alertAfterFailures = 3
+
+// maxRetryDelay limits the wait after failures. It stays below the five-minute
+// window in which source messages are processed.
+const maxRetryDelay = 2 * time.Minute
 
 type sourceReader struct {
 	failures   int
@@ -131,17 +135,33 @@ func (r *sourceReader) run(ctx context.Context) error {
 			r.recordSuccess()
 		}
 
-		if err := waitSource(ctx, r.interval); err != nil {
+		if err := waitSource(ctx, r.retryDelay()); err != nil {
 			return err
 		}
 	}
 	return ctx.Err()
 }
 
+// retryDelay doubles the interval after each failure in a row, up to maxRetryDelay.
+func (r *sourceReader) retryDelay() time.Duration {
+	delay := r.interval
+	for range r.failures - 1 {
+		if delay >= maxRetryDelay {
+			break
+		}
+
+		delay *= 2
+	}
+
+	return min(delay, maxRetryDelay)
+}
+
 func (r *sourceReader) recordFailure(err error) {
 	r.failures++
 	reason := failureReason(err)
-	slog.Warn("source sync failed; will retry", "component", "telegram_account", "source", r.key, "reason", reason, "failures", r.failures)
+	if r.failures < alertAfterFailures {
+		slog.Warn("source sync failed; will retry", "component", "telegram_account", "source", r.key, "reason", reason, "failures", r.failures)
+	}
 
 	if r.failures == alertAfterFailures {
 		slog.Error("source sync keeps failing", "component", "telegram_account", "source", r.key, "reason", reason)
