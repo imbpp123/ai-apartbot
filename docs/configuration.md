@@ -60,6 +60,11 @@ The bot writes logs to stderr. Two lines show that it is ready:
 
 Logs do not contain message texts or credentials.
 
+If reading a source chat fails, the log shows a short `reason`, for example
+the Telegram error `AUTH_KEY_UNREGISTERED`. After 20 failures in a row (about
+five minutes) the bot logs an error `source sync keeps failing`. With Sentry
+this creates an issue, so you can set an alert for it.
+
 When `SENTRY_DSN` is set, the bot sends errors, panics and INFO+ logs to Sentry.
 Before sending, it removes user data, chat IDs, raw error texts and local
-variables. Only known event names and code locations are sent.
+variables. Only known event names, code locations and the short `reason` are sent.

@@ -2,11 +2,26 @@ package observability
 
 import (
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/getsentry/sentry-go/attribute"
 )
+
+// reasonKey names the only free-form attribute that may leave the process.
+const reasonKey = "reason"
+
+// reasonPattern allows short error classes such as AUTH_KEY_UNREGISTERED or timeout.
+var reasonPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+
+func safeReason(reason string) string {
+	if !reasonPattern.MatchString(reason) {
+		return ""
+	}
+
+	return reason
+}
 
 func sanitize(config Config, event *sentry.Event) *sentry.Event {
 	if event.Type != "" {
@@ -22,12 +37,17 @@ func sanitize(config Config, event *sentry.Event) *sentry.Event {
 	if len(event.Exception) > 0 {
 		stack = safeStack(event.Exception[0].Stacktrace)
 	}
+	tags := map[string]string{"commit": config.Commit}
+	if reason := safeReason(event.Tags[reasonKey]); reason != "" {
+		tags[reasonKey] = reason
+	}
+
 	// Build a new event so future SDK fields cannot add private context by default.
 	return &sentry.Event{
 		EventID: event.EventID, Timestamp: event.Timestamp, Level: event.Level,
 		Message: message, Platform: "go", Logger: "wohnzilla", ServerName: "wohnzilla",
 		Release: "wohnzilla@" + config.Version, Environment: config.Environment,
-		Tags: map[string]string{"commit": config.Commit}, Sdk: event.Sdk,
+		Tags: tags, Sdk: event.Sdk,
 		Exception: []sentry.Exception{{Type: kind, Value: message, Stacktrace: stack, Mechanism: &sentry.Mechanism{Type: "generic", Handled: &handled}}},
 	}
 }
@@ -35,7 +55,8 @@ func sanitize(config Config, event *sentry.Event) *sentry.Event {
 func safeMessage(message string) string {
 	switch message {
 	case "configuration failed", "application startup failed", "application failed",
-		"polling failed; stopping bot", "dialogue failed", "message delivery failed", "Unhandled panic":
+		"polling failed; stopping bot", "dialogue failed", "message delivery failed", "Unhandled panic",
+		"source sync keeps failing":
 		return message
 	default:
 		return "Application error"
@@ -49,17 +70,24 @@ func sanitizeLog(config Config, log *sentry.Log) *sentry.Log {
 		return nil
 	}
 
+	attributes := map[string]attribute.Value{
+		"sentry.release":        attribute.StringValue("wohnzilla@" + config.Version),
+		"sentry.environment":    attribute.StringValue(config.Environment),
+		"sentry.server.address": attribute.StringValue("wohnzilla"),
+		"sentry.sdk.name":       attribute.StringValue("sentry.go"),
+		"sentry.sdk.version":    attribute.StringValue(sentry.SDKVersion),
+		"commit":                attribute.StringValue(config.Commit),
+	}
+	if value, ok := log.Attributes[reasonKey]; ok && value.Type() == attribute.STRING {
+		if reason := safeReason(value.AsString()); reason != "" {
+			attributes[reasonKey] = attribute.StringValue(reason)
+		}
+	}
+
 	return &sentry.Log{
 		Timestamp: log.Timestamp, TraceID: log.TraceID, SpanID: log.SpanID,
 		Level: log.Level, Severity: log.Severity, Body: safeLogMessage(log.Body),
-		Attributes: map[string]attribute.Value{
-			"sentry.release":        attribute.StringValue("wohnzilla@" + config.Version),
-			"sentry.environment":    attribute.StringValue(config.Environment),
-			"sentry.server.address": attribute.StringValue("wohnzilla"),
-			"sentry.sdk.name":       attribute.StringValue("sentry.go"),
-			"sentry.sdk.version":    attribute.StringValue(sentry.SDKVersion),
-			"commit":                attribute.StringValue(config.Commit),
-		},
+		Attributes: attributes,
 	}
 }
 
@@ -71,7 +99,7 @@ func safeLogMessage(message string) string {
 		"polling failed; waiting for reconnect", "source sync failed; will retry",
 		"introduction unavailable; using English fallback", "active filter is invalid; matching skipped",
 		"notification delivery failed; will retry", "notification result save failed; will retry",
-		"source message needs review":
+		"source message needs review", "source sync recovered":
 		return message
 	}
 	if safe := safeMessage(message); safe != "Application error" {

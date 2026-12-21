@@ -22,19 +22,45 @@ func (h *handler) Handle(ctx context.Context, record slog.Record) error {
 	if h.next.Enabled(ctx, record.Level) {
 		err = h.next.Handle(ctx, record)
 	}
+
+	reason := recordReason(record)
 	if record.Level >= slog.LevelError {
-		capture(h.client, record.Message, sentry.LevelError)
-	}
-	switch {
-	case record.Level >= slog.LevelError:
-		h.logger.Error().Emit(record.Message)
-	case record.Level >= slog.LevelWarn:
-		h.logger.Warn().Emit(record.Message)
-	case record.Level >= slog.LevelInfo:
-		h.logger.Info().Emit(record.Message)
+		capture(h.client, record.Message, sentry.LevelError, reason)
 	}
 
+	var entry sentry.LogEntry
+	switch {
+	case record.Level >= slog.LevelError:
+		entry = h.logger.Error()
+	case record.Level >= slog.LevelWarn:
+		entry = h.logger.Warn()
+	case record.Level >= slog.LevelInfo:
+		entry = h.logger.Info()
+	default:
+		return err
+	}
+
+	if reason != "" {
+		entry = entry.String(reasonKey, reason)
+	}
+	entry.Emit(record.Message)
+
 	return err
+}
+
+// recordReason returns the record's "reason" attribute when it is safe to export.
+func recordReason(record slog.Record) string {
+	var reason string
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == reasonKey {
+			reason = safeReason(attr.Value.String())
+			return false
+		}
+
+		return true
+	})
+
+	return reason
 }
 
 func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {

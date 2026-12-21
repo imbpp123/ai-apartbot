@@ -3,6 +3,7 @@ package telegramaccount
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -33,7 +34,12 @@ type sourceAPI interface {
 	MessagesCheckChatInvite(context.Context, string) (tg.ChatInviteClass, error)
 }
 
+// alertAfterFailures is the number of failed cycles in a row before an error alert.
+// With a 15-second interval this is about five minutes.
+const alertAfterFailures = 20
+
 type sourceReader struct {
+	failures   int
 	api        sourceAPI
 	store      SourceStore
 	accountID  int64
@@ -119,13 +125,50 @@ func (r *sourceReader) run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			slog.Warn("source sync failed; will retry", "component", "telegram_account", "source", r.key)
+
+			r.recordFailure(err)
+		} else {
+			r.recordSuccess()
 		}
+
 		if err := waitSource(ctx, r.interval); err != nil {
 			return err
 		}
 	}
 	return ctx.Err()
+}
+
+func (r *sourceReader) recordFailure(err error) {
+	r.failures++
+	reason := failureReason(err)
+	slog.Warn("source sync failed; will retry", "component", "telegram_account", "source", r.key, "reason", reason, "failures", r.failures)
+
+	if r.failures == alertAfterFailures {
+		slog.Error("source sync keeps failing", "component", "telegram_account", "source", r.key, "reason", reason)
+	}
+}
+
+func (r *sourceReader) recordSuccess() {
+	if r.failures == 0 {
+		return
+	}
+
+	slog.Info("source sync recovered", "component", "telegram_account", "source", r.key, "failures", r.failures)
+	r.failures = 0
+}
+
+// failureReason returns a short error class without private data,
+// for example a Telegram RPC error type such as AUTH_KEY_UNREGISTERED.
+func failureReason(err error) string {
+	if rpc, ok := tgerr.As(err); ok {
+		return rpc.Type
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+
+	return "internal"
 }
 
 func (r *sourceReader) cycle(ctx context.Context) error {

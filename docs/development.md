@@ -66,6 +66,10 @@ Rebuild after you change them.
 make image VERSION=v1.0.0 IMAGE=wohnzilla:v1.0.0
 ```
 
+A stable GitHub release `vX.Y.Z` runs the checks and publishes
+`ghcr.io/imbpp123/wohnzilla:vX.Y.Z` ([release workflow](../.github/workflows/release.yml)).
+Deployment is manual.
+
 The image runs as user `65532` and stores the Telegram session in
 `/var/lib/wohnzilla/telegram`. Mount a private directory there, so the session
 survives a restart. Create the directory first and give it to user `65532`.
