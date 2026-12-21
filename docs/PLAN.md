@@ -132,8 +132,9 @@ Done when:
 - [ ] The generated table covers every Berlin postal code in the data set,
       and every name in it is in `domain.Localities()` (unit test over the
       whole table).
-- [ ] `Kastanienallee 1, 10435 Berlin` gives `Prenzlauer Berg`, and an
-      address with an Ortsteil and a postal code of another Ortsteil gives
+- [ ] `Kastanienallee 1, 10435 Berlin` gives `Mitte` and `Prenzlauer Berg`
+      (10435 has 28% Mitte addresses), so it matches a Prenzlauer Berg
+      filter. An address with an Ortsteil and a postal code of another Ortsteil gives
       the named Ortsteil (unit tests).
 - [ ] The repo has the script and the table, not the large data file.
 
