@@ -382,12 +382,12 @@ func TestPostgresHistoryLimitAndRetention(t *testing.T) {
 	if _, err := db.pool.Exec(t.Context(), "UPDATE messages SET created_at = now() - interval '32 days' WHERE content <> '34'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := history.Append(t.Context(), user.ID, domain.Message{ID: uuid.New(), Role: domain.RoleUser, Content: "new"}); err != nil {
+	if err := history.DeleteOld(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
 	messages = readHistory(t, history, user.ID)
-	if len(messages) != 2 || messages[0].Content != "34" || messages[1].Content != "new" {
+	if len(messages) != 1 || messages[0].Content != "34" {
 		t.Fatal("old messages were not deleted", messages)
 	}
 }
@@ -407,12 +407,13 @@ func TestPostgresUnblockTelegram(t *testing.T) {
 	if err := delivery.BlockTelegram(t.Context(), "42", before.Epoch); err != nil {
 		t.Fatal(err)
 	}
+	if err := users.UnblockTelegram(t.Context(), "42"); err != nil {
+		t.Fatal(err)
+	}
 
-	// Two calls change the state only once.
-	for range 2 {
-		if err := users.UnblockTelegram(t.Context(), "42"); err != nil {
-			t.Fatal(err)
-		}
+	// An older send reports the block after the user has written again.
+	if err := delivery.BlockTelegram(t.Context(), "42", before.Epoch); err != nil {
+		t.Fatal(err)
 	}
 
 	after, err := delivery.TelegramRecipient(t.Context(), "42")
