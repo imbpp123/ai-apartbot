@@ -5,6 +5,7 @@ import (
 
 	"apartbot/internal/adapters/covivio"
 	"apartbot/internal/adapters/deutschewohnen"
+	"apartbot/internal/adapters/inberlinwohnen"
 	"apartbot/internal/adapters/stadtundland"
 	"apartbot/internal/adapters/vonovia"
 	"apartbot/internal/service"
@@ -28,6 +29,7 @@ func webSources(config Config) []webSource {
 		{key: covivio.Name, fetcher: covivio.NewClient(), parser: covivio.Parser{}, enabled: config.Covivio},
 		{key: vonovia.Name, fetcher: vonovia.NewClient(vonoviaHTTP), parser: vonovia.NewParser(), enabled: config.Vonovia},
 		{key: deutschewohnen.Name, fetcher: deutschewohnen.NewClient(vonoviaHTTP), parser: deutschewohnen.NewParser(), enabled: config.DeutscheWohnen},
+		{key: inberlinwohnen.Name, fetcher: inberlinwohnen.NewClient(), parser: inberlinwohnen.Parser{}, enabled: config.InBerlinWohnen},
 	}
 }
 

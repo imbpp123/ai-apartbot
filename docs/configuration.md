@@ -37,6 +37,7 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | `COVIVIO_ENABLED` | `true` | `true` or `false`: poll the Covivio object search |
 | `VONOVIA_ENABLED` | `true` | `true` or `false`: poll the Vonovia flat search |
 | `DEUTSCHEWOHNEN_ENABLED` | `true` | `true` or `false`: poll the Deutsche Wohnen flat search |
+| `INBERLINWOHNEN_ENABLED` | `true` | `true` or `false`: poll the inberlinwohnen.de flat finder |
 | `SENTRY_DSN` | empty | Sentry project DSN. Empty turns Sentry off |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification` |
 

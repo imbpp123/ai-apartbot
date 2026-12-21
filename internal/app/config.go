@@ -24,6 +24,7 @@ type Config struct {
 	Covivio            bool
 	Vonovia            bool
 	DeutscheWohnen     bool
+	InBerlinWohnen     bool
 	// DailyMessageLimit is the number of model turns for one user per day.
 	DailyMessageLimit int
 	// GlobalDailyMessageLimit is the number of model turns for all users per day.
@@ -49,6 +50,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		Covivio:            true,
 		Vonovia:            true,
 		DeutscheWohnen:     true,
+		InBerlinWohnen:     true,
 
 		DailyMessageLimit:       20,
 		GlobalDailyMessageLimit: 300,
@@ -101,6 +103,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		{"COVIVIO_ENABLED", &config.Covivio},
 		{"VONOVIA_ENABLED", &config.Vonovia},
 		{"DEUTSCHEWOHNEN_ENABLED", &config.DeutscheWohnen},
+		{"INBERLINWOHNEN_ENABLED", &config.InBerlinWohnen},
 	} {
 		switch raw := strings.TrimSpace(getenv(setting.name)); raw {
 		case "", "true":

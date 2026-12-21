@@ -31,6 +31,7 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/adapters/covivio` | Client and parser for the Covivio object search |
 | `internal/adapters/vonoviaapi` | Client and parser for the search API that Vonovia and Deutsche Wohnen share |
 | `internal/adapters/vonovia`, `internal/adapters/deutschewohnen` | The two sources on top of `vonoviaapi` |
+| `internal/adapters/inberlinwohnen` | Client and parser for the inberlinwohnen.de flat finder |
 | `internal/observability` | Sentry setup and data cleaning |
 
 Rules:
@@ -111,6 +112,12 @@ each listed flat in memory, so it reads each exposé page once per process,
 one page per second. A page that fails three checks in a row is logged as an
 error once.
 
+A fetcher may return only part of the list. The poller marks only the returned
+keys as seen and leaves the others alone. The inberlinwohnen.de client uses this:
+it reads all pages on its first check and then once an hour, and only the first
+three pages (the newest 30 flats) otherwise. It decides this itself; the poller
+does not know about pages.
+
 After a failed check the next one waits 10, then 20 minutes. The first failure
 of a series and then one failure per hour go to Sentry with a short reason such
 as `timeout`, `http_503` or `short_page`. A good check after failures is logged
@@ -119,7 +126,8 @@ as recovery.
 To add a source: create `internal/adapters/<source>` with a `Fetcher` and a
 `service.ListingParser`, add one entry to `webSources` in
 [internal/app/web_sources.go](../internal/app/web_sources.go), and its display
-name to `domain.SourceName`.
+name to `domain.SourceName`. Notifications call `domain.ListingSourceName`,
+which adds the company for inberlinwohnen.de flats.
 
 Listings get their localities from the address: an Ortsteil named in it wins,
 otherwise the postal code table (see [development](development.md#postal-code-table)).

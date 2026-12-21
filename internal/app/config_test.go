@@ -46,7 +46,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 		TelegramAccount: AccountConfig{APIID: 123, APIHash: "hash", SessionPath: ".telegram/account.json", SourceChats: "BerlinFlatsBot"},
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
-		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8, StadtUndLand: true, Covivio: true, Vonovia: true, DeutscheWohnen: true,
+		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8, StadtUndLand: true, Covivio: true, Vonovia: true, DeutscheWohnen: true, InBerlinWohnen: true,
 		DailyMessageLimit: 20, GlobalDailyMessageLimit: 300,
 	}
 	if !reflect.DeepEqual(config, want) {
@@ -59,7 +59,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ", "DATABASE_URL": " postgresql://user:password@localhost/test ",
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
-		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ", "COVIVIO_ENABLED": " false ", "VONOVIA_ENABLED": "false", "DEUTSCHEWOHNEN_ENABLED": "false",
+		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ", "COVIVIO_ENABLED": " false ", "VONOVIA_ENABLED": "false", "DEUTSCHEWOHNEN_ENABLED": "false", "INBERLINWOHNEN_ENABLED": " false ",
 		"APARTBOT_DAILY_MESSAGE_LIMIT": " 5 ", "APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT": " 50 ", "APARTBOT_ADMIN_TELEGRAM_IDS": " 11, 22 ",
 	}
 	config, err := LoadConfig(func(name string) string { return env[name] })
@@ -164,6 +164,7 @@ func TestWebSourceSettings(t *testing.T) {
 		"COVIVIO_ENABLED":        func(config Config) bool { return config.Covivio },
 		"VONOVIA_ENABLED":        func(config Config) bool { return config.Vonovia },
 		"DEUTSCHEWOHNEN_ENABLED": func(config Config) bool { return config.DeutscheWohnen },
+		"INBERLINWOHNEN_ENABLED": func(config Config) bool { return config.InBerlinWohnen },
 	} {
 		for raw, want := range map[string]bool{"": true, "true": true, " false ": false} {
 			env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",

@@ -95,6 +95,12 @@ func TestNotificationSourceLine(t *testing.T) {
 		t.Fatalf("Telegram listing got a source line: %q", got)
 	}
 
+	listing.Parser = "inberlinwohnen"
+	listing.URL = "https://www.degewo.de/de/properties/W1100-22215-0023-0402.html"
+	if got := formatNotification(listing, "en"); !strings.HasSuffix(got, "\nAddress: Suhler Straße 42, 12629 Berlin\ndegewo (inberlinwohnen.de)") {
+		t.Fatalf("inberlinwohnen.de listing without company line: %q", got)
+	}
+
 	listing.Parser = "stadtundland"
 	listing.Address = strings.Repeat("x", 5000)
 	got, err := compactNotification(listing, "en")

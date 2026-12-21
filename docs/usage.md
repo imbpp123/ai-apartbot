@@ -84,6 +84,16 @@ same way, as two sources. The price is the Warmmiete from the page of each
 flat. `VONOVIA_ENABLED=false` or `DEUTSCHEWOHNEN_ENABLED=false` turns one of
 them off.
 
+The bot polls the [inberlinwohnen.de](https://www.inberlinwohnen.de/wohnungsfinder/)
+flat finder, which lists the free flats of all seven municipal housing companies
+(berlinovo, degewo, GESOBAU, Gewobag, HOWOGE, Stadt und Land, WBM), with the
+Gesamtmiete as price. Every five minutes it reads the newest 30 flats; once an
+hour and after a start it reads all of them, so a flat can come up to one hour
+late. The link opens the exposé on the company site. Stadt und Land flats come
+from this source and from the Stadt und Land search with the same link, so a user
+gets such a flat only once, from the source that saw it first.
+`INBERLINWOHNEN_ENABLED=false` turns it off.
+
 When an address names no Ortsteil, the bot uses its postal code. A postal code
 can cover several Ortsteile; then the listing matches a filter with any of them.
 
@@ -93,7 +103,8 @@ The bot keeps source messages and their listings for one month.
 
 A notification shows the rental type, rooms, price, address and warnings, for
 example about a paywall. Listings from a web source have one more line with the
-source name, for example "Stadt und Land". It has two buttons: one opens the listing and one opens
+source name, for example "Stadt und Land". A flat from inberlinwohnen.de shows
+its company and the site, for example "degewo (inberlinwohnen.de)". It has two buttons: one opens the listing and one opens
 the address in Google Maps.
 
 The bot sends each listing to a user only once. A notification is valid for five
