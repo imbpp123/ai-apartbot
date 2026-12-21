@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -316,6 +318,22 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 				return
 			}
 			body := request.Get("text")
+			if request.Get("parse_mode") != "" {
+				t.Fatal("notification uses a parse mode", request.Get("parse_mode"))
+			}
+			var entities []models.MessageEntity
+			if err := json.Unmarshal([]byte(request.Get("entities")), &entities); err != nil {
+				t.Fatal("bold entity is missing or invalid", err)
+			}
+			card := strings.SplitN(body[strings.Index(body, "🏠 "):], "\n", 2)[0]
+			prefix := utf16.Encode([]rune(body[:strings.Index(body, "🏠 ")]))
+			if len(entities) != 1 || entities[0].Type != models.MessageEntityTypeBold || entities[0].Offset != len(prefix) ||
+				entities[0].Length != len(utf16.Encode([]rune(card))) {
+				t.Fatal("bold entity does not cover the card line", entities, body)
+			}
+			if tc.kind == "acceptance" && entities[0].Offset == 0 {
+				t.Fatal("acceptance report header is bold", entities)
+			}
 			if strings.Contains(body, listing.URL) || strings.Contains(body, "Новое объявление") ||
 				strings.Contains(body, "New apartment") || strings.Contains(body, "Neues Wohnungsangebot") {
 				t.Fatal("listing body has a heading or plain URL", body)
@@ -375,4 +393,40 @@ func (buttonTranslationStore) List(context.Context, string) ([]domain.Translatio
 	c["openListing"] = "Voir annonce"
 	c["openMap"] = "Carte"
 	return []domain.Translation{{ID: uuid.New(), Language: "fr", Version: "v1", Texts: c}}, nil
+}
+
+func TestSendNotificationBoldEntity(t *testing.T) {
+	text := "🏠 2 rooms · €1000\n<b>Straße & *1_</b>\n\n🏢 Source: <i>"
+	for _, tc := range []struct {
+		name string
+		bold *service.TextSpan
+	}{
+		{name: "bold", bold: &service.TextSpan{Offset: 0, Length: 18}},
+		{name: "plain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, client, _, _ := newRuntime(t, 1, 1)
+			_, err := r.SendNotification(t.Context(), "42", func(context.Context) (service.NotificationMessage, error) {
+				return service.NotificationMessage{Text: text, Bold: tc.bold}, nil
+			})
+			if err != nil || len(client.params) != 1 {
+				t.Fatal("notification was not sent", err)
+			}
+
+			params := client.params[0]
+			if params.Text != text || params.ParseMode != "" {
+				t.Fatal("notification text was not sent as plain text", params.Text, params.ParseMode)
+			}
+			if tc.bold == nil {
+				if len(params.Entities) != 0 {
+					t.Fatal("plain notification has entities", params.Entities)
+				}
+				return
+			}
+			want := []models.MessageEntity{{Type: models.MessageEntityTypeBold, Offset: 0, Length: 18}}
+			if !reflect.DeepEqual(params.Entities, want) {
+				t.Fatal("wrong bold entity", params.Entities)
+			}
+		})
+	}
 }
