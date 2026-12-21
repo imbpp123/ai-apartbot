@@ -80,3 +80,25 @@ func TestNotificationOmitsKnownAndUnknownArea(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationSourceLine(t *testing.T) {
+	listing := domain.Listing{RentalPeriod: "long", Rooms: 3, PriceEUR: 607, Address: "Suhler Straße 42, 12629 Berlin", Parser: "stadtundland"}
+	for _, language := range []string{"en", "ru", "de"} {
+		if got := formatNotification(listing, language); !strings.HasSuffix(got, "\nStadt und Land") {
+			t.Fatalf("%s: missing source line: %q", language, got)
+		}
+	}
+
+	listing.Parser = "berlinflatsbot"
+	want := "Rental period: long-term\nRooms: 3\nPrice: €607\nAddress: Suhler Straße 42, 12629 Berlin"
+	if got := formatNotification(listing, "en"); got != want {
+		t.Fatalf("Telegram listing got a source line: %q", got)
+	}
+
+	listing.Parser = "stadtundland"
+	listing.Address = strings.Repeat("x", 5000)
+	got, err := compactNotification(listing, "en")
+	if err != nil || !strings.HasSuffix(got, "…\nStadt und Land") {
+		t.Fatal("long address cut the source line", err)
+	}
+}

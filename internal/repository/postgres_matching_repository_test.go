@@ -66,7 +66,7 @@ func (s *matchingDatabaseStub) BeginTx(_ context.Context, options pgx.TxOptions)
 func matchingDatabaseFixture() *matchingDatabaseStub {
 	now := time.Now().UTC()
 	return &matchingDatabaseStub{tx: &matchingTransactionStub{failure: errors.New("database failed"), queries: []*rowsStub{
-		{data: []rowStub{{values: []any{uuid.New(), uuid.New(), "long", 2.5, 1200, "Friedenau, Berlin", "https://example.com/1", "1", (*float64)(nil), false, false, []string{"Friedenau"}, now, now}}}},
+		{data: []rowStub{{values: []any{uuid.New(), uuid.New(), "long", 2.5, 1200, "Friedenau, Berlin", "https://example.com/1", "1", (*float64)(nil), false, false, []string{"Friedenau"}, "berlinflatsbot", now, now}}}},
 		{data: []rowStub{{values: []any{uuid.New(), testUserID, "42", (*string)(nil), (*int)(nil), (*int)(nil), (*int)(nil), (*int)(nil), []string(nil), (*int)(nil), (*int)(nil), "en"}}}},
 		{},
 	}}}

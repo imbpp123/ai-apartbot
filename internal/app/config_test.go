@@ -45,7 +45,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 		TelegramAccount: AccountConfig{APIID: 123, APIHash: "hash", SessionPath: ".telegram/account.json", SourceChats: "BerlinFlatsBot"},
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
-		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8,
+		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8, StadtUndLand: true,
 	}
 	if config != want {
 		t.Fatal("default configuration does not match")
@@ -57,7 +57,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ", "DATABASE_URL": " postgresql://user:password@localhost/test ",
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
-		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ",
+		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ",
 	}
 	config, err := LoadConfig(func(name string) string { return env[name] })
 	if err != nil {
@@ -148,5 +148,24 @@ func TestTelegramConfig(t *testing.T) {
 	env["TELEGRAM_BOT_TOKEN"] = ""
 	if _, err := LoadConfig(getenv); err == nil {
 		t.Fatal("missing Telegram token was accepted")
+	}
+}
+
+func TestStadtUndLandSetting(t *testing.T) {
+	for raw, want := range map[string]bool{"": true, "true": true, " false ": false} {
+		env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",
+			"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", "STADTUNDLAND_ENABLED": raw}
+		config, err := LoadConfig(func(name string) string { return env[name] })
+		if err != nil || config.StadtUndLand != want {
+			t.Fatalf("%q: got %v, %v", raw, config.StadtUndLand, err)
+		}
+	}
+
+	for _, raw := range []string{"yes", "1", "TRUE", "off"} {
+		env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",
+			"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", "STADTUNDLAND_ENABLED": raw}
+		if _, err := LoadConfig(func(name string) string { return env[name] }); err == nil || !strings.Contains(err.Error(), "STADTUNDLAND_ENABLED") {
+			t.Fatalf("%q accepted: %v", raw, err)
+		}
 	}
 }

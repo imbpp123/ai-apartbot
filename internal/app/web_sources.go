@@ -1,0 +1,34 @@
+package app
+
+import (
+	"apartbot/internal/adapters/stadtundland"
+	"apartbot/internal/service"
+	"apartbot/internal/websource"
+)
+
+// webSource is one polled web source. Its key is the source name and the
+// parser name; notifications show its name from domain.SourceName.
+type webSource struct {
+	key     string
+	fetcher websource.Fetcher
+	parser  service.ListingParser
+	enabled bool
+}
+
+// To add a web source, add its package and one entry here.
+func webSources(config Config) []webSource {
+	return []webSource{
+		{key: stadtundland.Name, fetcher: stadtundland.NewClient(), parser: stadtundland.Parser{}, enabled: config.StadtUndLand},
+	}
+}
+
+func enabledWebSources(config Config) []webSource {
+	var enabled []webSource
+	for _, source := range webSources(config) {
+		if source.enabled {
+			enabled = append(enabled, source)
+		}
+	}
+
+	return enabled
+}

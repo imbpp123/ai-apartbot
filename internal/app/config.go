@@ -20,6 +20,7 @@ type Config struct {
 	MaxOutputTokens    int
 	MaxToolCalls       int
 	MaxModelRounds     int
+	StadtUndLand       bool
 }
 
 func LoadConfig(getenv func(string) string) (Config, error) {
@@ -35,6 +36,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		MaxOutputTokens:    4096,
 		MaxToolCalls:       6,
 		MaxModelRounds:     8,
+		StadtUndLand:       true,
 	}
 
 	for _, setting := range []struct {
@@ -65,6 +67,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		}
 
 		config.RequestTimeout = value
+	}
+
+	switch raw := strings.TrimSpace(getenv("STADTUNDLAND_ENABLED")); raw {
+	case "", "true":
+	case "false":
+		config.StadtUndLand = false
+	default:
+		return Config{}, fmt.Errorf("STADTUNDLAND_ENABLED must be true or false")
 	}
 
 	if err := config.validate(); err != nil {

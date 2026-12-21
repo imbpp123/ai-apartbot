@@ -1,10 +1,12 @@
 # Architecture
 
-One process runs two Telegram clients: the bot and the personal account.
-If one of them stops with an error, the other stops too.
+One process runs two Telegram clients (the bot and the personal account) and
+one poller for each web source. If a Telegram client stops with an error, the
+whole process stops. A web source that fails only waits and tries again.
 
 ```text
-source chats ─▶ telegramaccount ─▶ parser ─▶ matching ─▶ notifications ─▶ telegrambot ─▶ users
+source chats ─▶ telegramaccount ─┐
+web sources  ─▶ websource poller ─┴▶ parser ─▶ matching ─▶ notifications ─▶ telegrambot ─▶ users
                                                  ▲
 users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 ```
@@ -24,11 +26,15 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/adapters/telegrambot` | Long polling, user workers and the message sender |
 | `internal/adapters/telegramaccount` | Personal account login and source readers |
 | `internal/adapters/berlinflats` | Parser for `@BerlinFlatsBot` messages |
+| `internal/websource` | Shared poller for web sources: interval, backoff, alerts, seen offers |
+| `internal/adapters/stadtundland` | Client and parser for the Stadt und Land search API |
 | `internal/observability` | Sentry setup and data cleaning |
 
 Rules:
 
 - `domain` depends only on the UUID package.
+- A web source package imports only `domain`: never the poller and never
+  another source.
 - A package defines the interfaces it uses. Only `app` knows the concrete types.
 - [architecture_test.go](../internal/architecture_test.go) checks the imports.
 - See [AGENTS.md](../AGENTS.md) for code style.
@@ -67,6 +73,35 @@ Introduction texts are cached by language.
 2. The parser returns a listing, "not a listing" or a review error.
 3. Matching compares the listing with all active filters and saves pending
    notifications in one transaction.
+
+## Web sources
+
+A web source implements `websource.Fetcher`: `Fetch` returns all current
+offers, each with a key and its raw JSON. The poller checks every source every
+five minutes (± 30 seconds) in its own goroutine:
+
+1. Fetch all offers. Paging is inside the source.
+2. Save each offer whose key the bot has not seen (`source_keys`) as a source
+   message with account ID 0, and mark all keys as seen.
+3. Run the normal source pipeline. If it fails, try again every minute while
+   the offers are fresh.
+
+So the first check sends all current offers and later checks only new ones.
+A restart does not send offers again. A key that the source has not shown for
+one month is deleted. An offer without a payload only marks its key as seen.
+
+After a failed check the next one waits 10, then 20 minutes. The first failure
+of a series and then one failure per hour go to Sentry with a short reason such
+as `timeout`, `http_503` or `short_page`. A good check after failures is logged
+as recovery.
+
+To add a source: create `internal/adapters/<source>` with a `Fetcher` and a
+`service.ListingParser`, add one entry to `webSources` in
+[internal/app/web_sources.go](../internal/app/web_sources.go), and its display
+name to `domain.SourceName`.
+
+Listings get their localities from the address: an Ortsteil named in it wins,
+otherwise the postal code table (see [development](development.md#postal-code-table)).
 
 ## Delivery
 

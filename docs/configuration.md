@@ -30,6 +30,7 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | `APARTBOT_MAX_MODEL_ROUNDS` | `8` | Model requests for one user message |
 | `APARTBOT_MAX_CONCURRENT_TURNS` | `4` | User messages processed at the same time |
 | `APARTBOT_USER_QUEUE_SIZE` | `16` | Waiting messages for one user |
+| `STADTUNDLAND_ENABLED` | `true` | `true` or `false`: poll the Stadt und Land apartment search |
 | `SENTRY_DSN` | empty | Sentry project DSN. Empty turns Sentry off |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification` |
 
