@@ -45,8 +45,9 @@ user says otherwise.
   client for both sites. It imports only `domain`. The source packages
   `internal/adapters/vonovia` and `internal/adapters/deutschewohnen` import
   `domain` and `vonoviaapi`, never each other and never `websource`.
-  `architecture_test.go` gets one named exception: adapter packages may
-  import `vonoviaapi`, and `vonoviaapi` itself may import only `domain`.
+  `architecture_test.go` gets one named exception in its "source adapter
+  must stay independent" loop: an adapter may import `adapters/vonoviaapi`,
+  and `vonoviaapi` itself may import only `domain`.
 - **One client per site.** Each source has its own `vonoviaapi.Client`
   (own host, list path, extra parameters, exposé URL prefix, Warmmiete cache
   and failure counters). They may share one `*http.Client`. So one broken
@@ -152,9 +153,12 @@ Done when:
 ## Part 3: Wiring, config and docs
 
 Tasks:
-- `app`: two entries in the web source list: `vonovia` / "Vonovia" and
-  `deutschewohnen` / "Deutsche Wohnen", each with its client, parser and
-  enabled flag; register both parsers.
+- `app` (`web_sources.go`): two entries in the web source list, `vonovia`
+  and `deutschewohnen`, each with its client, parser and enabled flag;
+  register both parsers.
+- `domain.SourceName` map (`source_name.go`): add "Vonovia" and
+  "Deutsche Wohnen". This is where the display name lives since Stadt und
+  Land Part 5.
 - Config: `VONOVIA_ENABLED`, `DEUTSCHEWOHNEN_ENABLED`.
 - Docs: `docs/configuration.md` (two variables), `docs/architecture.md`
   (the shared client and the seen-only rule), `docs/usage.md` (two new
