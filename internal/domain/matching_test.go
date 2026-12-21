@@ -8,7 +8,7 @@ import (
 func matchingListing() Listing {
 	area := 65.5
 	return Listing{RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Area: &area,
-		Address: "Friedenau, Berlin", Locality: "Friedenau", URL: "https://example.com/1", ExternalID: "1"}
+		Address: "Friedenau, Berlin", Localities: []string{"Friedenau"}, URL: "https://example.com/1", ExternalID: "1"}
 }
 
 func TestMatchListing(t *testing.T) {
@@ -59,7 +59,7 @@ func TestMatchHalfOpenBounds(t *testing.T) {
 
 func TestMatchUnknownDataAndMismatchPriority(t *testing.T) {
 	listing := matchingListing()
-	listing.Area, listing.Locality = nil, ""
+	listing.Area, listing.Localities = nil, nil
 	for _, tc := range []struct {
 		filter ApartmentFilter
 		want   MatchResult
@@ -73,7 +73,7 @@ func TestMatchUnknownDataAndMismatchPriority(t *testing.T) {
 			t.Fatalf("unknown data: %+v, want %+v", got, tc.want)
 		}
 	}
-	listing.Locality = "Neukölln"
+	listing.Localities = []string{"Neukölln"}
 	filter := ApartmentFilter{Space: &IntRange{Min: intPtr(1)}, Location: []string{"Mitte"}}
 	if got := MatchListing(listing, filter); got != (MatchResult{NotMatched, "locality"}) {
 		t.Fatal("unknown area hid a known locality mismatch", got)
@@ -134,9 +134,36 @@ func TestMatchLocalitiesOnly(t *testing.T) {
 		{[]string{"Friedrichshain-Kreuzberg"}, "Prenzlauer Berg", MatchResult{InsufficientData, "invalid_filter"}},
 	} {
 		listing := matchingListing()
-		listing.Locality = tc.locality
+		listing.Localities = nil
+		if tc.locality != "" {
+			listing.Localities = []string{tc.locality}
+		}
+
 		if got := MatchListing(listing, ApartmentFilter{Location: tc.selected}); got != tc.want {
 			t.Errorf("selected %v, locality %q: got %+v, want %+v", tc.selected, tc.locality, got, tc.want)
+		}
+	}
+}
+
+func TestMatchSeveralLocalities(t *testing.T) {
+	for _, tc := range []struct {
+		selected   []string
+		localities []string
+		want       MatchResult
+	}{
+		{[]string{"Wedding"}, []string{"Mitte", "Wedding"}, MatchResult{Matched, ""}},
+		{[]string{"Mitte"}, []string{"Mitte", "Wedding"}, MatchResult{Matched, ""}},
+		{[]string{"Pankow"}, []string{"Mitte", "Wedding"}, MatchResult{NotMatched, "locality"}},
+		{[]string{"Wedding", "Pankow"}, []string{"Mitte", "Wedding"}, MatchResult{Matched, ""}},
+		{[]string{"Pankow", "Moabit"}, []string{"Mitte", "Wedding"}, MatchResult{NotMatched, "locality"}},
+		{[]string{"Pankow"}, []string{}, MatchResult{InsufficientData, "unknown_locality"}},
+		{nil, []string{"Mitte", "Wedding"}, MatchResult{Matched, ""}},
+		{nil, []string{}, MatchResult{Matched, ""}},
+	} {
+		listing := matchingListing()
+		listing.Localities = tc.localities
+		if got := MatchListing(listing, ApartmentFilter{Location: tc.selected}); got != tc.want {
+			t.Errorf("selected %v, localities %v: got %+v, want %+v", tc.selected, tc.localities, got, tc.want)
 		}
 	}
 }

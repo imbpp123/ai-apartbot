@@ -43,7 +43,7 @@ func TestLocalityPipelineFromSourceMessage(t *testing.T) {
 				t.Fatal(err)
 			}
 			var localities []string
-			if err := db.pool.QueryRow(t.Context(), `SELECT array_agg(l.locality ORDER BY m.message_id) FROM listings l
+			if err := db.pool.QueryRow(t.Context(), `SELECT array_agg(array_to_string(l.localities, ',') ORDER BY m.message_id) FROM listings l
 				JOIN source_messages m ON m.id=l.source_message_id`).Scan(&localities); err != nil || !slices.Equal(localities, []string{"Prenzlauer Berg", "Weißensee", "Pankow", "", ""}) {
 				t.Fatal("raw source locality was lost or guessed", localities, err)
 			}
@@ -130,5 +130,35 @@ func TestAcceptancePipelineUsesExactLocality(t *testing.T) {
 	}
 	if len(sender.texts) != 3 || !strings.Contains(sender.texts[1], "часть района не входит в выбранные") || !strings.Contains(sender.texts[2], "часть района не определена") {
 		t.Fatal("acceptance delivery lost locality reasons", sender.texts)
+	}
+}
+
+func TestSeveralLocalitiesRoundTripAndMatch(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	wedding := saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{Location: []string{"Wedding"}})
+	saveMatchingSubscription(t, db, "43", "active", domain.ApartmentFilter{Location: []string{"Pankow"}})
+	several := saveMatchingListing(t, db, 1, time.Now().UTC(), "https://example.com/1")
+	several.Listing.Localities = []string{"Mitte", "Wedding"}
+	unknown := saveMatchingListing(t, db, 2, time.Now().UTC(), "https://example.com/2")
+	unknown.Listing.Localities = nil
+	for _, result := range []domain.ListingParseResult{several, unknown} {
+		if err := NewPostgresListingRepository(db.pool).SaveResult(t.Context(), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var saved []string
+	if err := db.pool.QueryRow(t.Context(), `SELECT array_agg(l.localities::text ORDER BY m.message_id) FROM listings l
+		JOIN source_messages m ON m.id=l.source_message_id`).Scan(&saved); err != nil || !slices.Equal(saved, []string{"{Mitte,Wedding}", "{}"}) {
+		t.Fatal("localities were not saved as lists", saved, err)
+	}
+
+	if err := service.NewMatchingProcessor(NewPostgresMatchingRepository(db.pool), rand.Reader).Process(t.Context(), 7, "user:42"); err != nil {
+		t.Fatal(err)
+	}
+
+	var recipient, listingID uuid.UUID
+	if err := db.pool.QueryRow(t.Context(), "SELECT user_id, listing_id FROM listing_notifications").Scan(&recipient, &listingID); err != nil || recipient != wedding.ID || listingID != several.Listing.ID {
+		t.Fatal("several localities did not match exactly the Wedding filter", recipient, listingID, err)
 	}
 }

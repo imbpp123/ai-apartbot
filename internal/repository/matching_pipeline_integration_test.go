@@ -28,7 +28,7 @@ func saveMatchingListing(t *testing.T, db *postgresTestDatabase, messageID int, 
 	result := validListingResult()
 	result.ID, result.SourceMessageID, result.Listing.ID = uuid.New(), message.ID, uuid.New()
 	result.Listing.SourceMessageID, result.Listing.URL = message.ID, url
-	result.Listing.Address, result.Listing.Locality, result.Listing.Rooms = "Friedenau, Berlin", "Friedenau", 2.5
+	result.Listing.Address, result.Listing.Localities, result.Listing.Rooms = "Friedenau, Berlin", []string{"Friedenau"}, 2.5
 	if err := NewPostgresListingRepository(db.pool).SaveResult(t.Context(), result); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 	}
 	var text, locality string
 	var area float64
-	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, l.locality, l.area FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &locality, &area); err != nil ||
+	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, array_to_string(l.localities, ','), l.area FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &locality, &area); err != nil ||
 		locality != "Friedenau" || area != 45.5 || !strings.Contains(text, "Mietdauer:") || !strings.Contains(text, "Zimmer: 3.5") || strings.Contains(text, "Fläche") {
 		t.Fatal("parser locality or notification content was lost", text, locality, err)
 	}

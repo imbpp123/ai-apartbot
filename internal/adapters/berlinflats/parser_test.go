@@ -60,7 +60,7 @@ func TestParserKeepsExactLocality(t *testing.T) {
 		t.Run(address, func(t *testing.T) {
 			text := "Long term: 2 rooms for €950 flat offering at " + address + ", Berlin. https://www.immobilienscout24.de/expose/123"
 			listing, err := (Parser{}).Parse(domain.SourceMessage{Text: text})
-			if err != nil || listing.Locality != want || listing.Address != address+", Berlin" {
+			if err != nil || strings.Join(listing.Localities, ",") != want || listing.Address != address+", Berlin" {
 				t.Fatal("parser changed locality or address", listing, err)
 			}
 		})

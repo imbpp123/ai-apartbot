@@ -94,7 +94,7 @@ func (d *testDatabase) provider(t *testing.T) *goose.Provider {
 }
 
 func TestPostgresMigrationLifecycle(t *testing.T) {
-	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19}
+	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20}
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
