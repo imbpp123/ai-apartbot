@@ -105,6 +105,15 @@ func TestUsageReserveDecisionsAndDays(t *testing.T) {
 		}
 	}
 
+	if err := usage.ReleaseNotice(t.Context(), user, first); err != nil {
+		t.Fatal(err)
+	}
+
+	want := domain.UsageDecision{Outcome: domain.UsageUserLimit, Notify: true}
+	if got, err := usage.Reserve(t.Context(), user, first, limits); err != nil || got != want {
+		t.Fatalf("after release: got %+v, %v", got, err)
+	}
+
 	if got, err := usage.Reserve(t.Context(), user, first.Add(time.Second), limits); err != nil || got != (domain.UsageDecision{Outcome: domain.UsageAllowed}) {
 		t.Fatalf("next day: got %+v, %v", got, err)
 	}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -93,7 +94,8 @@ func (s *ChatSession) handleMessage(ctx context.Context, text, language string) 
 }
 
 // checkLimit counts the message for the daily limit. A refused message is not
-// stored, and the user gets at most one notice per day.
+// stored, and the user gets at most one notice per day. A notice that cannot
+// be sent is released, so the next refused message tries it again.
 func (s *ChatSession) checkLimit(ctx context.Context, language string) (bool, error) {
 	if s.limiter == nil {
 		return true, nil
@@ -118,7 +120,11 @@ func (s *ChatSession) checkLimit(ctx context.Context, language string) (bool, er
 		key = "userLimit"
 	}
 
-	return false, s.output.Write(ctx, s.noticeCatalog(ctx, language)[key])
+	if err := s.output.Write(ctx, s.noticeCatalog(ctx, language)[key]); err != nil {
+		return false, errors.Join(err, s.limiter.ReleaseNotice(ctx, s.userID))
+	}
+
+	return false, nil
 }
 
 // noticeCatalog returns the catalog of the user's language, or English when

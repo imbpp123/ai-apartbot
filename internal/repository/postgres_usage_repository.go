@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"apartbot/internal/domain"
 )
@@ -14,11 +15,16 @@ import (
 // usageRetentionDays is how long daily usage rows are kept.
 const usageRetentionDays = 30
 
-type PostgresUsageRepository struct {
-	db matchingDatabase
+type usageDatabase interface {
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-func NewPostgresUsageRepository(db matchingDatabase) *PostgresUsageRepository {
+type PostgresUsageRepository struct {
+	db usageDatabase
+}
+
+func NewPostgresUsageRepository(db usageDatabase) *PostgresUsageRepository {
 	return &PostgresUsageRepository{db: db}
 }
 
@@ -80,6 +86,16 @@ func (r *PostgresUsageRepository) Reserve(ctx context.Context, userID uuid.UUID,
 	}
 
 	return decision, nil
+}
+
+// ReleaseNotice marks the limit notice of a user on the given calendar day as
+// not sent.
+func (r *PostgresUsageRepository) ReleaseNotice(ctx context.Context, userID uuid.UUID, day time.Time) error {
+	if _, err := r.db.Exec(ctx, `UPDATE ai_user_daily_usage SET notified = false WHERE user_id = $1 AND day = $2::date`, userID.String(), day.Format(time.DateOnly)); err != nil {
+		return fmt.Errorf("release usage notice: %w", err)
+	}
+
+	return nil
 }
 
 func deleteOldUsage(ctx context.Context, tx pgx.Tx, date string) error {
