@@ -68,9 +68,12 @@ make image VERSION=v1.0.0 IMAGE=wohnzilla:v1.0.0
 
 The image runs as user `65532` and stores the Telegram session in
 `/var/lib/wohnzilla/telegram`. Mount a private directory there, so the session
-survives a restart:
+survives a restart. Create the directory first and give it to user `65532`.
+Otherwise Docker creates it as root, and the bot cannot save the session:
 
 ```sh
+mkdir -m 700 session
+sudo chown 65532:65532 session
 docker run --rm wohnzilla:v1.0.0 --version
 docker run --rm --entrypoint /usr/local/bin/migrate --env-file prod.env wohnzilla:v1.0.0 up
 docker run -it --env-file prod.env -v "$PWD/session:/var/lib/wohnzilla/telegram" wohnzilla:v1.0.0
