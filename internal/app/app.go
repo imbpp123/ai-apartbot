@@ -63,8 +63,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	if err := translations.Load(startupCtx); err != nil {
 		slog.Warn("translations unavailable at startup; using built-in texts")
 	}
-	application, err := newApplication(config,
-		repository.NewPostgresUserRepository(db), repository.NewPostgresFilterRepository(db), repository.NewPostgresConversationRepository(db), repository.NewPostgresIntroductionRepository(db), repository.NewPostgresSourceRepository(db), repository.NewPostgresListingRepository(db), repository.NewPostgresMatchingRepository(db), repository.NewPostgresNotificationDelivery(db), repository.NewPostgresAcceptanceRepository(db), rand.Reader, translations)
+	application, err := newApplication(config, newPostgresStores(db), rand.Reader, translations)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -74,7 +73,34 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	return application, nil
 }
 
-func newApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, delivery telegrambot.NotificationStore, acceptance service.AcceptanceStore, random io.Reader, translations ...*service.Translations) (*Application, error) {
+// stores holds the persistence ports that the application needs.
+type stores struct {
+	users         service.TelegramUserStore
+	filters       service.FilterStore
+	conversation  service.ConversationStore
+	introductions service.IntroductionStore
+	sources       telegramaccount.SourceStore
+	listings      service.ListingStore
+	matching      service.MatchingStore
+	delivery      telegrambot.NotificationStore
+	acceptance    service.AcceptanceStore
+}
+
+func newPostgresStores(db *pgxpool.Pool) stores {
+	return stores{
+		users:         repository.NewPostgresUserRepository(db),
+		filters:       repository.NewPostgresFilterRepository(db),
+		conversation:  repository.NewPostgresConversationRepository(db),
+		introductions: repository.NewPostgresIntroductionRepository(db),
+		sources:       repository.NewPostgresSourceRepository(db),
+		listings:      repository.NewPostgresListingRepository(db),
+		matching:      repository.NewPostgresMatchingRepository(db),
+		delivery:      repository.NewPostgresNotificationDelivery(db),
+		acceptance:    repository.NewPostgresAcceptanceRepository(db),
+	}
+}
+
+func newApplication(config Config, stores stores, random io.Reader, translations ...*service.Translations) (*Application, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
@@ -82,7 +108,7 @@ func newApplication(config Config, users service.TelegramUserStore, filters serv
 		return nil, err
 	}
 
-	return newTelegramApplication(config, users, filters, conversation, introductions, sources, listings, matching, delivery, acceptance, random, translations...)
+	return newTelegramApplication(config, stores, random, translations...)
 }
 
 func (a Application) Run(ctx context.Context) error {

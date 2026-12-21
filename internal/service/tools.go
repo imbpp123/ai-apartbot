@@ -127,89 +127,121 @@ func (t *ToolOrchestration) Execute(ctx context.Context, name string, arguments 
 	}
 
 	switch name {
-	case "read_filter", "save_filter", "prepare_activation", "activate_filter":
+	case "read_filter":
+		if len(args) > 0 {
+			return t.failure("invalid_arguments", fmt.Errorf("%s accepts no arguments", name))
+		}
+
+		return t.readFilter(ctx)
+	case "save_filter":
+		return t.saveFilter(ctx, args)
+	case "prepare_activation":
+		return t.prepareActivation(ctx, args)
+	case "activate_filter":
+		if len(args) > 0 {
+			return t.failure("invalid_arguments", fmt.Errorf("%s accepts no arguments", name))
+		}
+
+		return t.activateFilter(ctx)
 	default:
 		return t.failure("unknown_tool", fmt.Errorf("unknown tool"))
 	}
+}
 
-	if name != "save_filter" && name != "prepare_activation" && len(args) > 0 {
-		return t.failure("invalid_arguments", fmt.Errorf("%s accepts no arguments", name))
+func (t *ToolOrchestration) readFilter(ctx context.Context) ToolResult {
+	editable, err := t.service.ReadEditable(ctx)
+	if err != nil {
+		return t.executionFailure()
 	}
 
-	var result any
-	var err error
-	switch name {
-	case "read_filter":
-		var editable domain.ApartmentFilter
-		var active *domain.ApartmentFilter
-		editable, err = t.service.ReadEditable(ctx)
-		if err != nil {
-			break
-		}
+	active, err := t.service.ReadActive(ctx)
+	if err != nil {
+		return t.executionFailure()
+	}
 
-		active, err = t.service.ReadActive(ctx)
-		result = struct {
-			Editable domain.ApartmentFilter  `json:"editable"`
-			Active   *domain.ApartmentFilter `json:"active"`
-		}{editable, active}
-	case "save_filter":
-		changes, parseErr := args.changes()
-		if parseErr != nil {
-			return t.failure("invalid_arguments", parseErr)
-		}
+	return ToolResult{OK: true, Result: struct {
+		Editable domain.ApartmentFilter  `json:"editable"`
+		Active   *domain.ApartmentFilter `json:"active"`
+	}{editable, active}}
+}
 
-		var current domain.ApartmentFilter
-		current, err = t.service.ReadEditable(ctx)
-		if err != nil {
-			break
-		}
+func (t *ToolOrchestration) saveFilter(ctx context.Context, args filterPatch) ToolResult {
+	changes, err := args.changes()
+	if err != nil {
+		return t.failure("invalid_arguments", err)
+	}
 
-		if _, err := changes.Apply(current); err != nil {
-			return t.failure("invalid_arguments", err)
-		}
-		revision := t.service.revision
-		result, err = t.service.Update(ctx, changes)
-		if revision != t.service.revision {
-			t.clearPermission()
-		}
-	case "prepare_activation":
-		var language string
-		if len(args) != 1 || json.Unmarshal(args["language"], &language) != nil || !validLanguage(language) {
-			return t.failure("invalid_arguments", fmt.Errorf("language must be a valid tag, with no other arguments"))
-		}
+	current, err := t.service.ReadEditable(ctx)
+	if err != nil {
+		return t.executionFailure()
+	}
 
-		t.clearPermission()
-		t.summary, err = t.service.Prepare(ctx, language)
-		if err == nil {
-			f := t.service.prepared.Clone()
-			t.snapshot = &f
-			t.revision = t.service.revision
-			result = ActivationSummary{Summary: t.summary, Filter: f.Clone(), Language: f.NotificationLanguage}
-		}
-	case "activate_filter":
-		var pending bool
-		pending, err = t.ConfirmationPending(ctx)
-		if err != nil {
-			break
-		}
-		if !pending {
-			return t.failure("permission_denied", fmt.Errorf("prepare and display a new filter summary"))
-		}
+	if _, err := changes.Apply(current); err != nil {
+		return t.failure("invalid_arguments", err)
+	}
 
-		if err := t.guard.Require(*t.snapshot, t.revision); err != nil {
-			return t.failure("permission_denied", err)
-		}
-
-		result, err = t.service.Activate(ctx)
+	revision := t.service.revision
+	result, err := t.service.Update(ctx, changes)
+	if revision != t.service.revision {
 		t.clearPermission()
 	}
 
 	if err != nil {
-		t.clearPermission()
-		return t.failure("execution_error", fmt.Errorf("tool execution failed"))
+		return t.executionFailure()
 	}
 
 	return ToolResult{OK: true, Result: result}
+}
+
+func (t *ToolOrchestration) prepareActivation(ctx context.Context, args filterPatch) ToolResult {
+	var language string
+	if len(args) != 1 || json.Unmarshal(args["language"], &language) != nil || !validLanguage(language) {
+		return t.failure("invalid_arguments", fmt.Errorf("language must be a valid tag, with no other arguments"))
+	}
+
+	t.clearPermission()
+
+	var err error
+	t.summary, err = t.service.Prepare(ctx, language)
+	if err != nil {
+		return t.executionFailure()
+	}
+
+	prepared := t.service.prepared.Clone()
+	t.snapshot = &prepared
+	t.revision = t.service.revision
+
+	return ToolResult{OK: true, Result: ActivationSummary{Summary: t.summary, Filter: prepared.Clone(), Language: prepared.NotificationLanguage}}
+}
+
+func (t *ToolOrchestration) activateFilter(ctx context.Context) ToolResult {
+	pending, err := t.ConfirmationPending(ctx)
+	if err != nil {
+		return t.executionFailure()
+	}
+
+	if !pending {
+		return t.failure("permission_denied", fmt.Errorf("prepare and display a new filter summary"))
+	}
+
+	if err := t.guard.Require(*t.snapshot, t.revision); err != nil {
+		return t.failure("permission_denied", err)
+	}
+
+	result, err := t.service.Activate(ctx)
+	t.clearPermission()
+	if err != nil {
+		return t.executionFailure()
+	}
+
+	return ToolResult{OK: true, Result: result}
+}
+
+// executionFailure hides the internal error from the model and resets the activation permission.
+func (t *ToolOrchestration) executionFailure() ToolResult {
+	t.clearPermission()
+
+	return t.failure("execution_error", fmt.Errorf("tool execution failed"))
 }
 
 func validLanguage(language string) bool {

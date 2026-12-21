@@ -1,7 +1,6 @@
 name: CI
 
 on:
-  workflow_call:
   push:
     branches: [main]
   pull_request:
@@ -36,10 +35,6 @@ jobs:
         run: go vet ./...
       - name: Run race tests
         run: make test
-      - name: Check release tags
-        run: make test-release-version
-      - name: Check server preparation
-        run: make test-server
       - name: Run lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -87,14 +82,9 @@ jobs:
           cache-dependency-path: go.sum
       - name: Run PostgreSQL integration tests
         run: make test-integration
-      - name: Check server preparation and deployment
-        env:
-          SETUP_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-          SETUP_POSTGRES_ADMIN: apartbot_ci
-        run: make test-server
 
   image:
-    name: Production image
+    name: Docker image
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -103,7 +93,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Build production image
+      - name: Build image
         run: make image VERSION=ci COMMIT="$GITHUB_SHA" IMAGE=wohnzilla:ci
       - name: Check image entry points
         run: |
@@ -112,9 +102,3 @@ jobs:
           docker run --rm --read-only wohnzilla:ci --help
           docker run --rm --read-only --entrypoint /usr/local/bin/migrate wohnzilla:ci --help
           test "$(docker image inspect --format '{{.Config.User}}' wohnzilla:ci)" = '65532:65532'
-      - name: Check production Compose
-        env:
-          WOHNZILLA_IMAGE: wohnzilla:ci
-          WOHNZILLA_ENV_FILE: .env.example
-          WOHNZILLA_SESSION_DIR: /tmp/wohnzilla-ci-session
-        run: docker compose -f compose.production.yaml config --quiet

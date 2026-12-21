@@ -39,8 +39,8 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
 }
 
-func newTelegramApplication(config Config, users service.TelegramUserStore, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore, sources telegramaccount.SourceStore, listings service.ListingStore, matching service.MatchingStore, delivery telegrambot.NotificationStore, acceptance service.AcceptanceStore, random io.Reader, translations ...*service.Translations) (*Application, error) {
-	factory, err := newDialogueFactory(config, filters, conversation, introductions)
+func newTelegramApplication(config Config, stores stores, random io.Reader, translations ...*service.Translations) (*Application, error) {
+	factory, err := newDialogueFactory(config, stores.filters, stores.conversation, stores.introductions)
 	if err != nil {
 		return nil, err
 	}
@@ -48,23 +48,38 @@ func newTelegramApplication(config Config, users service.TelegramUserStore, filt
 	if len(translations) > 0 {
 		factory.translations = translations[0]
 	}
-	runtime, err := telegrambot.New(config.TelegramToken, service.NewTelegramUserService(users, random), factory, config.MaxConcurrentTurns, config.UserQueueSize)
+
+	users := service.NewTelegramUserService(stores.users, random)
+	runtime, err := telegrambot.New(config.TelegramToken, users, factory, config.MaxConcurrentTurns, config.UserQueueSize)
 	if err != nil {
 		return nil, err
 	}
 
-	if delivery != nil {
-		runtime.ConfigureNotifications(delivery, random, translations...)
+	if stores.delivery != nil {
+		runtime.ConfigureNotifications(stores.delivery, random, translations...)
 	}
-	processor := service.NewListingProcessor(listings, map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}, random)
-	account := telegramaccount.New(config.TelegramAccount.APIID, config.TelegramAccount.APIHash, config.TelegramAccount.SessionPath, strings.Split(config.TelegramAccount.SourceChats, ","), sources, sourcePipeline{processor, service.NewMatchingProcessor(matching, random, translations...), service.NewAcceptanceProcessor(acceptance, berlinflats.Parser{}, random)})
+
+	parsers := map[string]service.ListingParser{"berlinflatsbot": berlinflats.Parser{}}
+	pipeline := sourcePipeline{
+		listings:   service.NewListingProcessor(stores.listings, parsers, random),
+		matching:   service.NewMatchingProcessor(stores.matching, random, translations...),
+		acceptance: service.NewAcceptanceProcessor(stores.acceptance, berlinflats.Parser{}, random),
+	}
+	account := telegramaccount.New(
+		config.TelegramAccount.APIID,
+		config.TelegramAccount.APIHash,
+		config.TelegramAccount.SessionPath,
+		strings.Split(config.TelegramAccount.SourceChats, ","),
+		stores.sources,
+		pipeline,
+	)
 	account.ConfigureAcceptance(config.TelegramAccount.AcceptanceChat)
+
 	return &Application{telegram: runtime, account: account}, nil
 }
 
 func newDialogueFactory(config Config, filters service.FilterStore, conversation service.ConversationStore, introductions service.IntroductionStore) (*dialogueFactory, error) {
-	client := openai.NewClient(option.WithAPIKey(strings.TrimSpace(config.APIKey)), option.WithMaxRetries(config.MaxRetries), option.WithRequestTimeout(config.RequestTimeout))
-	model, err := openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
+	model, err := newModelClient(config)
 	if err != nil {
 		return nil, err
 	}
@@ -88,10 +103,20 @@ func (p sourcePipeline) Process(ctx context.Context, name string, accountID int6
 }
 
 func newTranslations(config Config, store service.TranslationStore) (*service.Translations, error) {
-	client := openai.NewClient(option.WithAPIKey(strings.TrimSpace(config.APIKey)), option.WithMaxRetries(config.MaxRetries), option.WithRequestTimeout(config.RequestTimeout))
-	model, err := openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
+	model, err := newModelClient(config)
 	if err != nil {
 		return nil, err
 	}
+
 	return service.NewTranslations(store, model, openaiadapter.TranslationVersion()), nil
+}
+
+func newModelClient(config Config) (*openaiadapter.ModelClient, error) {
+	client := openai.NewClient(
+		option.WithAPIKey(strings.TrimSpace(config.APIKey)),
+		option.WithMaxRetries(config.MaxRetries),
+		option.WithRequestTimeout(config.RequestTimeout),
+	)
+
+	return openaiadapter.NewModelClient(client, config.Model, config.MaxOutputTokens)
 }

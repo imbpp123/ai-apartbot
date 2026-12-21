@@ -1,11 +1,14 @@
 # Development
 
-Use the Go version in [go.mod](../go.mod), Docker with Compose and golangci-lint v2
-compatible with that Go version. Create a separate test bot and session before
-local execution; [configuration](configuration.md) explains the required values.
-The existing production token/session must stay inactive locally after migration.
+You need:
 
-## Local setup
+- Go, the version from [go.mod](../go.mod);
+- Docker with Compose;
+- [golangci-lint](https://golangci-lint.run) v2.
+
+Use a separate test bot and Telegram session for local work.
+
+## Run locally
 
 ```sh
 make setup
@@ -14,67 +17,64 @@ make migrate-up
 make run
 ```
 
-`make setup` downloads modules and creates `.env` from the example without
-replacing an existing file. Fill its private values before starting. Local
-PostgreSQL data is staging data; it is not imported into production.
-`make telegram` is an alias for `make run`; both start the bot and personal client.
-A new session prompts for Telegram login in the terminal.
+`make setup` downloads modules and creates `.env` from `.env.example`.
+It does not overwrite an existing `.env`. See [configuration](configuration.md)
+for the values.
 
-## Builds
+## Checks
 
 ```sh
-make build VERSION=v1.2.3
-./bin/apartbot --help
-./bin/apartbot --version
-./bin/migrate --help
-./bin/migrate --version
-make image VERSION=v1.2.3 IMAGE=wohnzilla:v1.2.3
+make check      # race tests, lint and format check
+make coverage   # test coverage
 ```
 
-`COMMIT` defaults to the current Git commit. Both binaries share version/commit;
-direct `go run` uses `dev`/`unknown`. Help and version work without credentials.
-Prompts, schemas and migrations are embedded, so rebuild after changing them.
-The Docker build defaults to Linux amd64; `PLATFORM` selects another architecture.
-It excludes local settings, sessions and Git metadata from the build context.
+The PostgreSQL integration tests need an empty test database:
+
+```sh
+TEST_DATABASE_URL='postgresql://user:password@127.0.0.1:5432/apartbot_test?sslmode=disable' make test-integration
+```
+
+Never use a production database for tests. [CI](../.github/workflows/ci.yml) runs
+all checks on every pull request.
 
 ## Migrations
 
 ```sh
 make migrate-status
 make migrate-up
-make migrate-down
+make migrate-down   # can delete data
 ```
 
-Stop the old application before migrations. Only `DATABASE_URL` is required;
-binaries use `./bin/migrate up|down|status`. Down migrations may delete data.
-Add numbered SQL files under [migrations](../migrations); never edit a migration
-already applied to a shared database. Runtime startup does not apply migrations.
-Production updates use [release deployment](deployment.md), without automatic down
-migrations or database backups.
-To roll back migration 19, first replace or clear any exact room conditions.
-The rollback stops if dropping the column would broaden a saved filter.
+The bot does not apply migrations on start. Stop the bot before you run them.
+To change the schema, add a new numbered SQL file to [migrations](../migrations).
+Do not edit a migration that is already applied.
 
-## Checks
+## Build
 
 ```sh
-make check
-go vet ./...
-make build
-TEST_DATABASE_URL='postgresql://<test-credentials>/<test-database>' make test-integration
+make build VERSION=v1.0.0
+./bin/apartbot --version
+./bin/migrate --help
 ```
 
-`make check` runs race tests, release-tag and server-script tests, lint and Go
-format checks. `make coverage` reports test coverage. PostgreSQL integration uses
-an isolated disposable database; never supply production access. The test command
-requires its service and does not silently substitute unit tests.
+Prompts, tool schemas and migrations are embedded in the binaries.
+Rebuild after you change them.
 
-For server-script integration, start a fresh disposable PostgreSQL container and
-run `SETUP_POSTGRES_CONTAINER=<container> make test-server`. This modifies that test
-container and creates additional disposable Compose fixtures. It verifies actual
-migrations, authentication rules and literal environment values; Telegram readiness
-is a fixture, not live authorization.
+## Docker
 
-[CI](../.github/workflows/ci.yml) also builds the production image and checks both
-entry points and Compose configuration. All changes run on GitHub-hosted runners;
-the One App runner is reserved for releases and explicit diagnostics. See
-[project rules](../AGENTS.md) for code and test conventions.
+```sh
+make image VERSION=v1.0.0 IMAGE=wohnzilla:v1.0.0
+```
+
+The image runs as user `65532` and stores the Telegram session in
+`/var/lib/wohnzilla/telegram`. Mount a private directory there, so the session
+survives a restart:
+
+```sh
+docker run --rm wohnzilla:v1.0.0 --version
+docker run --rm --entrypoint /usr/local/bin/migrate --env-file prod.env wohnzilla:v1.0.0 up
+docker run -it --env-file prod.env -v "$PWD/session:/var/lib/wohnzilla/telegram" wohnzilla:v1.0.0
+```
+
+Docker reads `--env-file` literally, so write values without quotes.
+`-it` is needed only for the first Telegram login.

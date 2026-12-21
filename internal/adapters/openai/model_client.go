@@ -137,17 +137,7 @@ func (m *ModelClient) parseResponse(raw []byte) (service.ModelReply, error) {
 	ids := map[string]bool{}
 
 	for _, rawItem := range response.Output {
-		var item struct {
-			Type, Status, Role string
-			CallID             string `json:"call_id"`
-			Name               string
-			Arguments          string
-			Content            []struct {
-				Type    string
-				Text    *string
-				Refusal *string
-			}
-		}
+		var item outputItem
 		if err := json.Unmarshal(rawItem, &item); err != nil {
 			return service.ModelReply{}, invalid
 		}
@@ -162,39 +152,20 @@ func (m *ModelClient) parseResponse(raw []byte) (service.ModelReply, error) {
 
 		switch item.Type {
 		case "function_call":
-			var args map[string]json.RawMessage
-			if strings.TrimSpace(item.CallID) == "" || strings.TrimSpace(item.Name) == "" || ids[item.CallID] {
+			call, ok := item.toolCall()
+			if !ok || ids[call.ID] {
 				return service.ModelReply{}, invalid
 			}
 
-			if err := json.Unmarshal([]byte(item.Arguments), &args); err != nil || args == nil {
-				return service.ModelReply{}, invalid
-			}
-
-			ids[item.CallID] = true
-			reply.Calls = append(reply.Calls, service.ToolCall{ID: item.CallID, Name: item.Name, Arguments: json.RawMessage(item.Arguments)})
+			ids[call.ID] = true
+			reply.Calls = append(reply.Calls, call)
 		case "message":
-			if item.Role != "assistant" || item.Content == nil {
+			texts, ok := item.texts()
+			if !ok {
 				return service.ModelReply{}, invalid
 			}
 
-			for _, content := range item.Content {
-				var text *string
-				switch content.Type {
-				case "output_text":
-					text = content.Text
-				case "refusal":
-					text = content.Refusal
-				default:
-					return service.ModelReply{}, invalid
-				}
-
-				if text == nil {
-					return service.ModelReply{}, invalid
-				}
-
-				parts = append(parts, *text)
-			}
+			parts = append(parts, texts...)
 		default:
 			return service.ModelReply{}, invalid
 		}
@@ -206,4 +177,57 @@ func (m *ModelClient) parseResponse(raw []byte) (service.ModelReply, error) {
 	}
 
 	return reply, nil
+}
+
+// outputItem is one item of the Responses API output array.
+type outputItem struct {
+	Type, Status, Role string
+	CallID             string `json:"call_id"`
+	Name               string
+	Arguments          string
+	Content            []struct {
+		Type    string
+		Text    *string
+		Refusal *string
+	}
+}
+
+func (i outputItem) toolCall() (service.ToolCall, bool) {
+	if strings.TrimSpace(i.CallID) == "" || strings.TrimSpace(i.Name) == "" {
+		return service.ToolCall{}, false
+	}
+
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(i.Arguments), &args); err != nil || args == nil {
+		return service.ToolCall{}, false
+	}
+
+	return service.ToolCall{ID: i.CallID, Name: i.Name, Arguments: json.RawMessage(i.Arguments)}, true
+}
+
+func (i outputItem) texts() ([]string, bool) {
+	if i.Role != "assistant" || i.Content == nil {
+		return nil, false
+	}
+
+	texts := make([]string, 0, len(i.Content))
+	for _, content := range i.Content {
+		var text *string
+		switch content.Type {
+		case "output_text":
+			text = content.Text
+		case "refusal":
+			text = content.Refusal
+		default:
+			return nil, false
+		}
+
+		if text == nil {
+			return nil, false
+		}
+
+		texts = append(texts, *text)
+	}
+
+	return texts, true
 }
