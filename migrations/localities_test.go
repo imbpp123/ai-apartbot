@@ -82,3 +82,40 @@ func insertLocalityListing(t *testing.T, d *testDatabase, number int, locality s
 		VALUES ($1, $2, 'long', 2, 950, 'Berlin', 'https://example.com/1', $3, false, $4)`, listingID, messageID, strconv.Itoa(number), locality)
 	return listingID
 }
+
+func TestSourceKeysMigration(t *testing.T) {
+	d := newTestDatabase(t)
+	provider := d.provider(t)
+	if _, err := provider.UpTo(d.ctx, 20); err != nil {
+		t.Fatal(err)
+	}
+
+	d.reject(t, "23514", `INSERT INTO source_cursors (id, account_id, source, message_id) VALUES (gen_random_uuid(), 0, 'stadtundland', 0)`)
+	if _, err := provider.UpTo(d.ctx, 21); err != nil {
+		t.Fatal(err)
+	}
+
+	d.exec(t, `INSERT INTO source_cursors (id, account_id, source, message_id) VALUES (gen_random_uuid(), 0, 'stadtundland', 1)`)
+	d.exec(t, `INSERT INTO source_messages (id, account_id, source, message_id, sent_at, text, payload, external_key)
+		VALUES (gen_random_uuid(), 0, 'stadtundland', 1, now(), '', '{}', '1050/8119/00207')`)
+	d.exec(t, `INSERT INTO source_keys (id, account_id, source, external_key, first_seen_at, last_seen_at)
+		VALUES (gen_random_uuid(), 0, 'stadtundland', '1050/8119/00207', now(), now())`)
+	d.reject(t, "23505", `INSERT INTO source_keys (id, account_id, source, external_key, first_seen_at, last_seen_at)
+		VALUES (gen_random_uuid(), 0, 'stadtundland', '1050/8119/00207', now(), now())`)
+	d.reject(t, "23514", `INSERT INTO source_keys (id, account_id, source, external_key, first_seen_at, last_seen_at)
+		VALUES (gen_random_uuid(), 0, 'stadtundland', '', now(), now())`)
+	d.reject(t, "23514", `INSERT INTO source_keys (id, account_id, source, external_key, first_seen_at, last_seen_at)
+		VALUES (gen_random_uuid(), -1, 'stadtundland', 'x', now(), now())`)
+	d.reject(t, "23514", `UPDATE source_keys SET last_seen_at = first_seen_at - interval '1 second'`)
+	d.reject(t, "23514", `UPDATE source_messages SET external_key = ''`)
+
+	if _, err := provider.Down(d.ctx); err == nil {
+		t.Fatal("rollback dropped web source data")
+	}
+
+	d.exec(t, "DELETE FROM source_messages WHERE account_id = 0")
+	d.exec(t, "DELETE FROM source_cursors WHERE account_id = 0")
+	if _, err := provider.Down(d.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
