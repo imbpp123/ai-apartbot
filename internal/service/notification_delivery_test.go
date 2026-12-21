@@ -3,12 +3,15 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -410,5 +413,41 @@ func TestDeliveryReportsLosses(t *testing.T) {
 	sender.err = &DeliveryError{Code: "invalid_request"}
 	if _, err := p.ProcessOne(t.Context()); err != nil || !strings.Contains(output.String(), "reason=invalid_request count=1") {
 		t.Fatal("a failed notification was not reported", err, output.String())
+	}
+}
+
+type claimOverlapStore struct {
+	deliveryStoreStub
+	active  atomic.Int32
+	overlap atomic.Bool
+}
+
+func (s *claimOverlapStore) Claim(context.Context, uuid.UUID, time.Time, time.Time) (domain.NotificationDelivery, error) {
+	if s.active.Add(1) > 1 {
+		s.overlap.Store(true)
+	}
+	time.Sleep(time.Millisecond)
+	s.active.Add(-1)
+
+	return domain.NotificationDelivery{}, domain.ErrNoNotification
+}
+
+func TestDeliveryClaimsDoNotOverlap(t *testing.T) {
+	store := &claimOverlapStore{}
+	p := NewNotificationDelivery(store, &notificationSenderStub{}, rand.Reader)
+	var workers sync.WaitGroup
+	for range 4 {
+		workers.Go(func() {
+			for range 5 {
+				if _, err := p.ProcessOne(t.Context()); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	workers.Wait()
+
+	if store.overlap.Load() {
+		t.Fatal("two workers claimed at the same time")
 	}
 }

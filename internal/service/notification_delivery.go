@@ -51,6 +51,7 @@ type NotificationDelivery struct {
 	random       io.Reader
 	now          func() time.Time
 	pause        func(context.Context, time.Duration) error
+	claimMu      sync.Mutex
 	mu           sync.Mutex
 	lastAlert    time.Time
 }
@@ -134,7 +135,11 @@ func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("generate delivery claim: %w", err)
 	}
 	now := p.now()
+	// Claims run one after another. Two parallel claims do not see each other
+	// and could take two notifications of the same user.
+	p.claimMu.Lock()
 	delivery, err := p.store.Claim(ctx, token, now, now.Add(notificationLease))
+	p.claimMu.Unlock()
 	if errors.Is(err, domain.ErrNoNotification) {
 		return false, nil
 	}
