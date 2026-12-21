@@ -225,7 +225,7 @@ func TestKnownServiceMessagesAreNotListings(t *testing.T) {
 		"Living space: from 80m²",
 		"Advanced filters:\nTauschwohnung: excluded",
 		"Advanced filters:\nTauschwohnung: included",
-		"This bot is fully for free, but if you wanted, feel free to buy me some coffee or beer.\nFor any useful feedback, write to @spyzhov",
+		"This bot is fully for free, but if you wanted, feel free to buy me some coffee or beer.\nFor any useful feedback, write to @example_author",
 		"Your subscription was deactivated, send the request with /search to activate it again.",
 	} {
 		if _, err := (Parser{}).Parse(domain.SourceMessage{Text: text}); !errors.Is(err, domain.ErrNotListing) {

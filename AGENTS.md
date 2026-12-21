@@ -1,36 +1,43 @@
 # Development Rules
 
-- Write simple, clear, and concise code.
-- Use structs and methods for stateful behavior; use functions for stateless logic.
-- Choose the smallest solution that meets the requirements.
-- Every stored application entity must have a UUID primary key named `id` and an `ID uuid.UUID` field in its domain struct. Keep natural keys as unique constraints.
-- For new entities, generate UUIDs in application code before saving. Do not add database ID defaults.
-- Process source messages only within five minutes of their send time. Retain source history for one calendar month; keep source cursors when deleting expired data.
-- Define Go interfaces in the package that uses them, not in the package that implements them.
-- Keep interfaces limited to the methods their users need. Do not import implementation packages only to use their interfaces.
-- Follow the project style and do not change files outside the task.
-- Separate top-level type, function and method declarations with a blank line, including one-line declarations.
-- Use blank lines to separate logical steps inside functions.
-- Do not put multiple statements on one line.
+These rules are for people and AI agents who change this code.
+
+## Code
+
+- Write simple, clear and short code. Choose the smallest solution that works.
+- Use structs with methods for state. Use functions for logic without state.
+- Define a Go interface in the package that uses it, not in the package that
+  implements it. Keep it limited to the methods that the user needs.
+- Every stored entity has a UUID primary key `id` and an `ID uuid.UUID` field.
+  Generate the UUID in Go before saving. Keep natural keys as unique constraints.
+- Process source messages only within five minutes after they were sent.
+  Keep source history for one month. Keep source cursors when you delete old data.
+- Follow the existing style. Do not change files that are not part of the task.
+
+## Formatting
+
+- Separate top-level declarations with a blank line, also one-line declarations.
+- Use blank lines between logical steps inside a function.
+- Write one statement per line.
+
+## Tests
+
 - Cover non-trivial logic with unit tests, including edge cases and errors.
+- Run `make check` before you finish. If a check cannot run, explain why.
 
 ## Workflow
 
-1. Read [README](README.md), [architecture](docs/architecture.md), and code related to the task.
-2. Describe a short implementation plan before making changes.
-3. Implement the solution.
-4. Run tests and available checks. If they cannot run, explain why.
-5. Briefly list the changes, modified files, check results, and remaining risks.
-6. Hand the result to the user for review.
+1. Read the [README](README.md), [architecture](docs/architecture.md) and the
+   code of the task.
+2. Write a short plan before you change code.
+3. Make the change and run the checks.
+4. List the changed files, the check results and the open risks.
 
 ## Language
 
-- Communication: Russian, short and direct.
-- Code, comments, and commit messages: simple English.
+Code, comments, commit messages and documentation are in simple English.
 
 ## Documentation
 
-- Keep README short with links to docs/README.md. Keep setup, configuration, commands and runtime limits in docs/.
-- Keep package boundaries and state rules in docs/architecture.md.
-- Update documentation when a change affects these facts. Link to the source instead
-  of repeating dependency versions, code details or completed work.
+Keep the README short. Put details into `docs/`. Update the docs when a change
+makes them wrong. Do not repeat versions or code details that the code already shows.
