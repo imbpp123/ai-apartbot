@@ -29,6 +29,8 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/websource` | Shared poller for web sources: interval, backoff, alerts, seen offers |
 | `internal/adapters/stadtundland` | Client and parser for the Stadt und Land search API |
 | `internal/adapters/covivio` | Client and parser for the Covivio object search |
+| `internal/adapters/vonoviaapi` | Client and parser for the search API that Vonovia and Deutsche Wohnen share |
+| `internal/adapters/vonovia`, `internal/adapters/deutschewohnen` | The two sources on top of `vonoviaapi` |
 | `internal/adapters/inberlinwohnen` | Client and parser for the inberlinwohnen.de flat finder |
 | `internal/observability` | Sentry setup and data cleaning |
 
@@ -36,7 +38,8 @@ Rules:
 
 - `domain` depends only on the UUID package.
 - A web source package imports only `domain`: never the poller and never
-  another source.
+  another source. The one exception is the shared client `vonoviaapi`, which
+  the Vonovia and Deutsche Wohnen sources import; it imports only `domain`.
 - A package defines the interfaces it uses. Only `app` knows the concrete types.
 - [architecture_test.go](../internal/architecture_test.go) checks the imports.
 - See [AGENTS.md](../AGENTS.md) for code style.
@@ -101,7 +104,13 @@ five minutes (± 30 seconds) in its own goroutine:
 
 So the first check sends all current offers and later checks only new ones.
 A restart does not send offers again. A key that the source has not shown for
-one month is deleted. An offer without a payload only marks its key as seen.
+one month is deleted. An offer without a payload only marks its key as seen:
+Vonovia and Deutsche Wohnen use this when the exposé page with the Warmmiete
+cannot be read. A new key then stays unsaved until the page works, and a known
+key is kept while the flat is still listed. The client keeps the Warmmiete of
+each listed flat in memory, so it reads each exposé page once per process,
+one page per second. A page that fails three checks in a row is logged as an
+error once.
 
 A fetcher may return only part of the list. The poller marks only the returned
 keys as seen and leaves the others alone. The inberlinwohnen.de client uses this:

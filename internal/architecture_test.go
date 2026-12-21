@@ -27,7 +27,9 @@ func TestLayerDependencies(t *testing.T) {
 		"adapters/inberlinwohnen":  {"domain": true},
 		"adapters/vonoviaapi":      {"domain": true},
 		"adapters/covivio":         {"domain": true},
-		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true, "adapters/stadtundland": true, "adapters/inberlinwohnen": true, "adapters/covivio": true, "websource": true},
+		"adapters/vonovia":         {"adapters/vonoviaapi": true},
+		"adapters/deutschewohnen":  {"adapters/vonoviaapi": true},
+		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true, "adapters/stadtundland": true, "adapters/inberlinwohnen": true, "adapters/covivio": true, "adapters/vonovia": true, "adapters/deutschewohnen": true, "websource": true},
 	}
 
 	// Source adapters may share only the Vonovia API client, which itself

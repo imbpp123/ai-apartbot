@@ -10,9 +10,11 @@ const inBerlinWohnen = "inberlinwohnen"
 // webSourceNames maps the parser of a web source to the name that
 // notifications show. Telegram sources show no name.
 var webSourceNames = map[string]string{
-	"stadtundland": "Stadt und Land",
-	"covivio":      "Covivio",
-	inBerlinWohnen: "inberlinwohnen.de",
+	"stadtundland":   "Stadt und Land",
+	"covivio":        "Covivio",
+	"vonovia":        "Vonovia",
+	"deutschewohnen": "Deutsche Wohnen",
+	inBerlinWohnen:   "inberlinwohnen.de",
 }
 
 // inBerlinWohnenCompanies maps the exposé host of an inberlinwohnen.de flat,

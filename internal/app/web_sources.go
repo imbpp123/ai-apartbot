@@ -1,9 +1,13 @@
 package app
 
 import (
+	"net/http"
+
 	"apartbot/internal/adapters/covivio"
+	"apartbot/internal/adapters/deutschewohnen"
 	"apartbot/internal/adapters/inberlinwohnen"
 	"apartbot/internal/adapters/stadtundland"
+	"apartbot/internal/adapters/vonovia"
 	"apartbot/internal/service"
 	"apartbot/internal/websource"
 )
@@ -19,9 +23,12 @@ type webSource struct {
 
 // To add a web source, add its package and one entry here.
 func webSources(config Config) []webSource {
+	vonoviaHTTP := &http.Client{}
 	return []webSource{
 		{key: stadtundland.Name, fetcher: stadtundland.NewClient(), parser: stadtundland.Parser{}, enabled: config.StadtUndLand},
 		{key: covivio.Name, fetcher: covivio.NewClient(), parser: covivio.Parser{}, enabled: config.Covivio},
+		{key: vonovia.Name, fetcher: vonovia.NewClient(vonoviaHTTP), parser: vonovia.NewParser(), enabled: config.Vonovia},
+		{key: deutschewohnen.Name, fetcher: deutschewohnen.NewClient(vonoviaHTTP), parser: deutschewohnen.NewParser(), enabled: config.DeutscheWohnen},
 		{key: inberlinwohnen.Name, fetcher: inberlinwohnen.NewClient(), parser: inberlinwohnen.Parser{}, enabled: config.InBerlinWohnen},
 	}
 }
