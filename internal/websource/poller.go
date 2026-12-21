@@ -20,6 +20,7 @@ const (
 	jitter        = 30 * time.Second
 	maxBackoff    = 4 * interval
 	alertInterval = time.Hour
+	pipelineRetry = time.Minute
 )
 
 type Fetcher interface {
@@ -134,11 +135,28 @@ func (p *Poller) check(ctx context.Context) (err error) {
 
 	slog.Info("web source checked", "component", "websource", "source", p.source, "offers", len(keys), "saved", saved)
 
-	if err := p.pipeline.Process(ctx, p.source, domain.WebOfferAccountID, p.source); err != nil {
-		return domain.NewSourceError("pipeline", err)
-	}
+	return p.process(ctx, now)
+}
 
-	return nil
+// process runs the pipeline. Saved offers are sent only while they are fresh,
+// so a failed run is retried every minute within that window instead of
+// waiting for the next check.
+func (p *Poller) process(ctx context.Context, savedAt time.Time) error {
+	for {
+		err := p.pipeline.Process(ctx, p.source, domain.WebOfferAccountID, p.source)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+
+		if p.now().Add(pipelineRetry).Sub(savedAt) >= domain.SourceMessageMaxAge {
+			return domain.NewSourceError("pipeline", err)
+		}
+
+		slog.Warn("web source pipeline failed; will retry", "component", "websource", "source", p.source, "reason", "pipeline")
+		if err := p.wait(ctx, pipelineRetry); err != nil {
+			return err
+		}
+	}
 }
 
 // uniqueOffers returns all keys and the offers with a payload, each key once.

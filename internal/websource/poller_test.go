@@ -79,12 +79,18 @@ func (s *storeFake) PruneExpired(context.Context, int64, string, time.Time) erro
 }
 
 type pipelineFake struct {
-	calls []string
-	err   error
+	calls    []string
+	err      error
+	failures int
 }
 
 func (p *pipelineFake) Process(_ context.Context, parser string, _ int64, source string) error {
 	p.calls = append(p.calls, parser+"/"+source)
+	if p.failures > 0 {
+		p.failures--
+		return errors.New("database busy")
+	}
+
 	return p.err
 }
 
@@ -265,7 +271,6 @@ func TestPollerFailureKinds(t *testing.T) {
 		{"unknown", &fetcherFake{results: []fetchResult{{err: errors.New("secret detail")}}}, &storeFake{}, &pipelineFake{}, "reason=internal"},
 		{"missing key", &fetcherFake{results: []fetchResult{{offers: []domain.WebOffer{offer("", "{}")}}}}, &storeFake{keys: map[string]bool{}}, &pipelineFake{}, "reason=missing_key"},
 		{"store", &fetcherFake{results: []fetchResult{{}}}, &storeFake{err: errors.New("database down")}, &pipelineFake{}, "reason=store"},
-		{"pipeline", &fetcherFake{results: []fetchResult{{}}}, &storeFake{keys: map[string]bool{}}, &pipelineFake{err: errors.New("parse")}, "reason=pipeline"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := recordLogs(t)
@@ -366,5 +371,37 @@ func TestSourceErrorText(t *testing.T) {
 	var sourceErr *domain.SourceError
 	if !errors.As(err, &sourceErr) || sourceErr.Reason != "short_page" || err.Error() != "short_page: short_page" {
 		t.Fatal("wrong source error", err)
+	}
+}
+
+func TestPollerRetriesPipelineWhileOffersAreFresh(t *testing.T) {
+	logs := recordLogs(t)
+	pipeline := &pipelineFake{failures: 2}
+
+	delays := testPoller(t, &fetcherFake{results: []fetchResult{{}}}, &storeFake{keys: map[string]bool{}}, pipeline, 3)
+
+	if !slices.Equal(delays, []time.Duration{time.Minute, time.Minute, 5 * time.Minute}) || len(pipeline.calls) != 3 {
+		t.Fatal("pipeline was not retried within the freshness window", delays, pipeline.calls)
+	}
+
+	if errorsLogged := logs.levels("ERROR"); len(errorsLogged) != 0 {
+		t.Fatal("a recovered pipeline was reported", errorsLogged)
+	}
+}
+
+func TestPollerReportsPipelineThatStaysBroken(t *testing.T) {
+	logs := recordLogs(t)
+	pipeline := &pipelineFake{err: errors.New("parse")}
+
+	delays := testPoller(t, &fetcherFake{results: []fetchResult{{}}}, &storeFake{keys: map[string]bool{}}, pipeline, 5)
+
+	// Runs at 0, 1, 2, 3 and 4 minutes after saving; the offers are fresh for five.
+	want := []time.Duration{time.Minute, time.Minute, time.Minute, time.Minute, 10 * time.Minute}
+	if !slices.Equal(delays, want) || len(pipeline.calls) != 5 {
+		t.Fatal("wrong pipeline retries", delays, len(pipeline.calls))
+	}
+
+	if errorsLogged := logs.levels("ERROR"); len(errorsLogged) != 1 || !strings.Contains(errorsLogged[0], "reason=pipeline") {
+		t.Fatal("broken pipeline not reported", errorsLogged)
 	}
 }
