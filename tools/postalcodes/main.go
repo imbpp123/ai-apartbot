@@ -35,7 +35,7 @@ const (
 
 type featureCollection struct {
 	NumberMatched *int `json:"numberMatched"`
-	Features []struct {
+	Features      []struct {
 		Properties struct {
 			PostalCode string `json:"plz"`
 			Locality   string `json:"ort_name"`
