@@ -94,7 +94,7 @@ func (d *testDatabase) provider(t *testing.T) *goose.Provider {
 }
 
 func TestPostgresMigrationLifecycle(t *testing.T) {
-	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21}
+	versions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22}
 	d := newTestDatabase(t)
 	provider := d.provider(t)
 	results, err := provider.Up(d.ctx)
@@ -135,7 +135,7 @@ func TestPostgresMigrationLifecycle(t *testing.T) {
 		}
 	}
 
-	for _, table := range []string{"users", "filters", "messages", "introductions", "source_messages", "source_cursors", "listings", "listing_parse_results", "listing_notifications", "translations", "source_keys"} {
+	for _, table := range []string{"users", "filters", "messages", "introductions", "source_messages", "source_cursors", "listings", "listing_parse_results", "listing_notifications", "translations", "source_keys", "ai_daily_usage", "ai_user_daily_usage"} {
 		var exists bool
 		if err := d.db.QueryRowContext(d.ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil || exists {
 			t.Fatalf("table %s remains after rollback: %v", table, err)

@@ -21,6 +21,12 @@ type Config struct {
 	MaxToolCalls       int
 	MaxModelRounds     int
 	StadtUndLand       bool
+	// DailyMessageLimit is the number of model turns for one user per day.
+	DailyMessageLimit int
+	// GlobalDailyMessageLimit is the number of model turns for all users per day.
+	GlobalDailyMessageLimit int
+	// AdminTelegramIDs are users without limits. Never log them.
+	AdminTelegramIDs map[string]struct{}
 }
 
 func LoadConfig(getenv func(string) string) (Config, error) {
@@ -37,6 +43,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		MaxToolCalls:       6,
 		MaxModelRounds:     8,
 		StadtUndLand:       true,
+
+		DailyMessageLimit:       20,
+		GlobalDailyMessageLimit: 300,
 	}
 
 	for _, setting := range []struct {
@@ -49,6 +58,8 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		{"OPENAI_MAX_OUTPUT_TOKENS", &config.MaxOutputTokens},
 		{"APARTBOT_MAX_TOOL_CALLS", &config.MaxToolCalls},
 		{"APARTBOT_MAX_MODEL_ROUNDS", &config.MaxModelRounds},
+		{"APARTBOT_DAILY_MESSAGE_LIMIT", &config.DailyMessageLimit},
+		{"APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT", &config.GlobalDailyMessageLimit},
 	} {
 		if raw := strings.TrimSpace(getenv(setting.name)); raw != "" {
 			value, err := strconv.Atoi(raw)
@@ -68,6 +79,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 
 		config.RequestTimeout = value
 	}
+
+	admins, err := parseAdminTelegramIDs(getenv("APARTBOT_ADMIN_TELEGRAM_IDS"))
+	if err != nil {
+		return Config{}, err
+	}
+
+	config.AdminTelegramIDs = admins
 
 	switch raw := strings.TrimSpace(getenv("STADTUNDLAND_ENABLED")); raw {
 	case "", "true":
@@ -124,6 +142,8 @@ func (c Config) validate() error {
 		{"OPENAI_MAX_OUTPUT_TOKENS", c.MaxOutputTokens},
 		{"APARTBOT_MAX_TOOL_CALLS", c.MaxToolCalls},
 		{"APARTBOT_MAX_MODEL_ROUNDS", c.MaxModelRounds},
+		{"APARTBOT_DAILY_MESSAGE_LIMIT", c.DailyMessageLimit},
+		{"APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT", c.GlobalDailyMessageLimit},
 	} {
 		if setting.value < 1 {
 			return fmt.Errorf("%s must be positive", setting.name)
@@ -131,4 +151,29 @@ func (c Config) validate() error {
 	}
 
 	return nil
+}
+
+// parseAdminTelegramIDs reads a comma list of positive integers. Empty items
+// are ignored. The error never contains the value.
+func parseAdminTelegramIDs(raw string) (map[string]struct{}, error) {
+	var ids map[string]struct{}
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+
+		value, err := strconv.ParseInt(item, 10, 64)
+		if err != nil || value < 1 {
+			return nil, fmt.Errorf("APARTBOT_ADMIN_TELEGRAM_IDS must be a comma list of positive integers")
+		}
+
+		if ids == nil {
+			ids = map[string]struct{}{}
+		}
+
+		ids[strconv.FormatInt(value, 10)] = struct{}{}
+	}
+
+	return ids, nil
 }

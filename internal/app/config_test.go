@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -46,8 +47,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 30 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 0, MaxOutputTokens: 4096, MaxToolCalls: 6, MaxModelRounds: 8, StadtUndLand: true,
+		DailyMessageLimit: 20, GlobalDailyMessageLimit: 300,
 	}
-	if config != want {
+	if !reflect.DeepEqual(config, want) {
 		t.Fatal("default configuration does not match")
 	}
 }
@@ -58,6 +60,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
 		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ",
+		"APARTBOT_DAILY_MESSAGE_LIMIT": " 5 ", "APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT": " 50 ", "APARTBOT_ADMIN_TELEGRAM_IDS": " 11, 22 ",
 	}
 	config, err := LoadConfig(func(name string) string { return env[name] })
 	if err != nil {
@@ -70,8 +73,9 @@ func TestLoadConfigOverrides(t *testing.T) {
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
+		DailyMessageLimit: 5, GlobalDailyMessageLimit: 50, AdminTelegramIDs: map[string]struct{}{"11": {}, "22": {}},
 	}
-	if config != want {
+	if !reflect.DeepEqual(config, want) {
 		t.Fatal("environment overrides were not applied")
 	}
 }
@@ -89,6 +93,9 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 		{"OPENAI_MAX_OUTPUT_TOKENS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
 		{"APARTBOT_MAX_TOOL_CALLS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
 		{"APARTBOT_MAX_MODEL_ROUNDS", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
+		{"APARTBOT_DAILY_MESSAGE_LIMIT", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
+		{"APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT", []string{"0", "-1", "bad-value", "1.5", "999999999999999999999"}},
+		{"APARTBOT_ADMIN_TELEGRAM_IDS", []string{"bad-value", "-1", "0", "1,bad-value", "1.5", "999999999999999999999"}},
 	} {
 		for _, value := range setting.values {
 			t.Run(setting.name+"/"+value, func(t *testing.T) {
@@ -98,7 +105,7 @@ func TestLoadConfigInvalidSettings(t *testing.T) {
 					t.Fatal("invalid setting was not reported", err)
 				}
 
-				if config != (Config{}) || strings.Contains(err.Error(), "bad-value") || strings.Contains(err.Error(), "test-key") {
+				if !reflect.DeepEqual(config, Config{}) || strings.Contains(err.Error(), "bad-value") || strings.Contains(err.Error(), "test-key") {
 					t.Fatal("failed configuration exposed its values")
 				}
 			})
@@ -166,6 +173,26 @@ func TestStadtUndLandSetting(t *testing.T) {
 			"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", "STADTUNDLAND_ENABLED": raw}
 		if _, err := LoadConfig(func(name string) string { return env[name] }); err == nil || !strings.Contains(err.Error(), "STADTUNDLAND_ENABLED") {
 			t.Fatalf("%q accepted: %v", raw, err)
+		}
+	}
+}
+
+func TestAdminTelegramIDs(t *testing.T) {
+	for raw, want := range map[string]map[string]struct{}{
+		"":         nil,
+		" , ":      nil,
+		"1,,2":     {"1": {}, "2": {}},
+		" 7 , 7 ,": {"7": {}},
+	} {
+		got, err := parseAdminTelegramIDs(raw)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q: got %v, %v", raw, got, err)
+		}
+	}
+
+	for _, raw := range []string{"abc", "-1", "1;2", "1 2"} {
+		if _, err := parseAdminTelegramIDs(raw); err == nil || strings.Contains(err.Error(), raw) {
+			t.Fatalf("%q: bad admin list accepted or exposed: %v", raw, err)
 		}
 	}
 }
