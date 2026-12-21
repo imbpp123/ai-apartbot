@@ -26,7 +26,7 @@ type userService interface {
 }
 
 type Dialogue interface {
-	Handle(context.Context, string) error
+	Handle(context.Context, string, string) error
 	Introduce(context.Context, string) error
 	ConfirmationPrompt(context.Context) (string, error)
 }
@@ -293,7 +293,7 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 		return
 	}
 
-	if err := worker.dialogue.Handle(ctx, command); err != nil {
+	if err := worker.dialogue.Handle(ctx, command, message.From.LanguageCode); err != nil {
 		if errors.Is(err, bot.ErrorForbidden) {
 			worker.blocked = true
 			worker.dialogue = nil

@@ -77,10 +77,10 @@ func TestDialogueFactoryIsolatesUsersAndFreshPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Handle(t.Context(), "ready"); err != nil {
+	if err := first.Handle(t.Context(), "ready", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.Handle(t.Context(), "yes"); err != nil {
+	if err := second.Handle(t.Context(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := filters.ReadActive(t.Context(), secondID); !errors.Is(err, domain.ErrFilterNotFound) {
@@ -90,13 +90,13 @@ func TestDialogueFactoryIsolatesUsersAndFreshPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := resumed.Handle(t.Context(), "yes"); err != nil {
+	if err := resumed.Handle(t.Context(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := filters.ReadActive(t.Context(), firstID); !errors.Is(err, domain.ErrFilterNotFound) {
 		t.Fatal("new session restored old permission", err)
 	}
-	if err := first.Handle(t.Context(), "yes"); err != nil {
+	if err := first.Handle(t.Context(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := filters.ReadActive(t.Context(), firstID); err != nil {
@@ -164,13 +164,13 @@ func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := dialogue.Handle(t.Context(), "ready"); err != nil {
+	if err := dialogue.Handle(t.Context(), "ready", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(output.texts) == 0 || !strings.Contains(output.texts[0], "Pièces") {
 		t.Fatal(output.texts)
 	}
-	if err := dialogue.Handle(t.Context(), "yes"); err != nil {
+	if err := dialogue.Handle(t.Context(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 	active, err := store.ReadActive(t.Context(), id)

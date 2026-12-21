@@ -185,3 +185,30 @@ func TestSafeFailureReasonIsExported(t *testing.T) {
 		t.Fatal("unsafe values were exported", err)
 	}
 }
+
+func TestDailyLimitLogsReachSentryWithoutUserID(t *testing.T) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	transport := &testTransport{}
+	stop, err := setup(testConfig(), transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	slog.Warn("daily message limit reached", "user_id", "private-user")
+	slog.Error("global daily message limit reached")
+	stop()
+	if len(transport.logs) != 2 || transport.logs[0].Body != "daily message limit reached" || transport.logs[1].Body != "global daily message limit reached" {
+		t.Fatal("limit logs were not exported with their text", transport.logs)
+	}
+
+	if len(transport.events) != 1 || transport.events[0].Message != "global daily message limit reached" {
+		t.Fatal("global limit did not create one Sentry event", transport.events)
+	}
+
+	payload, err := json.Marshal(transport.logs)
+	if err != nil || bytes.Contains(payload, []byte("private-user")) || bytes.Contains(payload, []byte("user_id")) {
+		t.Fatal("user ID was exported", err)
+	}
+}
