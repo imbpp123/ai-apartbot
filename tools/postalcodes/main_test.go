@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildTable(t *testing.T) {
@@ -74,30 +77,81 @@ func TestRunNeedsInput(t *testing.T) {
 	}
 }
 
-func TestDownloadPages(t *testing.T) {
+func pageServer(t *testing.T, pageSize, total int) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("STARTINDEX") == "0" {
-			_, _ = w.Write([]byte(`{"features":[{"properties":{"plz":"10115","ort_name":"Mitte"}}]}`))
-			return
+		start, _ := strconv.Atoi(r.URL.Query().Get("STARTINDEX"))
+		var features []string
+		for i := start; i < min(start+pageSize, total); i++ {
+			features = append(features, `{"properties":{"plz":"10115","ort_name":"Mitte"}}`)
 		}
 
-		_, _ = w.Write([]byte(`{"features":[]}`))
+		_, _ = fmt.Fprintf(w, `{"numberMatched":%d,"features":[%s]}`, total, strings.Join(features, ","))
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
 
+func TestDownloadPagesByReturnedCount(t *testing.T) {
+	// The server returns 3 addresses a page although 50,000 were asked for.
+	server := pageServer(t, 3, 7)
 	dir := t.TempDir()
-	if err := downloadPages(context.Background(), server.Client(), server.URL, dir, &bytes.Buffer{}); err != nil {
+	stale := filepath.Join(dir, "page-0099999.json")
+	if err := os.WriteFile(stale, []byte(`{"features":[{"properties":{"plz":"10115","ort_name":"Wedding"}}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil || len(files) != 1 {
+	day := time.Date(2026, time.December, 21, 12, 0, 0, 0, time.UTC)
+	if err := downloadPages(context.Background(), server.Client(), server.URL, dir, day, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := filepath.Glob(filepath.Join(dir, "page-*.json"))
+	if err != nil || len(files) != 3 || slices.Contains(files, stale) {
 		t.Fatal("unexpected pages", files, err)
 	}
 
 	data, err := readFiles(files)
-	if err != nil || data["10115"]["Mitte"] != 1 {
-		t.Fatal("downloaded page is not readable", data, err)
+	if err != nil || data["10115"]["Mitte"] != 7 || data["10115"]["Wedding"] != 0 {
+		t.Fatal("pages lost addresses or kept stale data", data, err)
+	}
+
+	out := filepath.Join(dir, "table.go")
+	if err := run(append([]string{"-out", out}, files...), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := os.ReadFile(out)
+	if err != nil || !strings.Contains(string(source), "Data date: 2026-12-21") {
+		t.Fatal("download date not used", string(source), err)
+	}
+}
+
+func TestDownloadFailsWhenAddressesAreMissing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("STARTINDEX") == "0" {
+			_, _ = w.Write([]byte(`{"numberMatched":5,"features":[{"properties":{"plz":"10115","ort_name":"Mitte"}}]}`))
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"numberMatched":5,"features":[]}`))
+	}))
+	defer server.Close()
+
+	if err := downloadPages(context.Background(), server.Client(), server.URL, t.TempDir(), time.Now(), &bytes.Buffer{}); err == nil {
+		t.Fatal("incomplete download accepted")
+	}
+}
+
+func TestRunNeedsDate(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "page.json")
+	if err := os.WriteFile(input, []byte(`{"features":[{"properties":{"plz":"10115","ort_name":"Mitte"}}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run([]string{"-out", filepath.Join(dir, "table.go"), input}, &bytes.Buffer{}); err == nil {
+		t.Fatal("table without data date written")
 	}
 }
 
@@ -107,7 +161,7 @@ func TestDownloadFailsOnHTTPError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if err := downloadPages(context.Background(), server.Client(), server.URL, t.TempDir(), &bytes.Buffer{}); err == nil {
+	if err := downloadPages(context.Background(), server.Client(), server.URL, t.TempDir(), time.Now(), &bytes.Buffer{}); err == nil {
 		t.Fatal("HTTP error accepted")
 	}
 }

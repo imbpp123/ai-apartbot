@@ -2,7 +2,7 @@
 // package from the "Adressen Berlin" data set of Geoportal Berlin.
 //
 //	go run ./tools/postalcodes -download DIR
-//	go run ./tools/postalcodes -date YYYY-MM-DD DIR/*.json
+//	go run ./tools/postalcodes DIR/*.json
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"apartbot/internal/domain"
@@ -27,11 +28,13 @@ import (
 const (
 	serviceURL = "https://gdi.berlin.de/services/wfs/adressen_berlin"
 	pageSize   = 50000
+	dateFile   = "date.txt"
 	minCode    = 10115
 	maxCode    = 14199
 )
 
 type featureCollection struct {
+	NumberMatched *int `json:"numberMatched"`
 	Features []struct {
 		Properties struct {
 			PostalCode string `json:"plz"`
@@ -53,14 +56,14 @@ func run(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("postalcodes", flag.ContinueOnError)
 	download := flags.String("download", "", "download the data set as JSON pages into this directory")
 	out := flags.String("out", "internal/domain/postal_localities_gen.go", "generated Go file")
-	date := flags.String("date", time.Now().Format(time.DateOnly), "date of the data set")
+	date := flags.String("date", "", "date of the data set; default: the download date saved with the pages")
 	minShare := flags.Float64("min-share", 0.01, "smallest share of a postal code's addresses that an Ortsteil needs")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 
 	if *download != "" {
-		return downloadPages(context.Background(), http.DefaultClient, serviceURL, *download, output)
+		return downloadPages(context.Background(), http.DefaultClient, serviceURL, *download, time.Now(), output)
 	}
 
 	if flags.NArg() == 0 {
@@ -70,6 +73,15 @@ func run(args []string, output io.Writer) error {
 	data, err := readFiles(flags.Args())
 	if err != nil {
 		return err
+	}
+
+	if *date == "" {
+		saved, err := os.ReadFile(filepath.Join(filepath.Dir(flags.Arg(0)), dateFile))
+		if err != nil {
+			return errors.New("no download date found; give -date")
+		}
+
+		*date = strings.TrimSpace(string(saved))
 	}
 
 	table, err := buildTable(data, *minShare)
@@ -90,12 +102,25 @@ func run(args []string, output io.Writer) error {
 	return err
 }
 
-func downloadPages(ctx context.Context, client *http.Client, baseURL, dir string, output io.Writer) error {
+func downloadPages(ctx context.Context, client *http.Client, baseURL, dir string, now time.Time, output io.Writer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 
-	for start := 0; ; start += pageSize {
+	old, err := filepath.Glob(filepath.Join(dir, "page-*.json"))
+	if err != nil {
+		return err
+	}
+
+	for _, path := range old {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+
+	matched := -1
+	start := 0
+	for {
 		url := baseURL + "?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=adressen_berlin:adressen_berlin" +
 			"&PROPERTYNAME=plz,ort_name&OUTPUTFORMAT=application/json&SORTBY=adressid" +
 			"&COUNT=" + strconv.Itoa(pageSize) + "&STARTINDEX=" + strconv.Itoa(start)
@@ -109,8 +134,12 @@ func downloadPages(ctx context.Context, client *http.Client, baseURL, dir string
 			return fmt.Errorf("page %d: %w", start, err)
 		}
 
+		if matched < 0 && page.NumberMatched != nil {
+			matched = *page.NumberMatched
+		}
+
 		if len(page.Features) == 0 {
-			return nil
+			break
 		}
 
 		path := filepath.Join(dir, fmt.Sprintf("page-%07d.json", start))
@@ -121,7 +150,15 @@ func downloadPages(ctx context.Context, client *http.Client, baseURL, dir string
 		if _, err := fmt.Fprintf(output, "%s: %d addresses\n", path, len(page.Features)); err != nil {
 			return err
 		}
+
+		start += len(page.Features)
 	}
+
+	if matched >= 0 && start != matched {
+		return fmt.Errorf("downloaded %d addresses, the service has %d", start, matched)
+	}
+
+	return os.WriteFile(filepath.Join(dir, dateFile), []byte(now.Format(time.DateOnly)+"\n"), 0o644)
 }
 
 func get(ctx context.Context, client *http.Client, url string) ([]byte, error) {

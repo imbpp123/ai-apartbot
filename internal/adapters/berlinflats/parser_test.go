@@ -249,3 +249,18 @@ func TestUnknownMessagesStillNeedReview(t *testing.T) {
 		}
 	}
 }
+
+func TestParserUsesPostalCodeWithoutOrtsteil(t *testing.T) {
+	for address, want := range map[string]string{
+		"Sonnenallee 1, 12045":                     "Neukölln",
+		"Kastanienallee 1, 10435":                  "Mitte,Prenzlauer Berg",
+		"Kastanienallee 1, Prenzlauer Berg, 10435": "Prenzlauer Berg",
+		"Musterweg 1, 99999":                       "",
+	} {
+		text := "Long term: 2 rooms for €950 flat offering at " + address + ", Berlin. https://www.immobilienscout24.de/expose/123"
+		listing, err := (Parser{}).Parse(domain.SourceMessage{Text: text})
+		if err != nil || strings.Join(listing.Localities, ",") != want {
+			t.Errorf("%s: got %v, want %s, error %v", address, listing.Localities, want, err)
+		}
+	}
+}
