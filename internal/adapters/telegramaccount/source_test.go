@@ -1,9 +1,12 @@
 package telegramaccount
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
@@ -394,4 +397,57 @@ func (s *sourceAPIStub) MessagesCheckChatInvite(context.Context, string) (tg.Cha
 
 func (a *multipleSourceAPI) MessagesCheckChatInvite(context.Context, string) (tg.ChatInviteClass, error) {
 	return nil, nil
+}
+
+func TestFailureReason(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"telegram rpc", tgerr.New(401, "AUTH_KEY_UNREGISTERED"), "AUTH_KEY_UNREGISTERED"},
+		{"wrapped rpc", fmt.Errorf("history: %w", tgerr.New(400, "CHANNEL_PRIVATE")), "CHANNEL_PRIVATE"},
+		{"timeout", fmt.Errorf("history: %w", context.DeadlineExceeded), "timeout"},
+		{"other", errors.New("database password=secret"), "internal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := failureReason(tc.err); got != tc.want {
+				t.Fatalf("failureReason() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSourceFailuresAlertOnceAndReset(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	reader := testReader(&sourceAPIStub{}, &sourceStoreStub{})
+	failure := tgerr.New(401, "AUTH_KEY_UNREGISTERED")
+	for range alertAfterFailures + 5 {
+		reader.recordFailure(failure)
+	}
+
+	if got := strings.Count(output.String(), "level=ERROR"); got != 1 {
+		t.Fatalf("got %d error alerts, want 1", got)
+	}
+
+	if !strings.Contains(output.String(), "reason=AUTH_KEY_UNREGISTERED") {
+		t.Fatal("failure reason was not logged", output.String())
+	}
+
+	reader.recordSuccess()
+	if reader.failures != 0 || !strings.Contains(output.String(), "source sync recovered") {
+		t.Fatal("success did not reset the failure count")
+	}
+
+	for range alertAfterFailures {
+		reader.recordFailure(failure)
+	}
+
+	if got := strings.Count(output.String(), "level=ERROR"); got != 2 {
+		t.Fatalf("got %d error alerts after a new failure series, want 2", got)
+	}
 }

@@ -151,3 +151,37 @@ func TestConcurrentLogsFlushAtShutdown(t *testing.T) {
 		t.Fatalf("shutdown exported %d logs, want 20", len(transport.logs))
 	}
 }
+
+func TestSafeFailureReasonIsExported(t *testing.T) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	transport := &testTransport{}
+	stop, err := setup(testConfig(), transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	slog.Warn("source sync failed; will retry", "reason", "AUTH_KEY_UNREGISTERED", "source", "user:42")
+	slog.Error("source sync keeps failing", "reason", "AUTH_KEY_UNREGISTERED")
+	slog.Warn("source sync failed; will retry", "reason", "password=private-secret")
+	stop()
+
+	if len(transport.logs) != 3 || len(transport.events) != 1 {
+		t.Fatalf("got %d logs and %d events, want 3 and 1", len(transport.logs), len(transport.events))
+	}
+
+	if transport.logs[0].Attributes["reason"].AsString() != "AUTH_KEY_UNREGISTERED" {
+		t.Fatal("safe reason was not exported", transport.logs[0].Attributes)
+	}
+
+	event := transport.events[0]
+	if event.Message != "source sync keeps failing" || event.Tags["reason"] != "AUTH_KEY_UNREGISTERED" {
+		t.Fatal("alert event lost its message or reason", event.Message, event.Tags)
+	}
+
+	payload, err := json.Marshal(transport.logs)
+	if err != nil || bytes.Contains(payload, []byte("private-secret")) || bytes.Contains(payload, []byte("user:42")) {
+		t.Fatal("unsafe values were exported", err)
+	}
+}
