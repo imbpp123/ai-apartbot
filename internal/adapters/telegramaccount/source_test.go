@@ -426,8 +426,12 @@ func TestSourceFailuresAlertOnceAndReset(t *testing.T) {
 
 	reader := testReader(&sourceAPIStub{}, &sourceStoreStub{})
 	failure := tgerr.New(401, "AUTH_KEY_UNREGISTERED")
-	for range alertAfterFailures + 5 {
+	for range 10 {
 		reader.recordFailure(failure)
+	}
+
+	if got := strings.Count(output.String(), "level=WARN"); got != 2 {
+		t.Fatalf("got %d warnings, want 2", got)
 	}
 
 	if got := strings.Count(output.String(), "level=ERROR"); got != 1 {
@@ -439,15 +443,55 @@ func TestSourceFailuresAlertOnceAndReset(t *testing.T) {
 	}
 
 	reader.recordSuccess()
-	if reader.failures != 0 || !strings.Contains(output.String(), "source sync recovered") {
-		t.Fatal("success did not reset the failure count")
+	if reader.failures != 0 || !strings.Contains(output.String(), "source sync recovered") || !strings.Contains(output.String(), "failures=10") {
+		t.Fatal("success did not reset the failure count", output.String())
 	}
 
-	for range alertAfterFailures {
+	for range 3 {
 		reader.recordFailure(failure)
+	}
+
+	if got := strings.Count(output.String(), "level=WARN"); got != 4 {
+		t.Fatalf("got %d warnings after a new failure series, want 4", got)
 	}
 
 	if got := strings.Count(output.String(), "level=ERROR"); got != 2 {
 		t.Fatalf("got %d error alerts after a new failure series, want 2", got)
+	}
+}
+
+func TestSourceRetryDelay(t *testing.T) {
+	reader := testReader(&sourceAPIStub{}, &sourceStoreStub{})
+	reader.interval = 15 * time.Second
+	for failures, want := range map[int]time.Duration{
+		0:    15 * time.Second,
+		1:    15 * time.Second,
+		2:    30 * time.Second,
+		3:    time.Minute,
+		4:    2 * time.Minute,
+		5:    2 * time.Minute,
+		1000: 2 * time.Minute,
+	} {
+		reader.failures = failures
+		if got := reader.retryDelay(); got != want {
+			t.Fatalf("retryDelay() with %d failures = %s, want %s", failures, got, want)
+		}
+	}
+}
+
+func TestSourceReaderWaitsLongerAfterFailures(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	store := &sourceStoreStub{fail: "read", err: errors.New("database down")}
+	reader := testReader(&sourceAPIStub{}, store)
+	reader.interval = 20 * time.Millisecond
+	if err := reader.run(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("reader did not stop", err)
+	}
+
+	// Cycles run at 0, 20 and 60 ms. The next one would run at 140 ms.
+	if got := len(store.pruned); got != 3 {
+		t.Fatalf("got %d sync cycles, want 3", got)
 	}
 }
