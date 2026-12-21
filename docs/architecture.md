@@ -29,6 +29,7 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/websource` | Shared poller for web sources: interval, backoff, alerts, seen offers |
 | `internal/adapters/stadtundland` | Client and parser for the Stadt und Land search API |
 | `internal/adapters/covivio` | Client and parser for the Covivio object search |
+| `internal/adapters/inberlinwohnen` | Client and parser for the inberlinwohnen.de flat finder |
 | `internal/observability` | Sentry setup and data cleaning |
 
 Rules:
@@ -100,6 +101,12 @@ So the first check sends all current offers and later checks only new ones.
 A restart does not send offers again. A key that the source has not shown for
 one month is deleted. An offer without a payload only marks its key as seen.
 
+A fetcher may return only part of the list. The poller marks only the returned
+keys as seen and leaves the others alone. The inberlinwohnen.de client uses this:
+it reads all pages on its first check and then once an hour, and only the first
+three pages (the newest 30 flats) otherwise. It decides this itself; the poller
+does not know about pages.
+
 After a failed check the next one waits 10, then 20 minutes. The first failure
 of a series and then one failure per hour go to Sentry with a short reason such
 as `timeout`, `http_503` or `short_page`. A good check after failures is logged
@@ -108,7 +115,8 @@ as recovery.
 To add a source: create `internal/adapters/<source>` with a `Fetcher` and a
 `service.ListingParser`, add one entry to `webSources` in
 [internal/app/web_sources.go](../internal/app/web_sources.go), and its display
-name to `domain.SourceName`.
+name to `domain.SourceName`. Notifications call `domain.ListingSourceName`,
+which adds the company for inberlinwohnen.de flats.
 
 Listings get their localities from the address: an Ortsteil named in it wins,
 otherwise the postal code table (see [development](development.md#postal-code-table)).
