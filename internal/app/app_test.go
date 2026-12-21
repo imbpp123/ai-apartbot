@@ -70,9 +70,9 @@ func TestApplicationRequestSettings(t *testing.T) {
 		calls    int
 		want     string
 	}{
-		{"no retries", 0, 1, 1, "OpenAI request failed"},
+		{"no retries", 0, 1, 1, "temporarily unavailable"},
 		{"retry success", 2, 2, 3, "Answer"},
-		{"retry limit", 2, 3, 3, "OpenAI request failed"},
+		{"retry limit", 2, 3, 3, "temporarily unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("OPENAI_API_KEY", "unused-key")

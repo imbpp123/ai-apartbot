@@ -304,7 +304,7 @@ func TestChatErrorsKeepChangesAndHistory(t *testing.T) {
 	m := &scriptedModel{failAt: 2, replies: []ModelReply{toolReply("1", "save_filter", `{"price":{"max":900}}`), {Text: "Recovered"}}}
 	r, _, history, ui := runChat(t, []string{"set price", "retry"}, m, 6, 8)
 
-	if readEditable(t, r, testUserID).Price == nil || !ui.contains("request failed") || !ui.contains("Recovered") || len(readHistory(t, history, testUserID)) != 3 {
+	if readEditable(t, r, testUserID).Price == nil || !ui.contains("temporarily unavailable") || !ui.contains("Recovered") || len(readHistory(t, history, testUserID)) != 3 {
 		t.Fatal(ui.output, readHistory(t, history, testUserID))
 	}
 

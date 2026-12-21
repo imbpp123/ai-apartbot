@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -299,5 +300,25 @@ func TestIntroductionRejectsFailedOrToolResponse(t *testing.T) {
 		if err == nil || text != "" || strings.Contains(err.Error(), "private transport failure") {
 			t.Fatal("invalid introduction was accepted or error leaked", text, err)
 		}
+	}
+}
+
+func TestFailureReason(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"api code", &openai.Error{Code: "expired_secret_key", StatusCode: 401}, "expired_secret_key"},
+		{"wrapped api code", fmt.Errorf("request: %w", &openai.Error{Code: "insufficient_quota", StatusCode: 429}), "insufficient_quota"},
+		{"status only", &openai.Error{StatusCode: 503}, "http_503"},
+		{"timeout", fmt.Errorf("request: %w", context.DeadlineExceeded), "timeout"},
+		{"other", errors.New("dial tcp: private details"), "network"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := failureReason(tc.err); got != tc.want {
+				t.Fatalf("failureReason() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

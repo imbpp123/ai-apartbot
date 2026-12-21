@@ -69,6 +69,10 @@ again. The first two failures log a warning. The third failure in a row (about
 Sentry this creates an issue, so you can set an alert for it. Later failures
 log nothing until `source sync recovered`.
 
+If an OpenAI request fails, the bot logs the error `OpenAI request failed` with
+the OpenAI error code as `reason`, for example `expired_secret_key` or
+`insufficient_quota`. The user sees "Wohnzilla is temporarily unavailable".
+
 When `SENTRY_DSN` is set, the bot sends errors, panics and INFO+ logs to Sentry.
 Before sending, it removes user data, chat IDs, raw error texts and local
 variables. Only known event names, code locations and the short `reason` are sent.

@@ -11,6 +11,9 @@ import (
 	"apartbot/internal/domain"
 )
 
+// unavailableText is shown when the model cannot answer. The cause is in the logs.
+const unavailableText = "Wohnzilla is temporarily unavailable. Please try again later."
+
 type ChatSession struct {
 	userID       uuid.UUID
 	model        Model
@@ -83,7 +86,7 @@ func (s *ChatSession) modelTurn(ctx context.Context) error {
 	for range s.maxRounds {
 		reply, err := s.model.Respond(ctx, history, technical)
 		if err != nil {
-			return s.output.Write(ctx, "OpenAI request failed. Please try again.")
+			return s.output.Write(ctx, unavailableText)
 		}
 
 		if len(reply.Calls) == 0 {

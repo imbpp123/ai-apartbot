@@ -3,7 +3,9 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/openai/openai-go/v3"
@@ -103,6 +105,10 @@ func (m *ModelClient) respond(ctx context.Context, history []domain.Message, tec
 	}
 	response, err := m.client.Responses.New(ctx, params)
 	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("OpenAI request failed", "component", "openai", "reason", failureReason(err))
+		}
+
 		return service.ModelReply{}, fmt.Errorf("OpenAI request failed; please try again")
 	}
 
@@ -230,4 +236,23 @@ func (i outputItem) texts() ([]string, bool) {
 	}
 
 	return texts, true
+}
+
+// failureReason returns a short error class without private data,
+// for example the OpenAI error code expired_secret_key or insufficient_quota.
+func failureReason(err error) string {
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) {
+		if apiErr.Code != "" {
+			return apiErr.Code
+		}
+
+		return fmt.Sprintf("http_%d", apiErr.StatusCode)
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+
+	return "network"
 }
