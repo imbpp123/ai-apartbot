@@ -6,16 +6,12 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"apartbot/internal/domain"
 )
 
 const listingURL = "https://www.stadtundland.de/wohnungssuche/"
-
-var thousandsPattern = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{3})+$`)
 
 type offer struct {
 	Address struct {
@@ -71,17 +67,17 @@ func parse(payload []byte) (domain.Listing, error) {
 		return domain.Listing{}, parseError("missing_id", "offer has no number")
 	}
 
-	rooms, err := number(item.Details.Rooms)
+	rooms, err := domain.ParseGermanNumber(item.Details.Rooms)
 	if err != nil || rooms <= 0 {
 		return domain.Listing{}, parseError("invalid_rooms", "offer has no valid room count")
 	}
 
-	price, err := number(item.Costs.TotalRent)
+	price, err := domain.ParseGermanNumber(item.Costs.TotalRent)
 	if err != nil || price < 0 {
 		return domain.Listing{}, parseError("invalid_price", "offer has no valid total rent")
 	}
 
-	area, err := number(item.Details.LivingSpace)
+	area, err := domain.ParseGermanNumber(item.Details.LivingSpace)
 	if err != nil || area <= 0 {
 		return domain.Listing{}, parseError("invalid_area", "offer has no valid living space")
 	}
@@ -100,24 +96,6 @@ func parse(payload []byte) (domain.Listing, error) {
 	}
 
 	return listing, nil
-}
-
-// number reads "1.725,35", "980,00", "3.00", "56.29" and "1.239".
-func number(text string) (float64, error) {
-	text = strings.TrimSpace(text)
-	switch {
-	case strings.Contains(text, ","):
-		text = strings.ReplaceAll(strings.ReplaceAll(text, ".", ""), ",", ".")
-	case thousandsPattern.MatchString(text):
-		text = strings.ReplaceAll(text, ".", "")
-	}
-
-	value, err := strconv.ParseFloat(text, 64)
-	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, strconv.ErrSyntax
-	}
-
-	return value, nil
 }
 
 func parseError(code, reason string) error {

@@ -170,13 +170,19 @@ func TestPostgresFilterSaves(t *testing.T) {
 
 	call := db.calls[0]
 	want := []any{testUserID.String(), "editable", stringPtr("short"), intPtr(1), intPtr(3), (*int)(nil), intPtr(900), []string{"Mitte", "Pankow"}, intPtr(20), (*int)(nil), "en", (*float64)(nil)}
-	if !reflect.DeepEqual(call.args, want) || call.ctx != t.Context() || !slices.Equal(f.Location, []string{"Pankow", "Mitte", "Pankow"}) {
+	if !reflect.DeepEqual(call.args[:len(want)], want) || call.ctx != t.Context() || !slices.Equal(f.Location, []string{"Pankow", "Mitte", "Pankow"}) {
 		t.Fatal("filter values or input isolation changed", call.args)
 	}
 
 	want = []any{testUserID.String(), "active", (*string)(nil), (*int)(nil), (*int)(nil), (*int)(nil), (*int)(nil), []string(nil), (*int)(nil), (*int)(nil), "en", (*float64)(nil)}
-	if !reflect.DeepEqual(db.calls[1].args, want) || db.calls[1].ctx != t.Context() {
+	if !reflect.DeepEqual(db.calls[1].args[:len(want)], want) || db.calls[1].ctx != t.Context() {
 		t.Fatal("empty filter was not saved as nullable values")
+	}
+
+	for _, call := range db.calls {
+		if id, err := uuid.Parse(call.args[len(want)].(string)); err != nil || id.Version() != 4 {
+			t.Fatal("filter has no generated ID", call.args)
+		}
 	}
 }
 

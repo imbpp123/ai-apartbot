@@ -30,7 +30,7 @@ func NewPostgresConversationRepository(db conversationDatabase) *PostgresConvers
 // Append saves a message and deletes messages of all users older than one month.
 func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUID, m domain.Message) error {
 	_, err := r.db.Exec(ctx, `WITH expired AS (DELETE FROM messages WHERE created_at < now() - interval '1 month')
-		INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))`, id.String(), string(m.Role), m.Content, nullableID(m.ID))
+		INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, $4)`, id.String(), string(m.Role), m.Content, newID(m.ID))
 	if err != nil {
 		return fmt.Errorf("append message: %w", err)
 	}

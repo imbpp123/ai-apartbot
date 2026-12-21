@@ -77,14 +77,14 @@ func (r *PostgresFilterRepository) save(ctx context.Context, id uuid.UUID, state
 
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO filters (id, user_id, state, rental_period, rooms_min, rooms_max, price_min, price_max, location, space_min, space_max, notification_language, rooms_exact)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		VALUES ($13, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (user_id, state) DO UPDATE SET
 		    rental_period = EXCLUDED.rental_period,
 		    rooms_min = EXCLUDED.rooms_min, rooms_max = EXCLUDED.rooms_max, rooms_exact = EXCLUDED.rooms_exact,
 		    price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
 		    location = EXCLUDED.location,
 		    space_min = EXCLUDED.space_min, space_max = EXCLUDED.space_max, notification_language = EXCLUDED.notification_language`,
-		id.String(), state, f.RentalPeriod, rooms.Min, rooms.Max, price.Min, price.Max, f.Location, space.Min, space.Max, notificationLanguage(f.NotificationLanguage), rooms.Exact)
+		id.String(), state, f.RentalPeriod, rooms.Min, rooms.Max, price.Min, price.Max, f.Location, space.Min, space.Max, notificationLanguage(f.NotificationLanguage), rooms.Exact, uuid.NewString())
 	if err != nil {
 		return fmt.Errorf("save %s filter: %w", state, err)
 	}
