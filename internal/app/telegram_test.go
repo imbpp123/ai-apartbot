@@ -180,22 +180,26 @@ func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
 }
 
 func TestWebSourcePollersFollowConfig(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
+	for _, tc := range []struct {
+		stadtUndLand, covivio bool
+		want                  int
+	}{
+		{true, true, 2},
+		{true, false, 1},
+		{false, true, 1},
+		{false, false, 0},
+	} {
 		config := testConfig(t)
-		config.StadtUndLand = enabled
+		config.StadtUndLand = tc.stadtUndLand
+		config.Covivio = tc.covivio
 		application, err := newApplication(config, stores{users: &telegramUsersStub{}, filters: &filterStoreStub{}, conversation: &conversationStoreStub{},
 			webSources: repository.NewPostgresWebSourceRepository(nil)}, bytes.NewReader(nil))
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		want := 0
-		if enabled {
-			want = 1
-		}
-
-		if len(application.web) != want {
-			t.Fatalf("enabled %v: %d pollers", enabled, len(application.web))
+		if len(application.web) != tc.want {
+			t.Fatalf("%+v: %d pollers", tc, len(application.web))
 		}
 	}
 }
