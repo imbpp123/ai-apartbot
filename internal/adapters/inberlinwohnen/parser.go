@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"apartbot/internal/domain"
@@ -17,10 +16,7 @@ import (
 // writes, so both sources give the same URL for the same flat.
 const stadtUndLandURL = "https://www.stadtundland.de/wohnungssuche/"
 
-var (
-	thousandsPattern  = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{3})+$`)
-	postalCodePattern = regexp.MustCompile(`^[0-9]{5}$`)
-)
+var postalCodePattern = regexp.MustCompile(`^[0-9]{5}$`)
 
 // Parser builds a listing from one flat that the client stored.
 type Parser struct{}
@@ -134,20 +130,7 @@ func listingURL(link string) (string, bool) {
 
 // number reads German numbers such as "1.784,15 €", "30,22 m²" and "1,0".
 func number(text, unit string) (float64, error) {
-	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), unit))
-	switch {
-	case strings.Contains(text, ","):
-		text = strings.ReplaceAll(strings.ReplaceAll(text, ".", ""), ",", ".")
-	case thousandsPattern.MatchString(text):
-		text = strings.ReplaceAll(text, ".", "")
-	}
-
-	value, err := strconv.ParseFloat(text, 64)
-	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, strconv.ErrSyntax
-	}
-
-	return value, nil
+	return domain.ParseGermanNumber(strings.TrimSuffix(strings.TrimSpace(text), unit))
 }
 
 func parseError(code, reason string) error {

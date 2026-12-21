@@ -154,7 +154,7 @@
               ]
             }
           ],
-          "description": "Integer bounds: min is inclusive, max is exclusive; min must be less than max. At least one bound is required. Replaces the whole range; null removes it.",
+          "description": "Monthly rent in whole euros. Both bounds are inclusive; min must be less than max. Up to 1500 means {\"max\":1500}, below 1500 means {\"max\":1499}. At least one bound is required. Replaces the whole range; null removes it.",
           "properties": {
             "max": {
               "minimum": 0,

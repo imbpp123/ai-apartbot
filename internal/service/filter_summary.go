@@ -13,34 +13,35 @@ type FilterSummary struct {
 	catalog  TextCatalog
 }
 
-func (s FilterSummary) formatRange(r *domain.IntRange) string {
-	if s.catalog != nil {
-		c := s.catalog
-		if r == nil {
-			return c["unrestricted"]
-		}
-		if r.Min == nil {
-			return strings.ReplaceAll(c["maximum"], "{max}", fmt.Sprint(*r.Max))
-		}
-		if r.Max == nil {
-			return strings.ReplaceAll(c["minimum"], "{min}", fmt.Sprint(*r.Min))
-		}
-		return strings.NewReplacer("{min}", fmt.Sprint(*r.Min), "{max}", fmt.Sprint(*r.Max)).Replace(c["range"])
+// formatRooms describes a room range. Its maximum is not included.
+func (s FilterSummary) formatRooms(r *domain.IntRange) string {
+	return s.formatRange(r, "maximum", "range")
+}
+
+// formatPrice describes a price range. Its maximum is included.
+func (s FilterSummary) formatPrice(r *domain.IntRange) string {
+	return s.formatRange(r, "priceMaximum", "priceRange")
+}
+
+func (s FilterSummary) formatRange(r *domain.IntRange, maximumKey, rangeKey string) string {
+	catalog := s.catalog
+	if catalog == nil {
+		catalog = builtInCatalog(s.language)
 	}
-	text := activationText(s).messages()
+
 	if r == nil {
-		return text.unrestricted
+		return catalog["unrestricted"]
 	}
 
 	if r.Min == nil {
-		return fmt.Sprintf("%s %d", text.maximum, *r.Max)
+		return strings.ReplaceAll(catalog[maximumKey], "{max}", strconv.Itoa(*r.Max))
 	}
 
 	if r.Max == nil {
-		return fmt.Sprintf("%s %d", text.minimum, *r.Min)
+		return strings.ReplaceAll(catalog["minimum"], "{min}", strconv.Itoa(*r.Min))
 	}
 
-	return fmt.Sprintf(text.interval, *r.Min, *r.Max)
+	return strings.NewReplacer("{min}", strconv.Itoa(*r.Min), "{max}", strconv.Itoa(*r.Max)).Replace(catalog[rangeKey])
 }
 
 func (s FilterSummary) Format(f domain.ApartmentFilter) string {
@@ -61,10 +62,10 @@ func (s FilterSummary) Format(f domain.ApartmentFilter) string {
 	if f.Rooms != nil && f.Rooms.Exact != nil {
 		rooms = strconv.FormatFloat(*f.Rooms.Exact, 'f', -1, 64)
 	} else {
-		rooms = s.formatRange(f.Rooms.Bounds())
+		rooms = s.formatRooms(f.Rooms.Bounds())
 	}
 
-	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", messages.period, period, messages.rooms, rooms, messages.price, s.formatRange(f.Price), messages.location, location)
+	text := fmt.Sprintf("%s: %s\n%s: %s\n%s: %s\n%s: %s", messages.period, period, messages.rooms, rooms, messages.price, s.formatPrice(f.Price), messages.location, location)
 	if f.Equal(domain.ApartmentFilter{}) {
 		text += "\n" + messages.allMessages
 	}

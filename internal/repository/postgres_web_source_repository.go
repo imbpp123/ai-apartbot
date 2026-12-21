@@ -93,8 +93,8 @@ func (r *PostgresWebSourceRepository) SaveOffers(ctx context.Context, accountID 
 
 		cursor++
 		_, err = tx.Exec(ctx, `INSERT INTO source_messages (id, account_id, source, message_id, sent_at, text, payload, external_key)
-			VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7::jsonb, $8)`,
-			nullableID(message.ID), accountID, source, cursor, message.SentAt, message.Text, string(message.Payload), message.ExternalKey)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+			newID(message.ID), accountID, source, cursor, message.SentAt, message.Text, string(message.Payload), message.ExternalKey)
 		if err != nil {
 			return 0, fmt.Errorf("save offer: %w", err)
 		}

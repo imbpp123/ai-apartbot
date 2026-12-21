@@ -88,3 +88,7 @@ func TestTelegramUserRegistrationFailures(t *testing.T) {
 		}
 	}
 }
+
+func (*telegramStoreStub) UnblockTelegram(context.Context, string) error {
+	return nil
+}

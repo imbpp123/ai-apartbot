@@ -162,14 +162,8 @@ func TestNumbers(t *testing.T) {
 		}
 	}
 
-	for text, want := range map[string]float64{"1.203,19": 1203.19, "980,00": 980, "15.071,00": 15071} {
-		if got, err := germanNumber(text); err != nil || got != want {
-			t.Errorf("German %q: got %v, %v", text, got, err)
-		}
-	}
-
 	for _, text := range []string{"", "abc", "NaN", "Inf", "1,2,3"} {
-		if _, err := germanNumber(text); err == nil {
+		if _, err := decimal(text); err == nil {
 			t.Errorf("%q accepted", text)
 		}
 	}

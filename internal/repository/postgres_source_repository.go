@@ -38,8 +38,8 @@ func (r *PostgresSourceRepository) ReadCursor(ctx context.Context, accountID int
 }
 
 func (r *PostgresSourceRepository) SaveCursor(ctx context.Context, cursor domain.SourceCursor) error {
-	_, err := r.db.Exec(ctx, `INSERT INTO source_cursors (account_id, source, message_id, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))
-		ON CONFLICT (account_id, source) DO UPDATE SET message_id = GREATEST(source_cursors.message_id, EXCLUDED.message_id)`, cursor.AccountID, cursor.Source, cursor.MessageID, nullableID(cursor.ID))
+	_, err := r.db.Exec(ctx, `INSERT INTO source_cursors (account_id, source, message_id, id) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (account_id, source) DO UPDATE SET message_id = GREATEST(source_cursors.message_id, EXCLUDED.message_id)`, cursor.AccountID, cursor.Source, cursor.MessageID, newID(cursor.ID))
 	if err != nil {
 		return fmt.Errorf("save source cursor: %w", err)
 	}
@@ -48,8 +48,8 @@ func (r *PostgresSourceRepository) SaveCursor(ctx context.Context, cursor domain
 
 func (r *PostgresSourceRepository) SaveMessage(ctx context.Context, message domain.SourceMessage) error {
 	_, err := r.db.Exec(ctx, `INSERT INTO source_messages (account_id, source, message_id, sent_at, text, payload, id)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, COALESCE($7::uuid, gen_random_uuid())) ON CONFLICT (account_id, source, message_id) DO NOTHING`,
-		message.AccountID, message.Source, message.MessageID, message.SentAt, message.Text, string(message.Payload), nullableID(message.ID))
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7) ON CONFLICT (account_id, source, message_id) DO NOTHING`,
+		message.AccountID, message.Source, message.MessageID, message.SentAt, message.Text, string(message.Payload), newID(message.ID))
 	if err != nil {
 		return fmt.Errorf("save source message: %w", err)
 	}

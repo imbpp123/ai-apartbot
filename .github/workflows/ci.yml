@@ -41,6 +41,8 @@ jobs:
         with:
           version: v2.14.0
           args: --timeout=5m
+      - name: Check known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Build binaries
         run: make build
       - name: Check binary entry points

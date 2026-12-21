@@ -21,17 +21,17 @@ func TestPostgresSourceQueries(t *testing.T) {
 	if id, err := repo.ReadCursor(t.Context(), 7, "user:42"); err != nil || id.MessageID != 17 || id.ID != testUserID {
 		t.Fatal("wrong source cursor", id, err)
 	}
-	if err := repo.SaveCursor(t.Context(), domain.SourceCursor{AccountID: 7, Source: "user:42", MessageID: 18}); err != nil {
+	if err := repo.SaveCursor(t.Context(), domain.SourceCursor{ID: testUserID, AccountID: 7, Source: "user:42", MessageID: 18}); err != nil {
 		t.Fatal(err)
 	}
-	message := domain.SourceMessage{AccountID: 7, Source: "user:42", MessageID: 18, SentAt: time.Unix(1700000000, 0).UTC(),
+	message := domain.SourceMessage{ID: testUserID, AccountID: 7, Source: "user:42", MessageID: 18, SentAt: time.Unix(1700000000, 0).UTC(),
 		Text: "Hello'; DROP TABLE source_messages; --", Payload: []byte(`{"Message":"Hello"}`)}
 	if err := repo.SaveMessage(t.Context(), message); err != nil {
 		t.Fatal(err)
 	}
 	for i, want := range [][]any{
-		{int64(7), "user:42"}, {int64(7), "user:42", 18, nil},
-		{int64(7), "user:42", 18, message.SentAt, message.Text, string(message.Payload), nil},
+		{int64(7), "user:42"}, {int64(7), "user:42", 18, testUserID.String()},
+		{int64(7), "user:42", 18, message.SentAt, message.Text, string(message.Payload), testUserID.String()},
 	} {
 		call := db.calls[i]
 		if call.ctx != t.Context() || !reflect.DeepEqual(call.args, want) || strings.Contains(call.query, message.Text) {

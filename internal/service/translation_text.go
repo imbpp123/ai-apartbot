@@ -44,13 +44,19 @@ func builtInCatalog(language string) TextCatalog {
 		"failed":       a.failed,
 
 		"minimum": a.minimum + " {min}", "maximum": a.maximum + " {max}",
-		"range":       strings.Replace(strings.Replace(a.interval, "%d", "{min}", 1), "%d", "{max}", 1),
-		"prompt":      strings.NewReplacer("["+a.yes+"/"+a.no, "[{yes}/{no}").Replace(a.prompt),
-		"openListing": n.listing,
-		"openMap":     n.mapLabel,
+		"range":        rangeText(a.interval),
+		"priceMaximum": a.priceMaximum + " {max}",
+		"priceRange":   rangeText(a.priceInterval),
+		"prompt":       strings.NewReplacer("["+a.yes+"/"+a.no, "[{yes}/{no}").Replace(a.prompt),
+		"openListing":  n.listing,
+		"openMap":      n.mapLabel,
 	}
 	c["userLimit"], c["globalLimit"] = limitTexts(language)
 	return c
+}
+
+func rangeText(format string) string {
+	return strings.Replace(strings.Replace(format, "%d", "{min}", 1), "%d", "{max}", 1)
 }
 
 type notificationLabels struct {

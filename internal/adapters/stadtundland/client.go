@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -120,7 +119,7 @@ func (c *Client) page(ctx context.Context, offset int) (searchPage, error) {
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return searchPage{}, networkError(ctx, err)
+		return searchPage{}, domain.NewNetworkError(ctx, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -130,7 +129,7 @@ func (c *Client) page(ctx context.Context, offset int) (searchPage, error) {
 
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBody))
 	if err != nil {
-		return searchPage{}, networkError(ctx, err)
+		return searchPage{}, domain.NewNetworkError(ctx, err)
 	}
 
 	var page searchPage
@@ -143,17 +142,4 @@ func (c *Client) page(ctx context.Context, offset int) (searchPage, error) {
 	}
 
 	return page, nil
-}
-
-func networkError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	var timeout net.Error
-	if errors.As(err, &timeout) && timeout.Timeout() {
-		return domain.NewSourceError("timeout", err)
-	}
-
-	return domain.NewSourceError("network", err)
 }

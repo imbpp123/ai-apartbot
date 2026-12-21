@@ -73,7 +73,7 @@ func parse(payload []byte) (domain.Listing, error) {
 		return domain.Listing{}, parseError("invalid_rooms", "object has no valid room count")
 	}
 
-	price, err := germanNumber(item.WarmRent)
+	price, err := domain.ParseGermanNumber(item.WarmRent)
 	if err != nil || price <= 0 {
 		return domain.Listing{}, parseError("invalid_price", "object has no valid warm rent")
 	}
@@ -116,12 +116,6 @@ func decimal(text string) (float64, error) {
 	}
 
 	return value, nil
-}
-
-// germanNumber reads numbers such as "1.203,19" and "980,00".
-func germanNumber(text string) (float64, error) {
-	text = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(text), ".", ""), ",", ".")
-	return decimal(text)
 }
 
 func parseError(code, reason string) error {

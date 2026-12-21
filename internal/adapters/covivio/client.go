@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -96,7 +95,7 @@ func (c *Client) objects(ctx context.Context) ([]json.RawMessage, error) {
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return nil, networkError(ctx, err)
+		return nil, domain.NewNetworkError(ctx, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -106,7 +105,7 @@ func (c *Client) objects(ctx context.Context) ([]json.RawMessage, error) {
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody))
 	if err != nil {
-		return nil, networkError(ctx, err)
+		return nil, domain.NewNetworkError(ctx, err)
 	}
 
 	var outer answer
@@ -138,17 +137,4 @@ func objectID(raw json.RawMessage) (string, bool) {
 	}
 
 	return strconv.FormatUint(id, 10), true
-}
-
-func networkError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	var timeout net.Error
-	if errors.As(err, &timeout) && timeout.Timeout() {
-		return domain.NewSourceError("timeout", err)
-	}
-
-	return domain.NewSourceError("network", err)
 }

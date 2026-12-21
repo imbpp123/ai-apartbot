@@ -12,6 +12,7 @@ type activationMessages struct {
 	unrestricted, allBerlin        string
 	longTerm, shortTerm            string
 	minimum, maximum, interval     string
+	priceMaximum, priceInterval    string
 	allMessages, prompt            string
 	yes, no                        string
 	activated, declined, failed    string
@@ -25,6 +26,7 @@ func (t activationText) builtinMessages() activationMessages {
 			unrestricted: "без ограничений", allBerlin: "весь Берлин",
 			longTerm: "долгосрочная, без мебели", shortTerm: "краткосрочная, с мебелью",
 			minimum: "от (включительно)", maximum: "меньше", interval: "от %d включительно до %d исключительно",
+			priceMaximum: "до (включительно)", priceInterval: "от %d до %d включительно",
 			allMessages: "Вы будете получать все входящие объявления.",
 			prompt:      "Активировать этот фильтр? [да/нет, или введите изменения]: ",
 			yes:         "да", no: "нет",
@@ -36,6 +38,7 @@ func (t activationText) builtinMessages() activationMessages {
 			unrestricted: "keine Einschränkungen", allBerlin: "ganz Berlin",
 			longTerm: "langfristig, unmöbliert", shortTerm: "kurzfristig, möbliert",
 			minimum: "ab (einschließlich)", maximum: "weniger als", interval: "ab %d einschließlich, unter %d",
+			priceMaximum: "bis (einschließlich)", priceInterval: "von %d bis %d einschließlich",
 			allMessages: "Sie erhalten alle neuen Wohnungsangebote.",
 			prompt:      "Diesen Filter aktivieren? [ja/nein, oder Änderungen eingeben]: ",
 			yes:         "ja", no: "nein",
@@ -47,6 +50,7 @@ func (t activationText) builtinMessages() activationMessages {
 			unrestricted: "no restrictions", allBerlin: "all of Berlin",
 			longTerm: "long-term (unfurnished)", shortTerm: "short-term (furnished)",
 			minimum: "from (inclusive)", maximum: "less than", interval: "from %d inclusive to %d exclusive",
+			priceMaximum: "up to (inclusive)", priceInterval: "from %d to %d inclusive",
 			allMessages: "You will receive all incoming messages.",
 			prompt:      "Activate this filter? [yes/no, or type changes]: ",
 			yes:         "yes", no: "no",

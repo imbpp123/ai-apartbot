@@ -1,6 +1,10 @@
 package domain
 
-import "errors"
+import (
+	"context"
+	"errors"
+	"net"
+)
 
 // WebOfferAccountID is the source account ID of all web sources.
 const WebOfferAccountID int64 = 0
@@ -26,6 +30,20 @@ func NewSourceError(reason string, err error) error {
 	}
 
 	return &SourceError{Reason: reason, Err: err}
+}
+
+// NewNetworkError describes a failed request. It keeps the error of a cancelled context.
+func NewNetworkError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return NewSourceError("timeout", err)
+	}
+
+	return NewSourceError("network", err)
 }
 
 func (e *SourceError) Error() string {

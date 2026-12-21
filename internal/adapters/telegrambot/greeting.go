@@ -10,7 +10,7 @@ import (
 func (r *Runtime) introduce(ctx context.Context, worker *chatWorker, telegramID int64, language string) bool {
 	if err := worker.dialogue.Introduce(ctx, language); err != nil {
 		if errors.Is(err, bot.ErrorForbidden) {
-			worker.blocked = true
+			worker.block()
 			worker.dialogue = nil
 			return false
 		}
