@@ -11,6 +11,9 @@ import (
 	"apartbot/internal/domain"
 )
 
+// historyLimit is the number of last messages that the model sees.
+const historyLimit = 30
+
 type conversationDatabase interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -24,8 +27,10 @@ func NewPostgresConversationRepository(db conversationDatabase) *PostgresConvers
 	return &PostgresConversationRepository{db: db}
 }
 
+// Append saves a message and deletes messages of all users older than one month.
 func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUID, m domain.Message) error {
-	_, err := r.db.Exec(ctx, `INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))`, id.String(), string(m.Role), m.Content, nullableID(m.ID))
+	_, err := r.db.Exec(ctx, `WITH expired AS (DELETE FROM messages WHERE created_at < now() - interval '1 month')
+		INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))`, id.String(), string(m.Role), m.Content, nullableID(m.ID))
 	if err != nil {
 		return fmt.Errorf("append message: %w", err)
 	}
@@ -34,7 +39,9 @@ func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUI
 }
 
 func (r *PostgresConversationRepository) Read(ctx context.Context, id uuid.UUID) ([]domain.Message, error) {
-	rows, err := r.db.Query(ctx, `SELECT id, role, content FROM messages WHERE user_id = $1 ORDER BY sequence`, id.String())
+	rows, err := r.db.Query(ctx, `SELECT id, role, content FROM (
+			SELECT id, role, content, sequence FROM messages WHERE user_id = $1 ORDER BY sequence DESC LIMIT $2
+		) recent ORDER BY sequence`, id.String(), historyLimit)
 	if err != nil {
 		return nil, fmt.Errorf("read conversation: %w", err)
 	}

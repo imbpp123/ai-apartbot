@@ -33,4 +33,5 @@ type Output interface {
 type TelegramUserStore interface {
 	GetByTelegramID(context.Context, string) (domain.User, error)
 	RegisterTelegram(context.Context, domain.User) (domain.User, error)
+	UnblockTelegram(context.Context, string) error
 }

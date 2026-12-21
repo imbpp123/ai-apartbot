@@ -6,6 +6,9 @@ answers only text messages.
 The first message registers you and the bot introduces itself. `/start` opens
 the dialogue again. It does not delete your filter.
 
+The bot uses the last 30 messages of the dialogue and deletes messages older
+than one month. Your filter stays.
+
 ## Filters
 
 A filter can have these conditions. All of them are optional.
@@ -14,7 +17,7 @@ A filter can have these conditions. All of them are optional.
 | --- | --- |
 | Rental type | `long` (long-term, unfurnished) or `short` (short-term, furnished) |
 | Rooms | "2 rooms" means exactly 2. "From 2 rooms" means 2 or more |
-| Price | Monthly price in whole euros, for example "up to 1500 euros" |
+| Price | Monthly price in whole euros. "Up to 1500 euros" includes 1500 |
 | Locality | Berlin Ortsteile, for example Prenzlauer Berg, Wedding or Friedenau |
 
 Some rules:
@@ -124,7 +127,8 @@ The bot sends each listing to a user only once. A notification is valid for five
 minutes. If sending fails, the bot tries again after 2 and 10 seconds. In rare
 cases, for example after a crash, a user can get the same notification twice.
 
-If a user blocks the bot, the bot stops sending. `/start` turns it on again.
+If a user blocks the bot, the bot stops sending. Any new message to
+the bot turns it on again.
 
 ## Acceptance channel
 

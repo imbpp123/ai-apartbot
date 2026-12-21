@@ -131,9 +131,9 @@ func TestChatRoomIntervalActivation(t *testing.T) {
 	for _, tc := range []struct {
 		language, request, answer, summary string
 	}{
-		{"ru", "от 2 до 3 комнат в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nЧасти районов: Pankow"},
-		{"en", "2 to 3 rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: from 2 inclusive to 3 exclusive\nPrice (€/month): less than 2000\nLocalities: Pankow"},
-		{"de", "2 bis unter 3 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nOrtsteile: Pankow"},
+		{"ru", "от 2 до 3 комнат в Панкове на долгий срок до 2000, готово", "да", "Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): до (включительно) 2000\nЧасти районов: Pankow"},
+		{"en", "2 to 3 rooms in Pankow, long term, up to 2000, ready", "yes", "Rental period: long-term (unfurnished)\nRooms: from 2 inclusive to 3 exclusive\nPrice (€/month): up to (inclusive) 2000\nLocalities: Pankow"},
+		{"de", "2 bis unter 3 Zimmer in Pankow, langfristig, bis 2000, fertig", "ja", "Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): bis (einschließlich) 2000\nOrtsteile: Pankow"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			model := &scriptedModel{replies: []ModelReply{

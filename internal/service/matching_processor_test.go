@@ -79,7 +79,7 @@ func TestMatchingProcessorSkipsNonMatches(t *testing.T) {
 			p, store := matchingFixture(now)
 			switch mode {
 			case "mismatch":
-				store.subscriptions[0].Filter.Price = &domain.IntRange{Max: intPtr(1200)}
+				store.subscriptions[0].Filter.Price = &domain.IntRange{Max: intPtr(1199)}
 			case "unknown locality":
 				store.listings[0].Listing.Localities = nil
 				store.subscriptions[0].Filter.Location = []string{"Mitte"}

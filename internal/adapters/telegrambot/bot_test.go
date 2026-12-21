@@ -94,6 +94,7 @@ type usersStub struct {
 	mu            sync.Mutex
 	users         map[int64]domain.User
 	registrations int
+	unblocks      int
 	lookupErr     error
 	registerErr   error
 	err           error
@@ -130,6 +131,14 @@ func (u *usersStub) Get(_ context.Context, id int64) (domain.User, error) {
 	}
 
 	return u.users[id], nil
+}
+
+func (u *usersStub) Unblock(context.Context, int64) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.unblocks++
+
+	return u.err
 }
 
 type dialogueStub struct {
@@ -266,7 +275,7 @@ func TestProcessErrorsArePrivate(t *testing.T) {
 
 func TestForbiddenAndFailedPrompt(t *testing.T) {
 	for _, failure := range []error{bot.ErrorForbidden, errors.New("network failed")} {
-		r, client, _, _ := newRuntime(t, 1, 1)
+		r, client, users, _ := newRuntime(t, 1, 1)
 		client.errors = []error{failure}
 		worker := &chatWorker{dialogue: &dialogueStub{prompt: "Confirm?", handle: func(context.Context, string) error { return nil }}}
 		r.process(t.Context(), worker, privateUpdate(1, 42, "ready").Message)
@@ -282,6 +291,15 @@ func TestForbiddenAndFailedPrompt(t *testing.T) {
 			r.process(t.Context(), worker, privateUpdate(3, 42, "/start").Message)
 			if worker.blocked || worker.dialogue == nil {
 				t.Fatal("new start did not restore delivery")
+			}
+
+			worker.block()
+			later := privateUpdate(4, 42, "I am back").Message
+			later.Date = int(worker.blockedAt) + 1
+			unblocks := users.unblocks
+			r.process(t.Context(), worker, later)
+			if worker.blocked || users.unblocks != unblocks+1 || !strings.Contains(client.texts(), "Reply: I am back") {
+				t.Fatal("new message did not restore delivery", client.texts())
 			}
 		}
 	}

@@ -67,7 +67,7 @@ func TestMatchingPipelinePersistence(t *testing.T) {
 	filter := domain.ApartmentFilter{Rooms: &domain.RoomFilter{Exact: new(2.5)}, Location: []string{"Mitte", "Friedenau"}, NotificationLanguage: "ru"}
 	user := saveMatchingSubscription(t, db, "42", "active", filter)
 	saveMatchingSubscription(t, db, "43", "active", domain.ApartmentFilter{})
-	saveMatchingSubscription(t, db, "44", "active", domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(1200)}})
+	saveMatchingSubscription(t, db, "44", "active", domain.ApartmentFilter{Price: &domain.IntRange{Max: intPtr(1199)}})
 	saveMatchingSubscription(t, db, "45", "active", domain.ApartmentFilter{Space: &domain.IntRange{Min: intPtr(1)}})
 	saveMatchingSubscription(t, db, "46", "editable", domain.ApartmentFilter{})
 	saveMatchingSubscription(t, db, "47", "active", domain.ApartmentFilter{Rooms: &domain.RoomFilter{Min: intPtr(2), Max: intPtr(2)}})

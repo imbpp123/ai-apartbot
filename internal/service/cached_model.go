@@ -55,12 +55,13 @@ func (m *CachedModel) Introduce(ctx context.Context, language string) (string, e
 }
 
 func (m *CachedModel) introduce(ctx context.Context, language string) (string, error) {
-	language = strings.ToLower(strings.TrimSpace(language))
-	if language == "" {
-		language = "en"
-	}
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+
+	language, err := NormalizeLanguage(language)
+	if err != nil {
+		language = "en"
 	}
 
 	m.mu.Lock()

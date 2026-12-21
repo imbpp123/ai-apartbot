@@ -41,3 +41,8 @@ func (s *TelegramUserService) Get(ctx context.Context, telegramID int64) (domain
 
 	return s.store.GetByTelegramID(ctx, strconv.FormatInt(telegramID, 10))
 }
+
+// Unblock allows notifications again after a user who blocked the bot writes to it.
+func (s *TelegramUserService) Unblock(ctx context.Context, telegramID int64) error {
+	return s.store.UnblockTelegram(ctx, strconv.FormatInt(telegramID, 10))
+}

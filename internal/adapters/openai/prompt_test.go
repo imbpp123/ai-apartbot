@@ -30,6 +30,7 @@ func TestEmbeddedPromptRoomRequirements(t *testing.T) {
 		`"2 комнаты" and "ровно 2 комнаты" mean rooms={"exact":2}`,
 		`"2,5 комнаты" means rooms={"exact":2.5}`,
 		`Save it directly without asking for bounds`,
+		`Both price bounds are inclusive: "до 1500" and "up to 1500" mean price={"max":1500}`,
 	} {
 		if !strings.Contains(defaultPrompt, rule) {
 			t.Fatalf("embedded prompt is missing a room rule: %s", rule)
@@ -45,5 +46,8 @@ func TestPromptsDisableAreaFiltering(t *testing.T) {
 	}
 	if !strings.Contains(introductionPrompt, "Do not mention apartment area or size") || strings.Contains(introductionPrompt, "rooms, size") {
 		t.Fatal("introduction still asks for area")
+	}
+	if strings.Contains(introductionPrompt, "not implemented") {
+		t.Fatal("introduction denies notifications")
 	}
 }

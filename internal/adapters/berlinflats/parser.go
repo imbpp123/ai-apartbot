@@ -15,7 +15,6 @@ var (
 	messagePattern = regexp.MustCompile(`^(?:💲|\$)?\s*(?P<period>Long|Short) term(?: (?P<exchange>Tauschwohnung))?: (?P<rooms>[0-9]+(?:[.,][0-9]+)?) rooms? for €\s*(?P<price>[0-9]+) flat offering at (?P<address>.+), Berlin\.?(?: (?P<paywall>This offer is only for paywall accounts))?\s+(?P<url>https://\S+)$`)
 	listingPath    = regexp.MustCompile(`^/expose/([1-9][0-9]*)/?$`)
 	livingPath     = regexp.MustCompile(`^/angebot/mieten/[a-z0-9-]+/([1-9][0-9]*)/?$`)
-	roomsPattern   = regexp.MustCompile(`\b([0-9]+(?:[.,][0-9]+)?)\s+Zimmer\b`)
 	areaPattern    = regexp.MustCompile(`\b([0-9]+(?:[.,][0-9]+)?)\s*(?:qm\b|m²)`)
 	controlPattern = regexp.MustCompile(`^(?:Rental period: (?:any|long term|short term)|Rooms: (?:any|(?:from|to) [0-9]+(?:[.,][0-9]+)?(?: to [0-9]+(?:[.,][0-9]+)?)?)|Living space: (?:any|(?:from|to) [0-9]+(?:[.,][0-9]+)? ?m²)|Advanced filters: Tauschwohnung: (?:included|excluded))$`)
 )
@@ -23,7 +22,7 @@ var (
 type Parser struct{}
 
 func (Parser) Version() string {
-	return "6"
+	return "7"
 }
 
 func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
@@ -57,7 +56,7 @@ func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
 	if err != nil {
 		return domain.Listing{}, err
 	}
-	area, err := previewDetails(message.Payload, link, rooms)
+	area, err := previewArea(message.Payload, link)
 	if err != nil {
 		return domain.Listing{}, err
 	}
@@ -70,7 +69,9 @@ func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
 	return listing, listing.Validate()
 }
 
-func previewDetails(payload []byte, expectedURL string, rooms float64) (*float64, error) {
+// previewArea returns no area when the link preview has no single clear value.
+// The area is optional, so a strange preview must not hide a good listing.
+func previewArea(payload []byte, expectedURL string) (*float64, error) {
 	if len(payload) == 0 {
 		return nil, nil
 	}
@@ -93,25 +94,18 @@ func previewDetails(payload []byte, expectedURL string, rooms float64) (*float64
 	if err != nil || link != expectedURL {
 		return nil, nil
 	}
-	for _, match := range roomsPattern.FindAllStringSubmatch(page.Description, -1) {
-		value, err := strconv.ParseFloat(strings.ReplaceAll(match[1], ",", "."), 64)
-		if err != nil || value != rooms {
-			return nil, parseError("conflicting_rooms", "message room count differs from the matching listing preview")
-		}
-	}
-	matches := areaPattern.FindAllStringSubmatch(page.Description, -1)
 	var area *float64
-	for _, match := range matches {
+	for _, match := range areaPattern.FindAllStringSubmatch(page.Description, -1) {
 		number := strings.ReplaceAll(match[1], ",", ".")
 		if dot := strings.IndexByte(number, '.'); dot >= 0 && len(number)-dot-1 > 2 {
-			return nil, parseError("invalid_area", "preview area must have at most two decimal places")
+			return nil, nil
 		}
 		value, err := strconv.ParseFloat(number, 64)
 		if err != nil || value <= 0 || value > 99999999.99 {
-			return nil, parseError("invalid_area", "preview area is outside the supported range")
+			return nil, nil
 		}
 		if area != nil && *area != value {
-			return nil, parseError("ambiguous_area", "preview contains different area values")
+			return nil, nil
 		}
 		area = &value
 	}
