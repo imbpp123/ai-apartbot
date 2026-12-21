@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -14,6 +15,9 @@ import (
 
 // unavailableText is shown when the model cannot answer. The cause is in the logs.
 const unavailableText = "Wohnzilla is temporarily unavailable. Please try again later."
+
+// releaseTimeout bounds the release of a limit notice that was not sent.
+const releaseTimeout = 5 * time.Second
 
 type ChatSession struct {
 	userID       uuid.UUID
@@ -121,7 +125,12 @@ func (s *ChatSession) checkLimit(ctx context.Context, language string) (bool, er
 	}
 
 	if err := s.output.Write(ctx, s.noticeCatalog(ctx, language)[key]); err != nil {
-		return false, errors.Join(err, s.limiter.ReleaseNotice(ctx, s.userID))
+		// The send may fail because ctx was canceled, so release with a
+		// context that outlives it.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+		defer cancel()
+
+		return false, errors.Join(err, s.limiter.ReleaseNotice(release, s.userID))
 	}
 
 	return false, nil

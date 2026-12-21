@@ -45,7 +45,11 @@ func (s *usageStoreStub) Reserve(_ context.Context, _ uuid.UUID, day time.Time, 
 	return decision, nil
 }
 
-func (s *usageStoreStub) ReleaseNotice(_ context.Context, _ uuid.UUID, day time.Time) error {
+func (s *usageStoreStub) ReleaseNotice(ctx context.Context, _ uuid.UUID, day time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if s.releaseErr != nil {
 		return s.releaseErr
 	}
@@ -143,6 +147,22 @@ func TestDailyLimitRetriesNoticeAfterFailedSend(t *testing.T) {
 
 	if model.calls != 0 || len(ui.output) != 1 || ui.output[0] != EnglishCatalog()["userLimit"] {
 		t.Fatal("want one notice after the failed send", ui.output)
+	}
+}
+
+func TestDailyLimitReleasesNoticeWhenContextIsCanceled(t *testing.T) {
+	model := &scriptedModel{}
+	store := &usageStoreStub{counters: map[string]domain.UsageCounters{"2026-12-21": {UserTurns: 2}}}
+	session, _, ui := limitedSession(t, model, store, domain.UsageLimits{User: 2, Global: 100}, nil)
+	ui.cancelOnWrite = true
+	ctx, cancel := context.WithCancel(t.Context())
+	ui.cancel = cancel
+	if err := session.Handle(ctx, "three", "en"); err == nil {
+		t.Fatal("canceled notice send was not reported")
+	}
+
+	if store.counters["2026-12-21"].Notified {
+		t.Fatal("notice stays marked as sent after a canceled send")
 	}
 }
 
