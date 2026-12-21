@@ -1,5 +1,5 @@
 # make image reads GO_VERSION from go.mod.
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.5
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS build
 
 WORKDIR /src
