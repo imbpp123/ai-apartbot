@@ -56,7 +56,7 @@ func safeMessage(message string) string {
 	switch message {
 	case "configuration failed", "application startup failed", "application failed",
 		"polling failed; stopping bot", "dialogue failed", "message delivery failed", "Unhandled panic",
-		"source sync keeps failing":
+		"source sync keeps failing", "OpenAI request failed":
 		return message
 	default:
 		return "Application error"
