@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,10 +17,18 @@ import (
 
 const notificationLease = 30 * time.Second
 
+// watchInterval is the pause between two searches for stale notifications.
+const watchInterval = 10 * time.Second
+
+const lossAlertInterval = time.Hour
+
 type NotificationDeliveryStore interface {
 	Claim(context.Context, uuid.UUID, time.Time, time.Time) (domain.NotificationDelivery, error)
 	Prepare(context.Context, domain.NotificationDelivery, time.Time, time.Time, func(domain.DeliveryState) (domain.Notification, error)) (domain.NotificationDelivery, error)
 	Finish(context.Context, domain.NotificationDelivery, domain.DeliveryResult) error
+	// CloseStale ends notifications that can no longer be sent and returns how
+	// many expired and how many used all attempts.
+	CloseStale(context.Context, time.Time) (expired, failed int, err error)
 }
 
 type NotificationSender interface {
@@ -42,6 +51,8 @@ type NotificationDelivery struct {
 	random       io.Reader
 	now          func() time.Time
 	pause        func(context.Context, time.Duration) error
+	mu           sync.Mutex
+	lastAlert    time.Time
 }
 
 func NewNotificationDelivery(store NotificationDeliveryStore, sender NotificationSender, random io.Reader, translations ...*Translations) *NotificationDelivery {
@@ -52,6 +63,7 @@ func NewNotificationDelivery(store NotificationDeliveryStore, sender Notificatio
 	return p
 }
 
+// Run sends notifications one by one. Several Run calls can work in parallel.
 func (p *NotificationDelivery) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		worked, err := p.ProcessOne(ctx)
@@ -69,6 +81,48 @@ func (p *NotificationDelivery) Run(ctx context.Context) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// Watch closes notifications that nobody can send in time and reports them.
+func (p *NotificationDelivery) Watch(ctx context.Context) error {
+	for ctx.Err() == nil {
+		expired, failed, err := p.store.CloseStale(ctx, p.now())
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("notification delivery failed; will retry", "component", "notification_delivery")
+		}
+
+		p.reportLoss("expired", expired)
+		p.reportLoss("attempts_exhausted", failed)
+
+		if err := p.pause(ctx, watchInterval); err != nil {
+			return err
+		}
+	}
+
+	return ctx.Err()
+}
+
+// reportLoss logs notifications that users will not get. The first loss and
+// then one loss per hour are errors, the others are warnings.
+func (p *NotificationDelivery) reportLoss(reason string, count int) {
+	if count == 0 {
+		return
+	}
+
+	p.mu.Lock()
+	now := p.now()
+	alert := p.lastAlert.IsZero() || now.Sub(p.lastAlert) >= lossAlertInterval
+	if alert {
+		p.lastAlert = now
+	}
+	p.mu.Unlock()
+
+	level := slog.LevelWarn
+	if alert {
+		level = slog.LevelError
+	}
+
+	slog.Log(context.Background(), level, "notifications were not delivered", "component", "notification_delivery", "reason", reason, "count", count)
 }
 
 func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
@@ -136,12 +190,17 @@ func (p *NotificationDelivery) ProcessOne(ctx context.Context) (bool, error) {
 		_ = p.store.Finish(finishCtx, delivery, result)
 		return true, failure
 	}
+	// A user who blocked the bot is normal, so it is not a loss.
+	if result.Status == "expired" || result.Status == "failed" && result.ErrorCode != "forbidden" {
+		p.reportLoss(result.ErrorCode, 1)
+	}
+
 	return true, p.finish(ctx, delivery, result)
 }
 
 func prepareDelivery(state domain.DeliveryState, now time.Time, translations ...*Translations) (domain.Notification, error) {
 	n := state.Delivery.Notification
-	deadline := state.SentAt.Add(domain.SourceMessageMaxAge)
+	deadline := domain.NotificationDeadline(state.SourceAccountID, state.SentAt)
 	if deadline.Before(n.ExpiresAt) {
 		n.ExpiresAt = deadline
 	}
@@ -188,15 +247,12 @@ func deliveryOutcome(delivery domain.NotificationDelivery, now time.Time, messag
 	if errors.Is(err, domain.ErrNotificationExpired) || !now.Before(delivery.ExpiresAt) {
 		return domain.DeliveryResult{Status: "expired", ErrorCode: "expired"}, true
 	}
-	delay := 2 * time.Second
-	if delivery.Attempts >= 2 {
-		delay = 10 * time.Second
-	}
+	delay := retryDelay(delivery.Attempts)
 	code := "temporary"
 	if failure != nil && failure.Code == "rate_limited" {
 		delay, code = max(time.Second, failure.RetryAfter), "rate_limited"
 	}
-	if delivery.Attempts >= 3 {
+	if delivery.Attempts >= domain.MaxDeliveryAttempts {
 		return domain.DeliveryResult{Status: "failed", ErrorCode: code}, true
 	}
 	next := now.Add(delay)
@@ -204,6 +260,21 @@ func deliveryOutcome(delivery domain.NotificationDelivery, now time.Time, messag
 		return domain.DeliveryResult{Status: "expired", ErrorCode: "retry_after_expiry"}, true
 	}
 	return domain.DeliveryResult{Status: "pending", ErrorCode: code, NextAttemptAt: next}, false
+}
+
+// retryDelay returns the wait after the given number of attempts. All waits
+// together cover about five minutes.
+func retryDelay(attempts int) time.Duration {
+	switch {
+	case attempts <= 1:
+		return 2 * time.Second
+	case attempts == 2:
+		return 10 * time.Second
+	case attempts == 3:
+		return 30 * time.Second
+	default:
+		return time.Minute
+	}
 }
 
 func (p *NotificationDelivery) finish(ctx context.Context, delivery domain.NotificationDelivery, result domain.DeliveryResult) error {

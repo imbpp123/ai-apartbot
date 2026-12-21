@@ -128,6 +128,8 @@ func readSubscriptions(ctx context.Context, tx pgx.Tx, after uuid.UUID) ([]domai
 	return subscriptions, nil
 }
 
+// saveNotification queues a notification. A user gets each URL only once, but a
+// notification that was never sent is queued again.
 func saveNotification(ctx context.Context, tx pgx.Tx, notification domain.Notification) error {
 	if notification.ID == uuid.Nil || notification.UserID == uuid.Nil || notification.ListingID == uuid.Nil ||
 		notification.FilterSnapshot.ID == uuid.Nil || notification.Status != "pending" || strings.TrimSpace(notification.Text) == "" ||
@@ -144,7 +146,11 @@ func saveNotification(ctx context.Context, tx pgx.Tx, notification domain.Notifi
 	_, err = tx.Exec(ctx, `INSERT INTO listing_notifications
 		(id, user_id, listing_id, telegram_id, url, filter_snapshot, text, created_at, expires_at, status)
 		SELECT $1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10 WHERE $9::timestamptz >= clock_timestamp()
-		ON CONFLICT (user_id, url) WHERE kind = 'listing' DO NOTHING`, notification.ID, notification.UserID, notification.ListingID,
+		ON CONFLICT (user_id, url) WHERE kind = 'listing' DO UPDATE SET
+		listing_id = EXCLUDED.listing_id, telegram_id = EXCLUDED.telegram_id, filter_snapshot = EXCLUDED.filter_snapshot,
+		text = EXCLUDED.text, created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, status = 'pending',
+		attempts = 0, next_attempt_at = now(), last_error_code = ''
+		WHERE listing_notifications.status IN ('expired', 'failed', 'cancelled')`, notification.ID, notification.UserID, notification.ListingID,
 		notification.TelegramID, notification.URL, snapshot, notification.Text, notification.CreatedAt, notification.ExpiresAt, notification.Status)
 	if err != nil {
 		return fmt.Errorf("save listing notification: %w", err)

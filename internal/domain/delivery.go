@@ -15,6 +15,10 @@ var ErrNotificationExpired = errors.New("notification expired")
 
 var ErrNotificationCancelled = errors.New("notification no longer matches")
 
+// MaxDeliveryAttempts limits how often one notification is sent. A lost answer
+// from Telegram can hide a success, so the number stays small.
+const MaxDeliveryAttempts = 8
+
 type NotificationDelivery struct {
 	Notification
 	ClaimToken     uuid.UUID

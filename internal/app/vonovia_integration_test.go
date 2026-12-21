@@ -108,7 +108,7 @@ func TestVonoviaOffersAreSentOnceAcrossRestarts(t *testing.T) {
 		t.Fatal("wrong notifications", notifications, err)
 	}
 
-	if !strings.Contains(text, "Westfälische") || !strings.HasSuffix(text, "\nVonovia") {
+	if !strings.Contains(text, "Westfälische") || !strings.HasSuffix(text, "\n🏢 Quelle: Vonovia") {
 		t.Fatalf("wrong notification text: %q", text)
 	}
 }

@@ -30,21 +30,20 @@ func (r *PostgresNotificationDelivery) Claim(ctx context.Context, token uuid.UUI
 		return domain.NotificationDelivery{}, fmt.Errorf("invalid delivery claim")
 	}
 	var delivery domain.NotificationDelivery
-	err := r.db.QueryRow(ctx, `WITH closed AS (
-		UPDATE listing_notifications SET status = CASE WHEN expires_at <= $2 THEN 'expired' ELSE 'failed' END,
-		last_error_code = CASE WHEN expires_at <= $2 THEN 'expired' ELSE 'attempts_exhausted' END,
-		claim_token = NULL, lease_until = NULL
-		WHERE (status = 'pending' OR (status = 'sending' AND lease_until <= $2)) AND (expires_at <= $2 OR attempts >= 3)
-	), candidate AS (
-		SELECT id FROM listing_notifications
+	// One user gets one notification at a time, so a long queue of one user
+	// does not hold the workers that serve other users.
+	err := r.db.QueryRow(ctx, `WITH candidate AS (
+		SELECT id FROM listing_notifications waiting
 		WHERE ((status = 'pending' AND next_attempt_at <= $2) OR (status = 'sending' AND lease_until <= $2))
-		AND expires_at > $2 AND attempts < 3
+		AND expires_at > $2 AND attempts < $4
+		AND NOT EXISTS (SELECT 1 FROM listing_notifications busy
+			WHERE busy.user_id = waiting.user_id AND busy.status = 'sending' AND busy.lease_until > $2)
 		ORDER BY expires_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
 	)
 	UPDATE listing_notifications n SET status = 'sending', claim_token = $1, lease_until = $3
 	FROM candidate c WHERE n.id = c.id
 	RETURNING n.id, n.user_id, n.listing_id, n.telegram_id, n.url, n.text, n.created_at, n.expires_at,
-		n.status, n.attempts, n.claim_token, n.lease_until, n.kind`, token, now, until).
+		n.status, n.attempts, n.claim_token, n.lease_until, n.kind`, token, now, until, domain.MaxDeliveryAttempts).
 		Scan(&delivery.ID, &delivery.UserID, &delivery.ListingID, &delivery.TelegramID, &delivery.URL, &delivery.Text,
 			&delivery.CreatedAt, &delivery.ExpiresAt, &delivery.Status, &delivery.Attempts, &delivery.ClaimToken, &delivery.LeaseUntil, &delivery.Kind)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -54,6 +53,28 @@ func (r *PostgresNotificationDelivery) Claim(ctx context.Context, token uuid.UUI
 		return domain.NotificationDelivery{}, fmt.Errorf("claim notification: %w", err)
 	}
 	return delivery, nil
+}
+
+// CloseStale ends notifications that expired or used all attempts and returns
+// how many of each it closed.
+func (r *PostgresNotificationDelivery) CloseStale(ctx context.Context, now time.Time) (int, int, error) {
+	var expired, failed int
+	err := r.db.QueryRow(ctx, `WITH stale AS (
+		SELECT id FROM listing_notifications
+		WHERE (status = 'pending' OR (status = 'sending' AND lease_until <= $1)) AND (expires_at <= $1 OR attempts >= $2)
+		FOR UPDATE SKIP LOCKED
+	), closed AS (
+		UPDATE listing_notifications n SET status = CASE WHEN expires_at <= $1 THEN 'expired' ELSE 'failed' END,
+		last_error_code = CASE WHEN expires_at <= $1 THEN 'expired' ELSE 'attempts_exhausted' END,
+		claim_token = NULL, lease_until = NULL
+		FROM stale WHERE n.id = stale.id RETURNING n.status
+	) SELECT count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'failed') FROM closed`,
+		now, domain.MaxDeliveryAttempts).Scan(&expired, &failed)
+	if err != nil {
+		return 0, 0, fmt.Errorf("close stale notifications: %w", err)
+	}
+
+	return expired, failed, nil
 }
 
 func (r *PostgresNotificationDelivery) Prepare(ctx context.Context, claim domain.NotificationDelivery, now, until time.Time,
@@ -97,7 +118,7 @@ func readDeliveryState(ctx context.Context, tx pgx.Tx, claim domain.Notification
 	err := tx.QueryRow(ctx, `SELECT id, user_id, COALESCE(listing_id, '00000000-0000-0000-0000-000000000000'::uuid), telegram_id, url, text, created_at, expires_at, attempts,
 		kind, COALESCE(source_message_id, '00000000-0000-0000-0000-000000000000'::uuid)
 		FROM listing_notifications WHERE id = $1 AND status = 'sending' AND claim_token = $2 AND lease_until > $3
-		AND attempts < 3 FOR UPDATE`, claim.ID, claim.ClaimToken, now).
+		AND attempts < $4 FOR UPDATE`, claim.ID, claim.ClaimToken, now, domain.MaxDeliveryAttempts).
 		Scan(&d.ID, &d.UserID, &d.ListingID, &d.TelegramID, &d.URL, &d.Text, &d.CreatedAt, &d.ExpiresAt, &d.Attempts, &d.Kind, &d.SourceMessageID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return state, domain.ErrDeliveryLost
@@ -121,11 +142,11 @@ func readDeliveryState(ctx context.Context, tx pgx.Tx, claim domain.Notification
 	if d.ListingID != uuid.Nil {
 		l := &state.Listing
 		err = tx.QueryRow(ctx, `SELECT l.id, l.source_message_id, l.rental_period, l.rooms, l.price_eur, l.address,
-		l.url, l.external_id, l.area, l.paywall, l.exchange_required, l.localities, p.parser, m.sent_at, p.status
+		l.url, l.external_id, l.area, l.paywall, l.exchange_required, l.localities, p.parser, m.sent_at, m.account_id, p.status
 		FROM listings l JOIN source_messages m ON m.id = l.source_message_id
 		JOIN listing_parse_results p ON p.source_message_id = m.id WHERE l.id = $1 FOR SHARE OF l, m, p`, d.ListingID).
 			Scan(&l.ID, &l.SourceMessageID, &l.RentalPeriod, &l.Rooms, &l.PriceEUR, &l.Address, &l.URL, &l.ExternalID,
-				&l.Area, &l.Paywall, &l.ExchangeRequired, &l.Localities, &l.Parser, &state.SentAt, &state.ParseStatus)
+				&l.Area, &l.Paywall, &l.ExchangeRequired, &l.Localities, &l.Parser, &state.SentAt, &state.SourceAccountID, &state.ParseStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return state, domain.ErrNotificationCancelled
 		}
