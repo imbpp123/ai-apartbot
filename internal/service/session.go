@@ -22,6 +22,14 @@ type ChatSession struct {
 	output       Output
 	maxRounds    int
 	activation   activationText
+	limiter      *DailyLimiter
+	catalogs     CatalogSource
+	refused      bool
+}
+
+// CatalogSource gives the text catalog of a language.
+type CatalogSource interface {
+	Ensure(context.Context, string) (TextCatalog, error)
 }
 
 func (s *ChatSession) say(ctx context.Context, text string) error {
@@ -37,22 +45,24 @@ func (s *ChatSession) say(ctx context.Context, text string) error {
 	return s.conversation.Append(ctx, s.userID, message)
 }
 
-func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
+func (s *ChatSession) handleMessage(ctx context.Context, text, language string) error {
 	message := domain.Message{Role: domain.RoleUser, Content: text}
 	if err := message.Validate(); err != nil {
 		return err
 	}
 
-	if err := s.conversation.Append(ctx, s.userID, message); err != nil {
-		return err
-	}
 	s.tools.BeginTurn()
 	approved, recognized := s.activation.confirmation(text)
 	pending, err := s.tools.ConfirmationPending(ctx)
 	if err != nil {
 		return err
 	}
+
 	if pending && recognized {
+		if err := s.conversation.Append(ctx, s.userID, message); err != nil {
+			return err
+		}
+
 		messages := s.activation.messages()
 		if err := s.tools.ConfirmActivation(ctx, approved); err != nil {
 			return s.say(ctx, messages.failed+"Please try again.")
@@ -70,7 +80,62 @@ func (s *ChatSession) handleMessage(ctx context.Context, text string) error {
 		return s.say(ctx, messages.activated)
 	}
 
+	allowed, err := s.checkLimit(ctx, language)
+	if err != nil || !allowed {
+		return err
+	}
+
+	if err := s.conversation.Append(ctx, s.userID, message); err != nil {
+		return err
+	}
+
 	return s.modelTurn(ctx)
+}
+
+// checkLimit counts the message for the daily limit. A refused message is not
+// stored, and the user gets at most one notice per day.
+func (s *ChatSession) checkLimit(ctx context.Context, language string) (bool, error) {
+	if s.limiter == nil {
+		return true, nil
+	}
+
+	decision, err := s.limiter.Check(ctx, s.userID)
+	if err != nil {
+		return false, err
+	}
+
+	if decision.Outcome == domain.UsageAllowed {
+		return true, nil
+	}
+
+	s.refused = true
+	if !decision.Notify {
+		return false, nil
+	}
+
+	key := "globalLimit"
+	if decision.Outcome == domain.UsageUserLimit {
+		key = "userLimit"
+	}
+
+	return false, s.output.Write(ctx, s.noticeCatalog(ctx, language)[key])
+}
+
+// noticeCatalog returns the catalog of the user's language, or English when
+// the language is not valid or its catalog cannot be made.
+func (s *ChatSession) noticeCatalog(ctx context.Context, language string) TextCatalog {
+	language, err := NormalizeLanguage(language)
+	if err != nil || s.catalogs == nil {
+		language = "en"
+	}
+
+	if s.catalogs != nil {
+		if catalog, err := s.catalogs.Ensure(ctx, language); err == nil && catalog["userLimit"] != "" && catalog["globalLimit"] != "" {
+			return catalog
+		}
+	}
+
+	return EnglishCatalog()
 }
 
 func (s *ChatSession) modelTurn(ctx context.Context) error {
@@ -146,7 +211,17 @@ func NewDialogue(model Model, tools *ToolOrchestration, conversation Conversatio
 	return &ChatSession{userID: tools.service.userID, model: model, tools: tools, conversation: conversation, output: output, maxRounds: maxRounds}, nil
 }
 
-func (s *ChatSession) Handle(ctx context.Context, text string) error {
+// Limit makes the session check the daily limit before each model turn.
+// Notices use catalogs; nil catalogs means English.
+func (s *ChatSession) Limit(limiter *DailyLimiter, catalogs CatalogSource) {
+	s.limiter = limiter
+	s.catalogs = catalogs
+}
+
+// Handle answers one user message. Language is the Telegram language code of
+// the message and is used only for limit notices.
+func (s *ChatSession) Handle(ctx context.Context, text, language string) error {
+	s.refused = false
 	text = strings.TrimSpace(text)
 
 	switch {
@@ -155,7 +230,7 @@ func (s *ChatSession) Handle(ctx context.Context, text string) error {
 	case strings.HasPrefix(text, "/"):
 		return s.output.Write(ctx, "Unknown command. Please describe your apartment requirements.")
 	default:
-		return s.handleMessage(ctx, text)
+		return s.handleMessage(ctx, text, language)
 	}
 }
 
@@ -168,7 +243,13 @@ func (s *ChatSession) Introduce(ctx context.Context, language string) error {
 	return s.say(ctx, text)
 }
 
+// ConfirmationPrompt returns the yes/no prompt when a filter waits for
+// confirmation. After a refused message it returns nothing.
 func (s *ChatSession) ConfirmationPrompt(ctx context.Context) (string, error) {
+	if s.refused {
+		return "", nil
+	}
+
 	pending, err := s.tools.ConfirmationPending(ctx)
 	if err != nil || !pending {
 		return "", err

@@ -131,12 +131,13 @@ func (u *usersStub) Get(_ context.Context, id int64) (domain.User, error) {
 }
 
 type dialogueStub struct {
-	languages []string
-	introErr  error
-	output    service.Output
-	handle    func(context.Context, string) error
-	prompt    string
-	err       error
+	languages       []string
+	handleLanguages []string
+	introErr        error
+	output          service.Output
+	handle          func(context.Context, string) error
+	prompt          string
+	err             error
 }
 
 func (d *dialogueStub) Introduce(ctx context.Context, language string) error {
@@ -148,7 +149,8 @@ func (d *dialogueStub) Introduce(ctx context.Context, language string) error {
 	return d.output.Write(ctx, "Hi! Generated introduction")
 }
 
-func (d *dialogueStub) Handle(ctx context.Context, text string) error {
+func (d *dialogueStub) Handle(ctx context.Context, text, language string) error {
+	d.handleLanguages = append(d.handleLanguages, language)
 	if d.handle != nil {
 		return d.handle(ctx, text)
 	}

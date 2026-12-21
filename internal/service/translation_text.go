@@ -57,7 +57,23 @@ func builtInCatalog(language string) TextCatalog {
 	if language == "de" {
 		c["openListing"] = "Zum Angebot"
 	}
+	c["userLimit"], c["globalLimit"] = limitTexts(language)
 	return c
+}
+
+// limitTexts returns the notices for the user limit and the global limit.
+func limitTexts(language string) (string, string) {
+	switch language {
+	case "ru":
+		return "Вы достигли дневного лимита сообщений. Он сбрасывается в 00:00 по берлинскому времени. Уведомления о квартирах продолжают приходить.",
+			"Бот сегодня перегружен. Пожалуйста, попробуйте завтра. Уведомления о квартирах продолжают приходить."
+	case "de":
+		return "Sie haben das heutige Nachrichtenlimit erreicht. Es wird um 00:00 Uhr Berliner Zeit zurückgesetzt. Wohnungsbenachrichtigungen kommen weiterhin.",
+			"Der Bot ist heute überlastet. Bitte versuchen Sie es morgen noch einmal. Wohnungsbenachrichtigungen kommen weiterhin."
+	default:
+		return "You have reached today's message limit. It resets at 00:00 Berlin time. Apartment notifications keep coming.",
+			"The bot is overloaded today. Please try again tomorrow. Apartment notifications keep coming."
+	}
 }
 
 func EnglishCatalog() TextCatalog { return builtInCatalog("en") }

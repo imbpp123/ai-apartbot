@@ -114,7 +114,7 @@ func TestApplicationRequestSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := application.Handle(t.Context(), "hello"); err != nil {
+			if err := application.Handle(t.Context(), "hello", ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -152,7 +152,7 @@ func TestApplicationToolLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := application.Handle(t.Context(), "hello"); err != nil {
+			if err := application.Handle(t.Context(), "hello", ""); err != nil {
 				t.Fatal(err)
 			}
 

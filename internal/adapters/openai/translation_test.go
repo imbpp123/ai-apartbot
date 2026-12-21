@@ -2,7 +2,9 @@ package openai
 
 import (
 	"apartbot/internal/service"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -28,5 +30,19 @@ func TestTranslationRequestUsesSchemaAndNoTools(t *testing.T) {
 	got, err := m.Generate(t.Context(), "fr")
 	if err != nil || got["n0"] != "New apartment" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestTranslationVersionCoversLimitNotices(t *testing.T) {
+	catalog := service.EnglishCatalog()
+	if catalog["userLimit"] == "" || catalog["globalLimit"] == "" {
+		t.Fatal("limit notices are missing from the catalog")
+	}
+
+	delete(catalog, "userLimit")
+	delete(catalog, "globalLimit")
+	source, _ := json.Marshal(catalog)
+	if TranslationVersion() == fmt.Sprintf("%x", sha256.Sum256(append([]byte(translationPrompt), source...))) {
+		t.Fatal("translation version does not change with the limit notices")
 	}
 }

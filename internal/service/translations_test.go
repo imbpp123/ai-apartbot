@@ -221,7 +221,7 @@ func TestCatalogDialogueActivationAndFinalButtons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Handle(t.Context(), "ready"); err != nil {
+	if err := session.Handle(t.Context(), "ready", ""); err != nil {
 		t.Fatal(err)
 	}
 	if !output.contains("Pièces") || readActive(t, store, testUserID) != nil {
@@ -231,7 +231,7 @@ func TestCatalogDialogueActivationAndFinalButtons(t *testing.T) {
 	if err != nil || !strings.Contains(prompt, "yes/no") {
 		t.Fatal(prompt, err)
 	}
-	if err := session.Handle(t.Context(), "yes"); err != nil {
+	if err := session.Handle(t.Context(), "yes", ""); err != nil {
 		t.Fatal(err)
 	}
 	active := readActive(t, store, testUserID)
