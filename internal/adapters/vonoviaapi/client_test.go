@@ -378,6 +378,22 @@ func TestFetchNetworkFailures(t *testing.T) {
 	}
 }
 
+func TestRequestTimeoutWithSharedClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	client := NewClient(Vonovia, &http.Client{})
+	client.host = server.URL
+	client.timeout = 20 * time.Millisecond
+	_, err := client.Fetch(t.Context())
+	var sourceErr *domain.SourceError
+	if !errors.As(err, &sourceErr) || sourceErr.Reason != "timeout" {
+		t.Fatal("client without timeout must still time out", err)
+	}
+}
+
 func TestFetchExposeFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

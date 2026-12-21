@@ -90,19 +90,20 @@ type Client struct {
 	site      Site
 	host      string
 	http      *http.Client
+	timeout   time.Duration
 	pause     time.Duration
 	warmmiete map[string]string
 	failures  map[string]int
 }
 
 // NewClient creates a client for the site. A nil httpClient uses a default
-// client with a 30 second timeout.
+// client. Each request stops after 30 seconds with any client.
 func NewClient(site Site, httpClient *http.Client) *Client {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: requestTimeout}
+		httpClient = &http.Client{}
 	}
 
-	return &Client{site: site, host: site.Host, http: httpClient, pause: exposePause,
+	return &Client{site: site, host: site.Host, http: httpClient, timeout: requestTimeout, pause: exposePause,
 		warmmiete: map[string]string{}, failures: map[string]int{}}
 }
 
@@ -305,7 +306,10 @@ func (c *Client) forgetUnlisted(listed map[string]bool) {
 }
 
 func (c *Client) get(ctx context.Context, address, token string) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	requestCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
