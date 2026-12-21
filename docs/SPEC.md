@@ -62,7 +62,9 @@ through their existing filters, the same way as for `@BerlinFlatsBot`.
     Ortsteil wins.
   - Otherwise, if the address has a Berlin postal code, the bot looks it up in
     a generated table that maps each postal code to the Ortsteile that have
-    addresses with this code.
+    addresses with this code. An Ortsteil with less than 1% of the code's
+    addresses is left out (Nikolai, 2026-12-21): it is noise from a few
+    border addresses.
   - One Ortsteil: the listing gets this locality.
   - Several Ortsteile (a listing can now have more than one locality): the listing matches a filter that contains any of them.
     A wrong extra notification is better than a missed flat.

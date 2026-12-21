@@ -23,7 +23,7 @@ var (
 type Parser struct{}
 
 func (Parser) Version() string {
-	return "5"
+	return "6"
 }
 
 func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
@@ -65,9 +65,7 @@ func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
 	listing := domain.Listing{SourceMessageID: message.ID, RentalPeriod: strings.ToLower(field("period")), Rooms: rooms,
 		PriceEUR: price, Address: field("address") + ", Berlin", URL: link,
 		ExternalID: externalID, Area: area, Paywall: field("paywall") != "", ExchangeRequired: field("exchange") != ""}
-	if locality := domain.LocalityFromAddress(listing.Address); locality != "" {
-		listing.Localities = []string{locality}
-	}
+	listing.Localities = domain.LocalitiesFromAddress(listing.Address)
 
 	return listing, listing.Validate()
 }
