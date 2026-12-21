@@ -65,7 +65,10 @@ func (Parser) Parse(message domain.SourceMessage) (domain.Listing, error) {
 	listing := domain.Listing{SourceMessageID: message.ID, RentalPeriod: strings.ToLower(field("period")), Rooms: rooms,
 		PriceEUR: price, Address: field("address") + ", Berlin", URL: link,
 		ExternalID: externalID, Area: area, Paywall: field("paywall") != "", ExchangeRequired: field("exchange") != ""}
-	listing.Locality = domain.LocalityFromAddress(listing.Address)
+	if locality := domain.LocalityFromAddress(listing.Address); locality != "" {
+		listing.Localities = []string{locality}
+	}
+
 	return listing, listing.Validate()
 }
 

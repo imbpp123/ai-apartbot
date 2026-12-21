@@ -121,11 +121,11 @@ func readDeliveryState(ctx context.Context, tx pgx.Tx, claim domain.Notification
 	if d.ListingID != uuid.Nil {
 		l := &state.Listing
 		err = tx.QueryRow(ctx, `SELECT l.id, l.source_message_id, l.rental_period, l.rooms, l.price_eur, l.address,
-		l.url, l.external_id, l.area, l.paywall, l.exchange_required, l.locality, m.sent_at, p.status
+		l.url, l.external_id, l.area, l.paywall, l.exchange_required, l.localities, m.sent_at, p.status
 		FROM listings l JOIN source_messages m ON m.id = l.source_message_id
 		JOIN listing_parse_results p ON p.source_message_id = m.id WHERE l.id = $1 FOR SHARE OF l, m, p`, d.ListingID).
 			Scan(&l.ID, &l.SourceMessageID, &l.RentalPeriod, &l.Rooms, &l.PriceEUR, &l.Address, &l.URL, &l.ExternalID,
-				&l.Area, &l.Paywall, &l.ExchangeRequired, &l.Locality, &state.SentAt, &state.ParseStatus)
+				&l.Area, &l.Paywall, &l.ExchangeRequired, &l.Localities, &state.SentAt, &state.ParseStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return state, domain.ErrNotificationCancelled
 		}

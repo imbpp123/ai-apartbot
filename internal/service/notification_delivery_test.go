@@ -102,7 +102,7 @@ func TestDeliveryRefreshesLinksAfterWaiting(t *testing.T) {
 func deliveryFixture() (*NotificationDelivery, *deliveryStoreStub, *notificationSenderStub, time.Time) {
 	now := time.Now().UTC()
 	listing := domain.Listing{ID: uuid.New(), SourceMessageID: uuid.New(), RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200,
-		Address: "Friedenau, Berlin", Locality: "Friedenau", URL: "https://example.com/1", ExternalID: "1"}
+		Address: "Friedenau, Berlin", Localities: []string{"Friedenau"}, URL: "https://example.com/1", ExternalID: "1"}
 	store := &deliveryStoreStub{state: domain.DeliveryState{
 		Delivery: domain.NotificationDelivery{Notification: domain.Notification{ID: uuid.New(), UserID: uuid.New(), ListingID: listing.ID,
 			TelegramID: "42", URL: listing.URL, Text: "Old text", CreatedAt: now, ExpiresAt: now.Add(domain.SourceMessageMaxAge), Status: "sending"}},

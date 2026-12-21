@@ -36,11 +36,13 @@ func MatchListing(listing Listing, filter ApartmentFilter) MatchResult {
 	if filter.Price != nil && (filter.Price.Min != nil && listing.PriceEUR < *filter.Price.Min || filter.Price.Max != nil && listing.PriceEUR >= *filter.Price.Max) {
 		return MatchResult{NotMatched, "price"}
 	}
-	if filter.Location != nil && listing.Locality != "" && !slices.Contains(filter.Location, listing.Locality) {
-		return MatchResult{NotMatched, "locality"}
-	}
-	if filter.Location != nil && listing.Locality == "" {
+	if filter.Location != nil && len(listing.Localities) == 0 {
 		return MatchResult{InsufficientData, "unknown_locality"}
+	}
+	if filter.Location != nil && !slices.ContainsFunc(listing.Localities, func(locality string) bool {
+		return slices.Contains(filter.Location, locality)
+	}) {
+		return MatchResult{NotMatched, "locality"}
 	}
 	return MatchResult{Matched, ""}
 }
