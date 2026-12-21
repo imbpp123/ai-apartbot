@@ -75,9 +75,10 @@ Otherwise Docker creates it as root, and the bot cannot save the session:
 mkdir -m 700 session
 sudo chown 65532:65532 session
 docker run --rm wohnzilla:v1.0.0 --version
-docker run --rm --entrypoint /usr/local/bin/migrate --env-file prod.env wohnzilla:v1.0.0 up
-docker run -it --env-file prod.env -v "$PWD/session:/var/lib/wohnzilla/telegram" wohnzilla:v1.0.0
+docker run --rm --network host --entrypoint /usr/local/bin/migrate --env-file prod.env wohnzilla:v1.0.0 up
+docker run -it --network host --env-file prod.env -v "$PWD/session:/var/lib/wohnzilla/telegram" wohnzilla:v1.0.0
 ```
 
 Docker reads `--env-file` literally, so write values without quotes.
+`--network host` lets the container reach PostgreSQL on `127.0.0.1`.
 `-it` is needed only for the first Telegram login.
