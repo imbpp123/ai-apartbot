@@ -2,6 +2,7 @@ package app
 
 import (
 	"apartbot/internal/adapters/covivio"
+	"apartbot/internal/adapters/inberlinwohnen"
 	"apartbot/internal/adapters/stadtundland"
 	"apartbot/internal/service"
 	"apartbot/internal/websource"
@@ -21,6 +22,7 @@ func webSources(config Config) []webSource {
 	return []webSource{
 		{key: stadtundland.Name, fetcher: stadtundland.NewClient(), parser: stadtundland.Parser{}, enabled: config.StadtUndLand},
 		{key: covivio.Name, fetcher: covivio.NewClient(), parser: covivio.Parser{}, enabled: config.Covivio},
+		{key: inberlinwohnen.Name, fetcher: inberlinwohnen.NewClient(), parser: inberlinwohnen.Parser{}, enabled: config.InBerlinWohnen},
 	}
 }
 

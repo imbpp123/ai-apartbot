@@ -181,17 +181,20 @@ func TestDialogueFactoryUsesSharedCatalog(t *testing.T) {
 
 func TestWebSourcePollersFollowConfig(t *testing.T) {
 	for _, tc := range []struct {
-		stadtUndLand, covivio bool
-		want                  int
+		stadtUndLand, covivio, inBerlinWohnen bool
+		want                                  int
 	}{
-		{true, true, 2},
-		{true, false, 1},
-		{false, true, 1},
-		{false, false, 0},
+		{true, true, true, 3},
+		{true, true, false, 2},
+		{true, false, true, 2},
+		{false, true, true, 2},
+		{false, false, true, 1},
+		{false, false, false, 0},
 	} {
 		config := testConfig(t)
 		config.StadtUndLand = tc.stadtUndLand
 		config.Covivio = tc.covivio
+		config.InBerlinWohnen = tc.inBerlinWohnen
 		application, err := newApplication(config, stores{users: &telegramUsersStub{}, filters: &filterStoreStub{}, conversation: &conversationStoreStub{},
 			webSources: repository.NewPostgresWebSourceRepository(nil)}, bytes.NewReader(nil))
 		if err != nil {

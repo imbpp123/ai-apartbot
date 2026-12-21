@@ -35,6 +35,7 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | `APARTBOT_ADMIN_TELEGRAM_IDS` | empty | Telegram user IDs without limits, separated by commas |
 | `STADTUNDLAND_ENABLED` | `true` | `true` or `false`: poll the Stadt und Land apartment search |
 | `COVIVIO_ENABLED` | `true` | `true` or `false`: poll the Covivio object search |
+| `INBERLINWOHNEN_ENABLED` | `true` | `true` or `false`: poll the inberlinwohnen.de flat finder |
 | `SENTRY_DSN` | empty | Sentry project DSN. Empty turns Sentry off |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification` |
 

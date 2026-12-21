@@ -43,7 +43,7 @@ func formatNotification(listing domain.Listing, language string, catalogs ...Tex
 	if listing.ExchangeRequired {
 		text += "\n" + labels.exchange
 	}
-	if name := domain.SourceName(listing.Parser); name != "" {
+	if name := domain.ListingSourceName(listing); name != "" {
 		text += "\n" + name
 	}
 	return text
