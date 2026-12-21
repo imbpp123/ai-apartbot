@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -13,6 +15,9 @@ import (
 
 // unavailableText is shown when the model cannot answer. The cause is in the logs.
 const unavailableText = "Wohnzilla is temporarily unavailable. Please try again later."
+
+// releaseTimeout bounds the release of a limit notice that was not sent.
+const releaseTimeout = 5 * time.Second
 
 type ChatSession struct {
 	userID       uuid.UUID
@@ -93,7 +98,8 @@ func (s *ChatSession) handleMessage(ctx context.Context, text, language string) 
 }
 
 // checkLimit counts the message for the daily limit. A refused message is not
-// stored, and the user gets at most one notice per day.
+// stored, and the user gets at most one notice per day. A notice that cannot
+// be sent is released, so the next refused message tries it again.
 func (s *ChatSession) checkLimit(ctx context.Context, language string) (bool, error) {
 	if s.limiter == nil {
 		return true, nil
@@ -118,7 +124,16 @@ func (s *ChatSession) checkLimit(ctx context.Context, language string) (bool, er
 		key = "userLimit"
 	}
 
-	return false, s.output.Write(ctx, s.noticeCatalog(ctx, language)[key])
+	if err := s.output.Write(ctx, s.noticeCatalog(ctx, language)[key]); err != nil {
+		// The send may fail because ctx was canceled, so release with a
+		// context that outlives it.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+		defer cancel()
+
+		return false, errors.Join(err, s.limiter.ReleaseNotice(release, s.userID))
+	}
+
+	return false, nil
 }
 
 // noticeCatalog returns the catalog of the user's language, or English when

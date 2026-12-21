@@ -14,6 +14,7 @@ import (
 // UsageStore counts model turns per user and calendar day.
 type UsageStore interface {
 	Reserve(context.Context, uuid.UUID, time.Time, domain.UsageLimits) (domain.UsageDecision, error)
+	ReleaseNotice(context.Context, uuid.UUID, time.Time) error
 }
 
 // DailyLimiter decides if a user message may start a model turn. Days are
@@ -60,4 +61,10 @@ func (l *DailyLimiter) Check(ctx context.Context, userID uuid.UUID) (domain.Usag
 	}
 
 	return decision, nil
+}
+
+// ReleaseNotice marks today's limit notice of the user as not sent, so the
+// next refused message gets the notice again. Use it when sending fails.
+func (l *DailyLimiter) ReleaseNotice(ctx context.Context, userID uuid.UUID) error {
+	return l.store.ReleaseNotice(ctx, userID, l.now().In(l.location))
 }

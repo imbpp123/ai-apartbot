@@ -73,7 +73,9 @@ A refused message is not saved, so the model never sees it. The counters live in
 `ai_daily_usage` (all users, one row per day) and `ai_user_daily_usage` (one
 row per user and day). One transaction locks the day row and then the user row,
 so parallel messages cannot pass a limit. The first message of a new day deletes
-rows older than 30 days. Admin sessions have no limiter. If the database fails
+rows older than 30 days. The notice is marked as sent in the same transaction;
+if Telegram rejects it, `ChatSession` clears the mark, so the next refused
+message tries the notice again. Admin sessions have no limiter. If the database fails
 during the check, the bot does not call the model and shows its error text.
 
 ## Source pipeline

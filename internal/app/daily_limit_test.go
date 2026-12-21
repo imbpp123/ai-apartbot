@@ -25,6 +25,13 @@ func (s *usageStoreStub) Reserve(_ context.Context, userID uuid.UUID, _ time.Tim
 	return decision, nil
 }
 
+func (s *usageStoreStub) ReleaseNotice(_ context.Context, userID uuid.UUID, _ time.Time) error {
+	counters := s.counters[userID]
+	counters.Notified = false
+	s.counters[userID] = counters
+	return nil
+}
+
 func TestDialogueFactoryLimitsUsersButNotAdmins(t *testing.T) {
 	config := testConfig(t)
 	config.DailyMessageLimit = 1

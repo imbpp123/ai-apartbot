@@ -19,6 +19,8 @@ type usageStoreStub struct {
 	counters map[string]domain.UsageCounters
 	days     []string
 	err      error
+	// releaseErr is returned by ReleaseNotice.
+	releaseErr error
 	// onReserve runs after each successful reserve.
 	onReserve func()
 }
@@ -41,6 +43,22 @@ func (s *usageStoreStub) Reserve(_ context.Context, _ uuid.UUID, day time.Time, 
 	}
 
 	return decision, nil
+}
+
+func (s *usageStoreStub) ReleaseNotice(ctx context.Context, _ uuid.UUID, day time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if s.releaseErr != nil {
+		return s.releaseErr
+	}
+
+	key := day.Format(time.DateOnly)
+	counters := s.counters[key]
+	counters.Notified = false
+	s.counters[key] = counters
+	return nil
 }
 
 func (s *usageStoreStub) turns() int {
@@ -104,6 +122,58 @@ func TestDailyLimitRefusesWithOneNoticeThenSilence(t *testing.T) {
 		if message.Content == "three" || message.Content == "four" || message.Content == EnglishCatalog()["userLimit"] {
 			t.Fatal("refused message or notice was stored", message)
 		}
+	}
+}
+
+func TestDailyLimitRetriesNoticeAfterFailedSend(t *testing.T) {
+	model := &scriptedModel{}
+	store := &usageStoreStub{counters: map[string]domain.UsageCounters{"2026-12-21": {UserTurns: 2}}}
+	session, _, ui := limitedSession(t, model, store, domain.UsageLimits{User: 2, Global: 100}, nil)
+	ui.writeError = true
+	if err := session.Handle(t.Context(), "three", "en"); err == nil {
+		t.Fatal("failed notice send was not reported")
+	}
+
+	if store.counters["2026-12-21"].Notified {
+		t.Fatal("notice stays marked as sent after a failed send")
+	}
+
+	ui.writeError = false
+	for _, text := range []string{"four", "five"} {
+		if err := session.Handle(t.Context(), text, "en"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if model.calls != 0 || len(ui.output) != 1 || ui.output[0] != EnglishCatalog()["userLimit"] {
+		t.Fatal("want one notice after the failed send", ui.output)
+	}
+}
+
+func TestDailyLimitReleasesNoticeWhenContextIsCanceled(t *testing.T) {
+	model := &scriptedModel{}
+	store := &usageStoreStub{counters: map[string]domain.UsageCounters{"2026-12-21": {UserTurns: 2}}}
+	session, _, ui := limitedSession(t, model, store, domain.UsageLimits{User: 2, Global: 100}, nil)
+	ui.cancelOnWrite = true
+	ctx, cancel := context.WithCancel(t.Context())
+	ui.cancel = cancel
+	if err := session.Handle(ctx, "three", "en"); err == nil {
+		t.Fatal("canceled notice send was not reported")
+	}
+
+	if store.counters["2026-12-21"].Notified {
+		t.Fatal("notice stays marked as sent after a canceled send")
+	}
+}
+
+func TestDailyLimitReportsReleaseError(t *testing.T) {
+	model := &scriptedModel{}
+	store := &usageStoreStub{counters: map[string]domain.UsageCounters{"2026-12-21": {UserTurns: 2}}, releaseErr: errors.New("release failed")}
+	session, _, ui := limitedSession(t, model, store, domain.UsageLimits{User: 2, Global: 100}, nil)
+	ui.writeError = true
+	err := session.Handle(t.Context(), "three", "en")
+	if err == nil || !strings.Contains(err.Error(), "write failed") || !strings.Contains(err.Error(), "release failed") {
+		t.Fatal("want both send and release errors", err)
 	}
 }
 

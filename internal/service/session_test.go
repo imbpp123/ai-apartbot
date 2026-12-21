@@ -16,9 +16,18 @@ import (
 type replyRecorder struct {
 	output, prompts []string
 	writeError      bool
+	// cancelOnWrite makes Write cancel the context and fail, like a send
+	// stopped by shutdown.
+	cancelOnWrite bool
+	cancel        context.CancelFunc
 }
 
-func (u *replyRecorder) Write(_ context.Context, text string) error {
+func (u *replyRecorder) Write(ctx context.Context, text string) error {
+	if u.cancelOnWrite {
+		u.cancel()
+		return ctx.Err()
+	}
+
 	if u.writeError {
 		return errors.New("write failed")
 	}
