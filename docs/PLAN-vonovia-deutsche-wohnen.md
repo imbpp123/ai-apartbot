@@ -9,17 +9,15 @@ This plan builds on the Stadt und Land plan ([PLAN.md](PLAN.md)). Its parts
 must be merged first:
 
 - Part 2 (postal code fallback, `domain.LocalitiesFromAddress`): needed by the
-  parsers here (Part 3).
+  parsers here (Part 2).
 - Part 3 (`source_keys`, `SaveOffers` with `seenKeys`) and Part 4 (shared
-  poller `internal/websource`, `domain.WebOffer`, the adapter import rule in
-  `architecture_test.go`): needed by Part 1 here.
+  poller `internal/websource`, `domain.WebOffer`, seen-only offers, the
+  adapter import rule in `architecture_test.go`): needed by Part 1 here.
 - Part 5 (web source list in `app`, notification source line, the
-  `*_ENABLED` config pattern): needed by Part 4 here.
+  `*_ENABLED` config pattern): needed by Part 3 here.
 
-Parts 2 and 3 here only need `domain` and can start once Stadt und Land
-Part 4 is merged. Part 1 here is small: if Stadt und Land Part 4 is still
-open when this plan is approved, its build thread can take Part 1 into the
-same PR instead.
+Parts 1 and 2 here only need `domain` and can start once Stadt und Land
+Part 4 is merged.
 
 ## Assumptions
 
@@ -40,8 +38,9 @@ user says otherwise.
     key is never pruned while the flat is listed.
   - Unknown key, page fails: nothing is saved, the next check tries again
     (as the spec says).
-  This is a small, generic change in `internal/websource`; Stadt und Land
-  always sends a payload and does not change.
+  Stadt und Land Part 4 builds this rule into the shared poller (agreed
+  2026-12-21), so this plan only relies on it. Stadt und Land always sends a
+  payload.
 - **Shared client package.** `internal/adapters/vonoviaapi` holds the API
   client for both sites. It imports only `domain`. The source packages
   `internal/adapters/vonovia` and `internal/adapters/deutschewohnen` import
@@ -83,29 +82,7 @@ user says otherwise.
 - **Parser names and versions.** Parser names are the source keys `vonovia`
   and `deutschewohnen`, version `1`.
 
-## Part 1: Seen-only offers in the shared poller
-
-Tasks:
-- `domain.WebOffer`: document that an empty `Payload` means a seen-only
-  offer.
-- `internal/websource` poller: put every fetched key into `seenKeys`; build
-  new messages only from offers with a payload and an unknown key. A key
-  that comes twice in one fetch, once with and once without payload, is
-  kept with the payload.
-- Tests with the fake store: a seen-only offer with a known key refreshes
-  `last_seen_at` and saves nothing; a seen-only offer with an unknown key
-  saves nothing and no key; the same key with a payload in the next check is
-  saved then.
-- Integration test (repository): a key refreshed only by seen-only offers for
-  more than a month is not pruned.
-
-Done when:
-- [ ] `make check` and `make test-integration` pass.
-- [ ] Stadt und Land and Telegram tests pass without changes.
-- [ ] The double-send case from Assumptions is covered by a test that fails
-      without the change.
-
-## Part 2: Shared Vonovia API client
+## Part 1: Shared Vonovia API client
 
 Tasks:
 - New package `internal/adapters/vonoviaapi` (imports only `domain`).
@@ -144,7 +121,7 @@ Done when:
 - [ ] A second `Fetch` with the same list makes no exposé requests (unit
       test).
 
-## Part 3: Vonovia and Deutsche Wohnen sources
+## Part 2: Vonovia and Deutsche Wohnen sources
 
 Tasks:
 - `internal/adapters/vonovia` and `internal/adapters/deutschewohnen`
@@ -172,7 +149,7 @@ Done when:
 - [ ] `architecture_test.go` passes: the two source packages do not import
       each other or `websource`.
 
-## Part 4: Wiring, config and docs
+## Part 3: Wiring, config and docs
 
 Tasks:
 - `app`: two entries in the web source list: `vonovia` / "Vonovia" and
