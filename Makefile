@@ -9,9 +9,9 @@ GO_VERSION := $(shell awk '$$1 == "go" { print $$2 }' go.mod)
 IMAGE ?= wohnzilla:dev
 PLATFORM ?= linux/amd64
 
-.PHONY: help setup env run telegram build image test test-integration coverage lint format format-check check migrate-up migrate-down migrate-status
+.PHONY: help setup env run telegram build image test test-integration coverage lint format format-check check migrate-up migrate-down migrate-status postalcodes
 help:
-	@printf '%s\n' 'make setup    Download modules and create .env' 'make run      Start Apartbot with both Telegram clients' 'make telegram Alias for make run' 'make build    Build bin/apartbot and bin/migrate' 'make image    Build the Docker image' 'make check    Run tests, golangci-lint and format checks' 'make coverage Show test coverage' 'make lint     Run golangci-lint' 'make migrate-up      Apply pending migrations' 'make migrate-down    Roll back the last migration (deletes its data)' 'make migrate-status  Show migration status' 'make test-integration Run PostgreSQL tests using TEST_DATABASE_URL'
+	@printf '%s\n' 'make setup    Download modules and create .env' 'make run      Start Apartbot with both Telegram clients' 'make telegram Alias for make run' 'make build    Build bin/apartbot and bin/migrate' 'make image    Build the Docker image' 'make check    Run tests, golangci-lint and format checks' 'make coverage Show test coverage' 'make lint     Run golangci-lint' 'make migrate-up      Apply pending migrations' 'make migrate-down    Roll back the last migration (deletes its data)' 'make migrate-status  Show migration status' 'make test-integration Run PostgreSQL tests using TEST_DATABASE_URL' 'make postalcodes Rebuild the postal code to Ortsteil table'
 
 setup: env
 	go mod download
@@ -47,9 +47,13 @@ lint:
 	$(GOLANGCI_LINT) run ./...
 
 format:
-	gofmt -w cmd internal migrations
+	gofmt -w cmd internal migrations tools
 
 format-check:
-	@test -z "$$(gofmt -l cmd internal migrations)" || { gofmt -l cmd internal migrations; exit 1; }
+	@test -z "$$(gofmt -l cmd internal migrations tools)" || { gofmt -l cmd internal migrations tools; exit 1; }
 
 check: test lint format-check
+
+postalcodes:
+	go run ./tools/postalcodes -download .cache/postalcodes
+	go run ./tools/postalcodes .cache/postalcodes/*.json

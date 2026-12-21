@@ -6,3 +6,4 @@ coverage.out
 .vscode
 /*.session.sql
 /.telegram/
+/.cache/
