@@ -35,8 +35,13 @@ type sourceAPI interface {
 }
 
 // alertAfterFailures is the number of failed cycles in a row before an error alert.
-// Earlier failures log a warning. Later failures log nothing until recovery.
+// Earlier failures log a warning. Later failures repeat the alert once per alertInterval.
 const alertAfterFailures = 3
+
+const alertInterval = time.Hour
+
+// requestTimeout stops a Telegram request that gets no answer.
+const requestTimeout = time.Minute
 
 // maxRetryDelay limits the wait after failures. It stays below the five-minute
 // window in which source messages are processed.
@@ -44,6 +49,7 @@ const maxRetryDelay = 2 * time.Minute
 
 type sourceReader struct {
 	failures   int
+	lastAlert  time.Time
 	api        sourceAPI
 	store      SourceStore
 	accountID  int64
@@ -163,8 +169,10 @@ func (r *sourceReader) recordFailure(err error) {
 		slog.Warn("source sync failed; will retry", "component", "telegram_account", "source", r.key, "reason", reason, "failures", r.failures)
 	}
 
-	if r.failures == alertAfterFailures {
-		slog.Error("source sync keeps failing", "component", "telegram_account", "source", r.key, "reason", reason)
+	now := r.now()
+	if r.failures == alertAfterFailures || r.failures > alertAfterFailures && now.Sub(r.lastAlert) >= alertInterval {
+		r.lastAlert = now
+		slog.Error("source sync keeps failing", "component", "telegram_account", "source", r.key, "reason", reason, "failures", r.failures)
 	}
 }
 
@@ -299,7 +307,7 @@ func (r *sourceReader) contains(peer tg.PeerClass) bool {
 
 func (r *sourceReader) history(ctx context.Context, request *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
 	for {
-		result, err := r.api.MessagesGetHistory(ctx, request)
+		result, err := r.requestHistory(ctx, request)
 		rpc, limited := tgerr.As(err)
 		if !limited || rpc.Type != "FLOOD_WAIT" {
 			return result, err
@@ -309,6 +317,13 @@ func (r *sourceReader) history(ctx context.Context, request *tg.MessagesGetHisto
 			return nil, err
 		}
 	}
+}
+
+func (r *sourceReader) requestHistory(ctx context.Context, request *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	return r.api.MessagesGetHistory(ctx, request)
 }
 
 func waitSource(ctx context.Context, delay time.Duration) error {

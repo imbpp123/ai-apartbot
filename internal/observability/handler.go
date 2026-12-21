@@ -23,9 +23,9 @@ func (h *handler) Handle(ctx context.Context, record slog.Record) error {
 		err = h.next.Handle(ctx, record)
 	}
 
-	reason := recordReason(record)
+	reason, source := recordLabels(record)
 	if record.Level >= slog.LevelError {
-		capture(h.client, record.Message, sentry.LevelError, reason)
+		capture(h.client, record.Message, sentry.LevelError, reason, source)
 	}
 
 	var entry sentry.LogEntry
@@ -43,24 +43,29 @@ func (h *handler) Handle(ctx context.Context, record slog.Record) error {
 	if reason != "" {
 		entry = entry.String(reasonKey, reason)
 	}
+	if source != "" {
+		entry = entry.String(sourceKey, source)
+	}
 	entry.Emit(record.Message)
 
 	return err
 }
 
-// recordReason returns the record's "reason" attribute when it is safe to export.
-func recordReason(record slog.Record) string {
-	var reason string
+// recordLabels returns the record's "reason" and "source" attributes when they
+// are safe to export.
+func recordLabels(record slog.Record) (reason, source string) {
 	record.Attrs(func(attr slog.Attr) bool {
-		if attr.Key == reasonKey {
+		switch attr.Key {
+		case reasonKey:
 			reason = safeReason(attr.Value.String())
-			return false
+		case sourceKey:
+			source = safeSource(attr.Value.String())
 		}
 
 		return true
 	})
 
-	return reason
+	return reason, source
 }
 
 func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {

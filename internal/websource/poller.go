@@ -21,6 +21,7 @@ const (
 	maxBackoff    = 4 * interval
 	alertInterval = time.Hour
 	pipelineRetry = time.Minute
+	emptyLimit    = 24 * time.Hour
 )
 
 type Fetcher interface {
@@ -50,6 +51,8 @@ type Poller struct {
 	wait      func(context.Context, time.Duration) error
 	failures  int
 	lastAlert time.Time
+	// lastOffers is when the source last listed an offer or was reported as empty.
+	lastOffers time.Time
 }
 
 func NewPoller(source string, fetcher Fetcher, store Store, pipeline Pipeline) *Poller {
@@ -133,9 +136,23 @@ func (p *Poller) check(ctx context.Context) (err error) {
 		return domain.NewSourceError("store", err)
 	}
 
+	p.checkEmpty(len(keys), now)
 	slog.Info("web source checked", "component", "websource", "source", p.source, "offers", len(keys), "saved", saved)
 
 	return p.process(ctx, now)
+}
+
+// checkEmpty alerts when the source answers but has listed nothing for a day.
+func (p *Poller) checkEmpty(offers int, now time.Time) {
+	if offers > 0 || p.lastOffers.IsZero() {
+		p.lastOffers = now
+		return
+	}
+
+	if now.Sub(p.lastOffers) >= emptyLimit {
+		p.lastOffers = now
+		slog.Error("web source lists no offers", "component", "websource", "source", p.source)
+	}
 }
 
 // process runs the pipeline. Saved offers are sent only while they are fresh,

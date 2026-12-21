@@ -264,3 +264,10 @@ func TestParserUsesPostalCodeWithoutOrtsteil(t *testing.T) {
 		}
 	}
 }
+
+func TestParserReportsDeactivation(t *testing.T) {
+	_, err := (Parser{}).Parse(domain.SourceMessage{Text: deactivatedText})
+	if !errors.Is(err, domain.ErrSourceDeactivated) || !errors.Is(err, domain.ErrNotListing) {
+		t.Fatal("deactivation was not recognized", err)
+	}
+}

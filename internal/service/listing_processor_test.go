@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ type listingStoreStub struct {
 	pages                 [][]domain.SourceMessage
 	results               []domain.ListingParseResult
 	readErr, saveErr      error
+	saveErrs              map[uuid.UUID]error
 	reads                 int
 	name, version, source string
 	accountID             int64
@@ -53,6 +56,9 @@ func (s *listingStoreStub) ReadPending(_ context.Context, accountID int64, sourc
 func (s *listingStoreStub) SaveResult(_ context.Context, result domain.ListingParseResult) error {
 	if s.saveErr != nil {
 		return s.saveErr
+	}
+	if err := s.saveErrs[result.SourceMessageID]; err != nil {
+		return err
 	}
 	s.results = append(s.results, result)
 	if s.cancel != nil {
@@ -228,5 +234,97 @@ func TestListingProcessorRechecksAgeAfterLoading(t *testing.T) {
 	}
 	if err := processor.Process(t.Context(), "bot", 7, "user:42"); err != nil || parser.calls != 0 || len(store.results) != 0 {
 		t.Fatal("message that expired after loading was processed", err)
+	}
+}
+
+type panicParser struct{ listingParserStub }
+
+func (*panicParser) Parse(domain.SourceMessage) (domain.Listing, error) {
+	panic("private message text")
+}
+
+func recordListingLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	return &output
+}
+
+func TestListingProcessorSurvivesParserPanic(t *testing.T) {
+	output := recordListingLogs(t)
+	store := &listingStoreStub{pages: [][]domain.SourceMessage{{{ID: uuid.New()}}}}
+	processor := newTestListingProcessor(store, map[string]ListingParser{"bot": &panicParser{}}, rand.Reader)
+	if err := processor.Process(t.Context(), "bot", 7, "user:42"); err != nil || len(store.results) != 1 || store.results[0].ReasonCode != "parser_panic" {
+		t.Fatal("panic was not saved for review", err, store.results)
+	}
+	if !strings.Contains(output.String(), "source parser panicked") || strings.Contains(output.String(), "private") {
+		t.Fatal("wrong panic log", output.String())
+	}
+}
+
+func TestListingProcessorContinuesAfterSaveError(t *testing.T) {
+	bad, good := uuid.New(), uuid.New()
+	want := errors.New("value out of range")
+	store := &listingStoreStub{pages: [][]domain.SourceMessage{{{ID: bad}, {ID: good}}}, saveErrs: map[uuid.UUID]error{bad: want}}
+	processor := newTestListingProcessor(store, map[string]ListingParser{"bot": &listingParserStub{}}, rand.Reader)
+	if err := processor.Process(t.Context(), "bot", 7, "user:42"); !errors.Is(err, want) || store.reads != 1 {
+		t.Fatal("save error was hidden or repeated at once", err, store.reads)
+	}
+	if len(store.results) != 1 || store.results[0].SourceMessageID != good {
+		t.Fatal("one bad message stopped the others", store.results)
+	}
+}
+
+func TestListingProcessorAlertsOnDeactivation(t *testing.T) {
+	output := recordListingLogs(t)
+	store := &listingStoreStub{pages: [][]domain.SourceMessage{{{ID: uuid.New()}}}}
+	parser := &listingParserStub{err: domain.ErrSourceDeactivated}
+	processor := newTestListingProcessor(store, map[string]ListingParser{"bot": parser}, rand.Reader)
+	if err := processor.Process(t.Context(), "bot", 7, "user:42"); err != nil || store.results[0].Status != "ignored" {
+		t.Fatal("deactivation was not saved as a service message", err)
+	}
+	if !strings.Contains(output.String(), "level=ERROR msg=\"source subscription was deactivated\" source=bot") {
+		t.Fatal("deactivation was not reported", output.String())
+	}
+}
+
+func TestListingProcessorAlertsOnSilentSource(t *testing.T) {
+	for _, tc := range []struct {
+		accountID int64
+		want      int
+	}{{7, 2}, {domain.WebOfferAccountID, 0}} {
+		output := recordListingLogs(t)
+		processor := newTestListingProcessor(&listingStoreStub{}, map[string]ListingParser{"bot": &listingParserStub{}}, rand.Reader)
+		clock := listingTestNow
+		processor.now = func() time.Time { return clock }
+		for range 50 {
+			if err := processor.Process(t.Context(), "bot", tc.accountID, "source"); err != nil {
+				t.Fatal(err)
+			}
+			clock = clock.Add(time.Hour)
+		}
+		if got := strings.Count(output.String(), "source gave no listings for a day"); got != tc.want {
+			t.Fatalf("got %d alerts in 49 hours, want %d", got, tc.want)
+		}
+	}
+}
+
+func TestListingProcessorAlertsOnUnreadableSource(t *testing.T) {
+	output := recordListingLogs(t)
+	parser := &listingParserStub{err: &domain.ListingParseError{Code: "unknown_format", Reason: "unknown format"}}
+	var page []domain.SourceMessage
+	for range unreadLimit - 1 {
+		page = append(page, domain.SourceMessage{ID: uuid.New()})
+	}
+	store := &listingStoreStub{pages: [][]domain.SourceMessage{page, {{ID: uuid.New()}, {ID: uuid.New()}}}}
+	processor := newTestListingProcessor(store, map[string]ListingParser{"bot": parser}, rand.Reader)
+	if err := processor.Process(t.Context(), "bot", 7, "user:42"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(output.String(), "source listings cannot be read"); got != 1 {
+		t.Fatalf("got %d alerts, want 1", got)
 	}
 }

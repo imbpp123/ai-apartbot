@@ -68,7 +68,7 @@ func setup(config Config, transport sentry.Transport) (func(), error) {
 	return func() {
 		value := recover()
 		if value != nil {
-			capture(client, "Unhandled panic", sentry.LevelFatal, "")
+			capture(client, "Unhandled panic", sentry.LevelFatal, "", "")
 		}
 		client.Flush(flushTimeout)
 		client.Close()
@@ -84,20 +84,18 @@ func setup(config Config, transport sentry.Transport) (func(), error) {
 func Recover() {
 	if value := recover(); value != nil {
 		if client := sentry.CurrentHub().Client(); client != nil {
-			capture(client, "Unhandled panic", sentry.LevelFatal, "")
+			capture(client, "Unhandled panic", sentry.LevelFatal, "", "")
 			client.Flush(flushTimeout)
 		}
 		panic(value)
 	}
 }
 
-func capture(client *sentry.Client, message string, level sentry.Level, reason string) {
+func capture(client *sentry.Client, message string, level sentry.Level, reason, source string) {
 	event := sentry.NewEvent()
 	event.Message = message
 	event.Level = level
-	if reason != "" {
-		event.Tags = map[string]string{reasonKey: reason}
-	}
+	event.Tags = map[string]string{reasonKey: reason, sourceKey: source}
 	event.Exception = []sentry.Exception{{Type: "ApplicationError", Value: message, Stacktrace: sentry.NewStacktrace()}}
 	client.CaptureEvent(event, nil, sentry.NewScope())
 }
