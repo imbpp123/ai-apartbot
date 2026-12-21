@@ -79,3 +79,18 @@ func TestIntroductionModelFailureStopsInput(t *testing.T) {
 		t.Fatal("model failure was ignored", client.messages)
 	}
 }
+
+func TestMessageLanguageReachesDialogue(t *testing.T) {
+	r, _, _, _ := newRuntime(t, 1, 1)
+	worker := &chatWorker{}
+	for i, language := range []string{"de", ""} {
+		message := privateUpdate(int64(i+1), 42, "two rooms").Message
+		message.From.LanguageCode = language
+		r.process(t.Context(), worker, message)
+	}
+
+	dialogue := worker.dialogue.(*dialogueStub)
+	if len(dialogue.handleLanguages) != 2 || dialogue.handleLanguages[0] != "de" || dialogue.handleLanguages[1] != "" {
+		t.Fatal("message language did not reach the dialogue", dialogue.handleLanguages)
+	}
+}

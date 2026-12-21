@@ -12,7 +12,6 @@ import (
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
-	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 
 	"apartbot/internal/domain"
@@ -26,13 +25,13 @@ type userService interface {
 }
 
 type Dialogue interface {
-	Handle(context.Context, string) error
+	Handle(context.Context, string, string) error
 	Introduce(context.Context, string) error
 	ConfirmationPrompt(context.Context) (string, error)
 }
 
 type SessionFactory interface {
-	New(uuid.UUID, service.Output) (Dialogue, error)
+	New(domain.User, service.Output) (Dialogue, error)
 }
 
 type telegramClient interface {
@@ -270,7 +269,7 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 			}
 		}
 		if err == nil && worker.dialogue == nil {
-			worker.dialogue, err = r.factory.New(user.ID, chatOutput{r.sender, telegramID})
+			worker.dialogue, err = r.factory.New(user, chatOutput{r.sender, telegramID})
 		}
 		if err != nil {
 			r.failed(ctx, worker, telegramID)
@@ -293,7 +292,7 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 		return
 	}
 
-	if err := worker.dialogue.Handle(ctx, command); err != nil {
+	if err := worker.dialogue.Handle(ctx, command, message.From.LanguageCode); err != nil {
 		if errors.Is(err, bot.ErrorForbidden) {
 			worker.blocked = true
 			worker.dialogue = nil

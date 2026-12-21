@@ -334,3 +334,23 @@ func TestDeliveryClaimsEarliestExpiryAndClosesExhaustedLease(t *testing.T) {
 		t.Fatal("exhausted orphaned attempt was sent again", status, code, err)
 	}
 }
+
+func TestNotificationDeliveryIgnoresDailyMessageLimit(t *testing.T) {
+	db, store, user := deliveryDatabaseFixture(t)
+	usage := NewPostgresUsageRepository(db.pool)
+	limits := domain.UsageLimits{User: 1, Global: 1}
+	for range 3 {
+		if _, err := usage.Reserve(t.Context(), user.ID, time.Now(), limits); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sender := &deliverySenderStub{}
+	if worked, err := service.NewNotificationDelivery(store, sender, rand.Reader).ProcessOne(t.Context()); err != nil || !worked || sender.calls != 1 {
+		t.Fatal("limited user did not get the listing notification", worked, err)
+	}
+
+	if status, _, _ := readDeliveryStatus(t, db); status != "sent" {
+		t.Fatal("wrong delivery state", status)
+	}
+}

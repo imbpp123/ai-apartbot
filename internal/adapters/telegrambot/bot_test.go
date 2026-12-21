@@ -131,12 +131,13 @@ func (u *usersStub) Get(_ context.Context, id int64) (domain.User, error) {
 }
 
 type dialogueStub struct {
-	languages []string
-	introErr  error
-	output    service.Output
-	handle    func(context.Context, string) error
-	prompt    string
-	err       error
+	languages       []string
+	handleLanguages []string
+	introErr        error
+	output          service.Output
+	handle          func(context.Context, string) error
+	prompt          string
+	err             error
 }
 
 func (d *dialogueStub) Introduce(ctx context.Context, language string) error {
@@ -148,7 +149,8 @@ func (d *dialogueStub) Introduce(ctx context.Context, language string) error {
 	return d.output.Write(ctx, "Hi! Generated introduction")
 }
 
-func (d *dialogueStub) Handle(ctx context.Context, text string) error {
+func (d *dialogueStub) Handle(ctx context.Context, text, language string) error {
+	d.handleLanguages = append(d.handleLanguages, language)
 	if d.handle != nil {
 		return d.handle(ctx, text)
 	}
@@ -164,15 +166,17 @@ func (d *dialogueStub) ConfirmationPrompt(context.Context) (string, error) {
 }
 
 type factoryStub struct {
-	mu  sync.Mutex
-	ids []uuid.UUID
-	err error
+	mu    sync.Mutex
+	ids   []uuid.UUID
+	users []domain.User
+	err   error
 }
 
-func (f *factoryStub) New(id uuid.UUID, output service.Output) (Dialogue, error) {
+func (f *factoryStub) New(user domain.User, output service.Output) (Dialogue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ids = append(f.ids, id)
+	f.ids = append(f.ids, user.ID)
+	f.users = append(f.users, user)
 	return &dialogueStub{output: output}, f.err
 }
 
@@ -220,6 +224,10 @@ func TestProcessRestoresRegisteredUser(t *testing.T) {
 	}
 	if len(client.messages) != 1 || client.messages[0].chatID != 42 {
 		t.Fatal("reply did not use the Telegram user ID", client.messages)
+	}
+
+	if len(factory.users) != 1 || factory.users[0] != users.users[42] {
+		t.Fatal("factory did not get the user with its Telegram ID", factory.users)
 	}
 }
 

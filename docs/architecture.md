@@ -42,7 +42,7 @@ Rules:
 ## Data
 
 PostgreSQL stores users, filters, dialogue history, source messages, listings,
-notifications and translations. Every table has a UUID `id` that the application
+notifications, translations and daily AI usage counters. Every table has a UUID `id` that the application
 creates. Natural keys are unique constraints.
 
 Localities follow the [Berlin district directory](https://www.berlin.de/sen/wohnen/_assets/service/strassenverzeichnis-zum-mietspiegel-2024.pdf).
@@ -65,6 +65,15 @@ all limits and values. The prompts only guide the wording.
 
 Requests to OpenAI do not store responses and do not use parallel tool calls.
 Introduction texts are cached by language.
+
+Before each model turn, `ChatSession` asks `DailyLimiter` to count the message.
+The order is: yes/no confirmation → limit check → save the message → model turn.
+A refused message is not saved, so the model never sees it. The counters live in
+`ai_daily_usage` (all users, one row per day) and `ai_user_daily_usage` (one
+row per user and day). One transaction locks the day row and then the user row,
+so parallel messages cannot pass a limit. The first message of a new day deletes
+rows older than 30 days. Admin sessions have no limiter. If the database fails
+during the check, the bot does not call the model and shows its error text.
 
 ## Source pipeline
 

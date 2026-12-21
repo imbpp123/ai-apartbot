@@ -3,17 +3,17 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
-	"strings"
-
-	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+	"io"
+	"strings"
+	"time"
 
 	"apartbot/internal/adapters/berlinflats"
 	openaiadapter "apartbot/internal/adapters/openai"
 	"apartbot/internal/adapters/telegramaccount"
 	"apartbot/internal/adapters/telegrambot"
+	"apartbot/internal/domain"
 	"apartbot/internal/service"
 	"apartbot/internal/websource"
 )
@@ -24,10 +24,11 @@ type dialogueFactory struct {
 	model        service.Model
 	filters      service.FilterStore
 	conversation service.ConversationStore
+	limiter      *service.DailyLimiter
 }
 
-func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegrambot.Dialogue, error) {
-	filters, err := service.NewFilterService(f.filters, userID, f.translations)
+func (f *dialogueFactory) New(user domain.User, output service.Output) (telegrambot.Dialogue, error) {
+	filters, err := service.NewFilterService(f.filters, user.ID, f.translations)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +38,22 @@ func (f *dialogueFactory) New(userID uuid.UUID, output service.Output) (telegram
 		return nil, err
 	}
 
-	return service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
+	dialogue, err := service.NewDialogue(f.model, tools, f.conversation, output, f.config.MaxModelRounds)
+	if err != nil {
+		return nil, err
+	}
+
+	// Admins are never limited and never counted.
+	if _, admin := f.config.AdminTelegramIDs[user.TelegramID]; f.limiter != nil && !admin {
+		var catalogs service.CatalogSource
+		if f.translations != nil {
+			catalogs = f.translations
+		}
+
+		dialogue.Limit(f.limiter, catalogs)
+	}
+
+	return dialogue, nil
 }
 
 func newTelegramApplication(config Config, stores stores, random io.Reader, translations ...*service.Translations) (*Application, error) {
@@ -48,6 +64,14 @@ func newTelegramApplication(config Config, stores stores, random io.Reader, tran
 
 	if len(translations) > 0 {
 		factory.translations = translations[0]
+	}
+
+	if stores.usage != nil {
+		limits := domain.UsageLimits{User: config.DailyMessageLimit, Global: config.GlobalDailyMessageLimit}
+		factory.limiter, err = service.NewDailyLimiter(stores.usage, limits, time.Now)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	users := service.NewTelegramUserService(stores.users, random)

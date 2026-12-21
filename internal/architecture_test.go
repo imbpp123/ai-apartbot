@@ -25,12 +25,17 @@ func TestLayerDependencies(t *testing.T) {
 		"websource":                {"domain": true},
 		"adapters/stadtundland":    {"domain": true},
 		"adapters/inberlinwohnen":  {"domain": true},
+		"adapters/vonoviaapi":      {"domain": true},
 		"app":                      {"domain": true, "repository": true, "service": true, "observability": true, "adapters/openai": true, "adapters/telegrambot": true, "adapters/telegramaccount": true, "adapters/berlinflats": true, "adapters/stadtundland": true, "websource": true},
 	}
 
+	// Source adapters may share only the Vonovia API client, which itself
+	// imports nothing but domain.
+	const sharedClient = "adapters/vonoviaapi"
 	for layer, rules := range allowed {
 		for dependency := range rules {
-			if strings.HasPrefix(layer, "adapters/") && (strings.HasPrefix(dependency, "adapters/") || dependency == "websource") {
+			shared := dependency == sharedClient && layer != sharedClient
+			if strings.HasPrefix(layer, "adapters/") && ((strings.HasPrefix(dependency, "adapters/") && !shared) || dependency == "websource") {
 				t.Errorf("source adapter %s must stay independent of %s", layer, dependency)
 			}
 		}

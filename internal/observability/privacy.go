@@ -56,7 +56,7 @@ func safeMessage(message string) string {
 	switch message {
 	case "configuration failed", "application startup failed", "application failed",
 		"polling failed; stopping bot", "dialogue failed", "message delivery failed", "Unhandled panic",
-		"source sync keeps failing", "OpenAI request failed":
+		"source sync keeps failing", "OpenAI request failed", "global daily message limit reached":
 		return message
 	default:
 		return "Application error"
@@ -99,7 +99,7 @@ func safeLogMessage(message string) string {
 		"polling failed; waiting for reconnect", "source sync failed; will retry",
 		"introduction unavailable; using English fallback", "active filter is invalid; matching skipped",
 		"notification delivery failed; will retry", "notification result save failed; will retry",
-		"source message needs review", "source sync recovered":
+		"source message needs review", "source sync recovered", "daily message limit reached":
 		return message
 	}
 	if safe := safeMessage(message); safe != "Application error" {
