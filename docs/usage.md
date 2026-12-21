@@ -95,11 +95,24 @@ The bot keeps source messages and their listings for one month.
 
 ## Notifications
 
-A notification shows the rental type, rooms, price, address and warnings, for
-example about a paywall. Listings from a web source have one more line with the
-source name, for example "Stadt und Land". A flat from inberlinwohnen.de shows
-its company and the site, for example "degewo (inberlinwohnen.de)". It has two buttons: one opens the listing and one opens
-the address in Google Maps.
+A notification is a short card:
+
+```
+🏠 1 комн. · 34 м² · €468 warm
+📍 Hellersdorf
+Jenaer Straße 54, 12627 Berlin
+
+🏢 Источник: Stadt und Land
+```
+
+The first line shows rooms, the area (rounded, only when known), the price and
+"short-term" for short rentals. "warm" and the source line appear only for web
+sources, because they all give the warm rent; Telegram channel listings have
+neither. A flat from inberlinwohnen.de shows its company and the site, for
+example "degewo (inberlinwohnen.de)". The 📍 line lists the districts and is
+left out when none is known. Paywall and apartment exchange warnings follow the
+address with ⚠️. When the text is too long, only the address is cut. Two
+buttons: 🔗 opens the listing, 🗺 opens the address in Google Maps.
 
 The bot sends each listing to a user only once. A notification is valid for five
 minutes. If sending fails, the bot tries again after 2 and 10 seconds. In rare

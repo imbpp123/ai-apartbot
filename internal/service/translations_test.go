@@ -70,23 +70,23 @@ func TestTranslationsReuseReloadAndVersion(t *testing.T) {
 	generator := translationGeneratorFunc(func(context.Context, string) (map[string]string, error) {
 		calls++
 		c := EnglishCatalog()
-		c["n0"] = "Nouvelle annonce"
+		c["nSource"] = "Origine"
 		c["openListing"] = "Voir l'annonce"
 		return c, nil
 	})
 	cache := NewTranslations(store, generator, "v1")
 	for range 2 {
 		c, err := cache.Ensure(t.Context(), " FR ")
-		if err != nil || c["n0"] != "Nouvelle annonce" {
+		if err != nil || c["nSource"] != "Origine" {
 			t.Fatal(c, err)
 		}
-		c["n0"] = "changed"
+		c["nSource"] = "changed"
 	}
 	fresh := NewTranslations(store, generator, "v1")
 	if err := fresh.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if fresh.Lookup("fr")["n0"] != "Nouvelle annonce" || calls != 1 {
+	if fresh.Lookup("fr")["nSource"] != "Origine" || calls != 1 {
 		t.Fatal("catalog was not reused", calls)
 	}
 	if _, err := NewTranslations(store, generator, "v2").Ensure(t.Context(), "fr"); err != nil || calls != 2 {
@@ -130,12 +130,12 @@ func TestTranslationsFallbackRetryAndCancellation(t *testing.T) {
 				if broken == "generator" {
 					return nil, errors.New("unavailable")
 				}
-				return map[string]string{"n0": "bad"}, nil
+				return map[string]string{"nSource": "bad"}, nil
 			})
 			cache := NewTranslations(store, generator, "v1")
 			for range 2 {
 				c, err := cache.Ensure(t.Context(), "fr")
-				if err != nil || c["n0"] != "New apartment" {
+				if err != nil || c["nSource"] != "Source" {
 					t.Fatal(c, err)
 				}
 			}
@@ -170,7 +170,7 @@ func TestTranslationsConcurrentWaiterCancellation(t *testing.T) {
 	if _, err := cache.Ensure(ctx, "fr"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if cache.Lookup("de")["n0"] != "Neues Wohnungsangebot" {
+	if cache.Lookup("de")["nSource"] != "Quelle" {
 		t.Fatal("other language blocked")
 	}
 	close(release)
@@ -188,7 +188,7 @@ func TestCatalogFourthLanguageSummaryAndDelivery(t *testing.T) {
 	if !strings.Contains(summary, "Pièces: de 2 inclus à 3 exclu") {
 		t.Fatal(summary)
 	}
-	for _, key := range []string{"range", "n0", "openListing"} {
+	for _, key := range []string{"range", "nSource", "openListing", "openMap"} {
 		bad := maps.Clone(c)
 		delete(bad, key)
 		if validateCatalog(bad) == nil {
@@ -197,9 +197,16 @@ func TestCatalogFourthLanguageSummaryAndDelivery(t *testing.T) {
 	}
 	for _, value := range []string{"", "a\nb", "{bad}", strings.Repeat("x", 513)} {
 		bad := maps.Clone(c)
-		bad["n0"] = value
+		bad["nSource"] = value
 		if validateCatalog(bad) == nil {
 			t.Fatal("bad value accepted")
+		}
+	}
+	for _, key := range []string{"openListing", "openMap"} {
+		bad := maps.Clone(c)
+		bad[key] = strings.Repeat("x", 65)
+		if validateCatalog(bad) == nil {
+			t.Fatal("long button label accepted", key)
 		}
 	}
 }
@@ -208,8 +215,8 @@ func TestCatalogDialogueActivationAndFinalButtons(t *testing.T) {
 	cache := NewTranslations(&translationMemoryStore{}, translationGeneratorFunc(func(context.Context, string) (map[string]string, error) {
 		c := EnglishCatalog()
 		c["rooms"] = "Pièces"
-		c["n0"] = "Nouvelle annonce"
-		c["n4"] = "Pièces"
+		c["nRooms"] = "pièces"
+		c["openMap"] = "Carte"
 		c["openListing"] = "Voir l'annonce"
 		return c, nil
 	}), "v1")
@@ -244,7 +251,7 @@ func TestCatalogDialogueActivationAndFinalButtons(t *testing.T) {
 	if _, err := p.ProcessOne(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(sender.text, "Nouvelle annonce") || !strings.Contains(sender.text, "Pièces: 2.5") || len(sender.links) != 2 || sender.links[0].Text != "Voir l'annonce" || sender.links[1].Text != "Google Maps" {
+	if !strings.Contains(sender.text, "🏠 2.5 pièces") || len(sender.links) != 2 || sender.links[0].Text != "🔗 Voir l'annonce" || sender.links[1].Text != "🗺 Carte" {
 		t.Fatal(sender.text, sender.links)
 	}
 }

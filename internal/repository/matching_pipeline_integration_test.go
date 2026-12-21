@@ -105,7 +105,7 @@ func TestMatchingPipelinePersistence(t *testing.T) {
 	if err := json.Unmarshal(snapshot, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if id.Version() != 4 || !strings.Contains(text, "Срок аренды:") || status != "pending" || decoded.ID == uuid.Nil ||
+	if id.Version() != 4 || !strings.HasPrefix(text, "🏠 2.5 комн. · €1200\n") || status != "pending" || decoded.ID == uuid.Nil ||
 		decoded.Language != "ru" || !decoded.Filter.Equal(filter) || !expires.After(created) {
 		t.Fatal("notification or filter snapshot did not round trip", text, decoded)
 	}
@@ -250,7 +250,7 @@ func TestParsedSourceCreatesReadyNotification(t *testing.T) {
 	var text, locality string
 	var area float64
 	if err := db.pool.QueryRow(t.Context(), `SELECT n.text, array_to_string(l.localities, ','), l.area FROM listing_notifications n JOIN listings l ON l.id = n.listing_id`).Scan(&text, &locality, &area); err != nil ||
-		locality != "Friedenau" || area != 45.5 || !strings.Contains(text, "Mietdauer:") || !strings.Contains(text, "Zimmer: 3.5") || strings.Contains(text, "Fläche") {
+		locality != "Friedenau" || area != 45.5 || !strings.HasPrefix(text, "🏠 3.5 Zi. · 46 m² · €1200\n📍 Friedenau\n") {
 		t.Fatal("parser locality or notification content was lost", text, locality, err)
 	}
 }

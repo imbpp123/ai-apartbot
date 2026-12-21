@@ -59,7 +59,7 @@ func TestLocalityPipelineFromSourceMessage(t *testing.T) {
 			}
 			sender := &deliverySenderStub{}
 			delivery := service.NewNotificationDelivery(NewPostgresNotificationDelivery(db.pool), sender, rand.Reader)
-			if worked, err := delivery.ProcessOne(t.Context()); err != nil || !worked || sender.calls != 1 || !strings.Contains(sender.text, "Адрес: "+tc.address+", Berlin") {
+			if worked, err := delivery.ProcessOne(t.Context()); err != nil || !worked || sender.calls != 1 || !strings.Contains(sender.text, "\n"+tc.address+", Berlin") {
 				t.Fatal("stored locality did not reach delivery", worked, sender.calls, sender.text, err)
 			}
 			if status, _, _ := readDeliveryStatus(t, db); status != "sent" {

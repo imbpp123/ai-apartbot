@@ -104,12 +104,12 @@ func TestStadtUndLandFlatFromBothSourcesIsSentOnce(t *testing.T) {
 	for _, text := range texts {
 		if strings.Contains(text, "Suhler Straße 42") {
 			suhler++
-			if !strings.HasSuffix(text, "\nStadt und Land") {
+			if !strings.HasSuffix(text, "\n\n🏢 Quelle: Stadt und Land") {
 				t.Fatalf("Suhler Straße 42 not from Stadt und Land: %q", text)
 			}
 		}
 
-		if strings.Contains(text, "Teststraße 1, 12629 Berlin") && strings.HasSuffix(text, "\ndegewo (inberlinwohnen.de)") {
+		if strings.Contains(text, "Teststraße 1, 12629 Berlin") && strings.HasSuffix(text, "\n\n🏢 Quelle: degewo (inberlinwohnen.de)") {
 			degewo++
 		}
 	}

@@ -218,21 +218,22 @@ func (c notificationHTTPClient) Do(request *http.Request) (*http.Response, error
 func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 	for _, tc := range []struct {
 		name, language, kind, parseStatus, label string
+		mapLabel                                 string
 		address, locality                        string
 		noFilter                                 bool
 		translated                               bool
 		cancelled                                bool
 	}{
-		{name: "Russian", language: "ru", parseStatus: "parsed", label: "Перейти"},
-		{name: "German", language: "de", parseStatus: "parsed", label: "Zum Angebot"},
-		{name: "English", language: "en", parseStatus: "parsed", label: "View listing"},
-		{name: "French catalog", language: "fr", parseStatus: "parsed", label: "Voir annonce", translated: true},
-		{name: "fallback", language: "fr", parseStatus: "parsed", label: "View listing"},
-		{name: "acceptance", language: "de", kind: "acceptance", parseStatus: "parsed", label: "Перейти"},
-		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "Перейти", noFilter: true},
+		{name: "Russian", language: "ru", parseStatus: "parsed", label: "🔗 Объявление", mapLabel: "🗺 Карта"},
+		{name: "German", language: "de", parseStatus: "parsed", label: "🔗 Angebot", mapLabel: "🗺 Karte"},
+		{name: "English", language: "en", parseStatus: "parsed", label: "🔗 Listing", mapLabel: "🗺 Map"},
+		{name: "French catalog", language: "fr", parseStatus: "parsed", label: "🔗 Voir annonce", mapLabel: "🗺 Carte", translated: true},
+		{name: "fallback", language: "fr", parseStatus: "parsed", label: "🔗 Listing", mapLabel: "🗺 Map"},
+		{name: "acceptance", language: "de", kind: "acceptance", parseStatus: "parsed", label: "🔗 Объявление", mapLabel: "🗺 Карта"},
+		{name: "acceptance without filter", kind: "acceptance", parseStatus: "parsed", label: "🔗 Объявление", mapLabel: "🗺 Карта", noFilter: true},
 		{name: "acceptance ignored", kind: "acceptance", parseStatus: "ignored", noFilter: true},
 		{name: "acceptance review", kind: "acceptance", parseStatus: "review", noFilter: true},
-		{name: "selected locality", language: "ru", parseStatus: "parsed", label: "Перейти", address: "Prenzlauer Berg", locality: "Prenzlauer Berg"},
+		{name: "selected locality", language: "ru", parseStatus: "parsed", label: "🔗 Объявление", mapLabel: "🗺 Карта", address: "Prenzlauer Berg", locality: "Prenzlauer Berg"},
 		{name: "other locality", parseStatus: "parsed", address: "Weißensee", locality: "Prenzlauer Berg", cancelled: true},
 		{name: "parent is not locality", parseStatus: "parsed", address: "Prenzlauer Berg", locality: "Pankow", cancelled: true},
 		{name: "ambiguous source", parseStatus: "parsed", address: "Pankow", locality: "Pankow", cancelled: true},
@@ -334,7 +335,7 @@ func TestNotificationDeliverySendsListingButtons(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if buttons[1].Text != "Google Maps" || buttons[1].CallbackData != "" || maps.Scheme != "https" || maps.Host != "www.google.com" ||
+			if buttons[1].Text != tc.mapLabel || buttons[1].CallbackData != "" || maps.Scheme != "https" || maps.Host != "www.google.com" ||
 				maps.Path != "/maps/search/" || maps.Query().Get("api") != "1" || maps.Query().Get("query") != address+", Berlin" || len(maps.Query()) != 2 {
 				t.Fatal("map button has the wrong address or URL", buttons[1])
 			}
@@ -372,5 +373,6 @@ func (buttonTranslationStore) Save(_ context.Context, row domain.Translation) (d
 func (buttonTranslationStore) List(context.Context, string) ([]domain.Translation, error) {
 	c := service.EnglishCatalog()
 	c["openListing"] = "Voir annonce"
+	c["openMap"] = "Carte"
 	return []domain.Translation{{ID: uuid.New(), Language: "fr", Version: "v1", Texts: c}}, nil
 }

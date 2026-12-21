@@ -111,7 +111,7 @@ func TestStadtUndLandOffersAreSentOnceAcrossRestarts(t *testing.T) {
 		t.Fatal("wrong notifications", notifications, err)
 	}
 
-	if !strings.Contains(text, "Suhler Straße 42, 12629 Berlin") || !strings.HasSuffix(text, "\nStadt und Land") {
+	if !strings.Contains(text, "Suhler Straße 42, 12629 Berlin") || !strings.HasSuffix(text, "\n\n🏢 Quelle: Stadt und Land") {
 		t.Fatalf("wrong notification text: %q", text)
 	}
 }

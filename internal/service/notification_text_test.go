@@ -8,103 +8,132 @@ import (
 	"apartbot/internal/domain"
 )
 
-func TestNotificationText(t *testing.T) {
-	area := 65.25
-	listing := domain.Listing{RentalPeriod: "long", Rooms: 3.5, PriceEUR: 1200, Area: &area, Address: "Friedenau, Berlin",
-		URL: "https://www.immobilienscout24.de/expose/123", Paywall: true, ExchangeRequired: true}
-	want := "Rental period: long-term\nRooms: 3.5\nPrice: €1200\nAddress: Friedenau, Berlin\nPaid provider account required\nApartment exchange required"
-	if got := formatNotification(listing, "en"); got != want {
+func webListing() domain.Listing {
+	area := 34.0
+	return domain.Listing{RentalPeriod: "long", Rooms: 1, PriceEUR: 468, Area: &area, Address: "Jenaer Straße 54, 12627 Berlin",
+		Localities: []string{"Hellersdorf"}, URL: "https://example.com/1", Parser: "stadtundland"}
+}
+
+func TestNotificationSpecExample(t *testing.T) {
+	want := "🏠 1 комн. · 34 м² · €468 warm\n📍 Hellersdorf\nJenaer Straße 54, 12627 Berlin\n\n🏢 Источник: Stadt und Land"
+	if got := formatNotification(webListing(), "ru"); got != want {
 		t.Fatalf("notification:\n%s", got)
 	}
-	if got := formatNotification(listing, "unknown"); got != want {
-		t.Fatal("unsupported language has no English fallback")
-	}
-	listing.Area, listing.Paywall, listing.ExchangeRequired, listing.RentalPeriod = nil, false, false, "short"
-	for _, tc := range []struct{ language, title, period string }{
-		{"en", "New apartment", "short-term"},
-		{"ru", "Новое объявление", "краткосрочная"},
-		{"de", "Neues Wohnungsangebot", "kurzfristig"},
+}
+
+func TestNotificationLanguages(t *testing.T) {
+	for _, tc := range []struct{ language, want string }{
+		{"de", "🏠 1 Zi. · 34 m² · €468 warm\n📍 Hellersdorf\nJenaer Straße 54, 12627 Berlin\n\n🏢 Quelle: Stadt und Land"},
+		{"en", "🏠 1 rooms · 34 m² · €468 warm\n📍 Hellersdorf\nJenaer Straße 54, 12627 Berlin\n\n🏢 Source: Stadt und Land"},
+		{"unknown", "🏠 1 rooms · 34 m² · €468 warm\n📍 Hellersdorf\nJenaer Straße 54, 12627 Berlin\n\n🏢 Source: Stadt und Land"},
 	} {
-		got := formatNotification(listing, tc.language)
-		for _, part := range []string{tc.period, listing.Address} {
-			if !strings.Contains(got, part) {
-				t.Fatalf("%s: missing %q in %q", tc.language, part, got)
-			}
+		if got := formatNotification(webListing(), tc.language); got != tc.want {
+			t.Fatalf("%s:\n%s", tc.language, got)
 		}
-		if strings.Contains(got, tc.title) || strings.Contains(got, listing.URL) || strings.Count(got, "\n") != 3 {
-			t.Fatalf("%s: unexpected warning or line break: %q", tc.language, got)
+		if got := formatNotification(webListing(), tc.language, builtInCatalog(tc.language)); got != tc.want {
+			t.Fatalf("%s catalog:\n%s", tc.language, got)
 		}
 	}
 }
 
-func TestCompactNotificationPreservesWarnings(t *testing.T) {
-	listing := domain.Listing{RentalPeriod: "long", Rooms: 2.5, PriceEUR: 1200, Address: strings.Repeat("😀", 4096),
-		URL: "https://example.com/1", Paywall: true, ExchangeRequired: true}
-	text, err := compactNotification(listing, "en")
-	if err != nil || !utf8.ValidString(text) || notificationUnits(text) > 4096 || strings.Contains(text, listing.URL) ||
-		!strings.Contains(text, "Paid provider account required") || !strings.Contains(text, "Apartment exchange required") || !strings.Contains(text, "…") {
-		t.Fatal("compact notification lost data or exceeded the limit", err)
-	}
-	listing.Address = "Mitte, Berlin"
-	if text, err := compactNotification(listing, "en"); err != nil || text != formatNotification(listing, "en") {
-		t.Fatal("short notification changed", err)
-	}
-	before := formatNotification(listing, "en")
-	listing.URL = strings.Repeat("x", 4097)
-	if got, err := compactNotification(listing, "en"); err != nil || got != before {
-		t.Fatal("URL changed the text budget", err)
-	}
-	if _, err := compactNotificationLimit(listing, "en", 1); err == nil {
-		t.Fatal("oversized fixed fields were accepted")
-	}
-}
-
-func TestNotificationOmitsKnownAndUnknownArea(t *testing.T) {
-	area := 65.25
-	listing := domain.Listing{RentalPeriod: "long", Rooms: 2, PriceEUR: 900, Address: "Pankow, Berlin", URL: "https://example.com/1"}
-	for _, language := range []string{"ru", "de", "en"} {
-		listing.Area = nil
-		withoutArea := formatNotification(listing, language)
-		listing.Area = &area
-		withArea := formatNotification(listing, language)
-		if withArea != withoutArea {
-			t.Fatal("known area changed notification text", language, withArea)
-		}
-		for _, label := range []string{"Area", "Площадь", "Fläche", "m²"} {
-			if strings.Contains(withArea, label) {
-				t.Fatal("notification exposed area", language, withArea)
-			}
-		}
-		if listing.Area == nil || *listing.Area != area {
-			t.Fatal("formatting removed stored listing area")
-		}
-	}
-}
-
-func TestNotificationSourceLine(t *testing.T) {
-	listing := domain.Listing{RentalPeriod: "long", Rooms: 3, PriceEUR: 607, Address: "Suhler Straße 42, 12629 Berlin", Parser: "stadtundland"}
-	for _, language := range []string{"en", "ru", "de"} {
-		if got := formatNotification(listing, language); !strings.HasSuffix(got, "\nStadt und Land") {
-			t.Fatalf("%s: missing source line: %q", language, got)
-		}
-	}
-
+func TestNotificationTelegramListing(t *testing.T) {
+	listing := webListing()
 	listing.Parser = "berlinflatsbot"
-	want := "Rental period: long-term\nRooms: 3\nPrice: €607\nAddress: Suhler Straße 42, 12629 Berlin"
-	if got := formatNotification(listing, "en"); got != want {
-		t.Fatalf("Telegram listing got a source line: %q", got)
+	want := "🏠 1 комн. · 34 м² · €468\n📍 Hellersdorf\nJenaer Straße 54, 12627 Berlin"
+	if got := formatNotification(listing, "ru"); got != want {
+		t.Fatalf("Telegram listing:\n%s", got)
+	}
+}
+
+func TestNotificationAreaAndLocalities(t *testing.T) {
+	listing := webListing()
+	listing.Area = nil
+	listing.Localities = nil
+	want := "🏠 1 комн. · €468 warm\nJenaer Straße 54, 12627 Berlin\n\n🏢 Источник: Stadt und Land"
+	if got := formatNotification(listing, "ru"); got != want {
+		t.Fatalf("no area, no localities:\n%s", got)
 	}
 
+	area := 34.6
+	listing.Area = &area
+	listing.Localities = []string{"Hellersdorf", "Marzahn"}
+	got := formatNotification(listing, "ru")
+	if !strings.HasPrefix(got, "🏠 1 комн. · 35 м² · €468 warm\n📍 Hellersdorf, Marzahn\n") {
+		t.Fatalf("rounded area or joined localities:\n%s", got)
+	}
+	if *listing.Area != area {
+		t.Fatal("formatting changed the listing area")
+	}
+}
+
+func TestNotificationRentalPeriod(t *testing.T) {
+	listing := webListing()
+	listing.Rooms = 2.5
+	listing.RentalPeriod = "short"
+	for _, tc := range []struct{ language, want string }{
+		{"ru", "🏠 2.5 комн. · 34 м² · €468 warm · на короткий срок\n"},
+		{"de", "🏠 2.5 Zi. · 34 m² · €468 warm · befristet\n"},
+		{"en", "🏠 2.5 rooms · 34 m² · €468 warm · short-term\n"},
+	} {
+		if got := formatNotification(listing, tc.language); !strings.HasPrefix(got, tc.want) {
+			t.Fatalf("%s short-term:\n%s", tc.language, got)
+		}
+	}
+
+	listing.RentalPeriod = "long"
+	if got := formatNotification(listing, "ru"); !strings.HasPrefix(got, "🏠 2.5 комн. · 34 м² · €468 warm\n") {
+		t.Fatalf("long-term shows a period:\n%s", got)
+	}
+}
+
+func TestNotificationWarnings(t *testing.T) {
+	listing := webListing()
+	listing.Paywall = true
+	listing.ExchangeRequired = true
+	want := "🏠 1 комн. · 34 м² · €468 warm\n📍 Hellersdorf\nJenaer Straße 54, 12627 Berlin\n" +
+		"⚠️ Требуется платный аккаунт на площадке\n⚠️ Требуется обмен квартиры\n\n🏢 Источник: Stadt und Land"
+	if got := formatNotification(listing, "ru"); got != want {
+		t.Fatalf("warnings:\n%s", got)
+	}
+}
+
+func TestNotificationInBerlinWohnenSource(t *testing.T) {
+	listing := webListing()
 	listing.Parser = "inberlinwohnen"
 	listing.URL = "https://www.degewo.de/de/properties/W1100-22215-0023-0402.html"
-	if got := formatNotification(listing, "en"); !strings.HasSuffix(got, "\nAddress: Suhler Straße 42, 12629 Berlin\ndegewo (inberlinwohnen.de)") {
-		t.Fatalf("inberlinwohnen.de listing without company line: %q", got)
+	got := formatNotification(listing, "en")
+	if !strings.HasPrefix(got, "🏠 1 rooms · 34 m² · €468 warm\n") || !strings.HasSuffix(got, "\n\n🏢 Source: degewo (inberlinwohnen.de)") {
+		t.Fatalf("inberlinwohnen.de listing:\n%s", got)
+	}
+}
+
+func TestCompactNotificationCutsOnlyAddress(t *testing.T) {
+	listing := webListing()
+	listing.Paywall = true
+	listing.ExchangeRequired = true
+	listing.Address = strings.Repeat("😀", 4096)
+	text, err := compactNotification(listing, "ru")
+	if err != nil || !utf8.ValidString(text) || notificationUnits(text) > 4096 || strings.Contains(text, listing.URL) {
+		t.Fatal("compact notification is invalid or too long", err)
+	}
+	for _, part := range []string{"🏠 1 комн. · 34 м² · €468 warm\n📍 Hellersdorf\n", "…\n⚠️ Требуется платный аккаунт на площадке\n⚠️ Требуется обмен квартиры\n\n🏢 Источник: Stadt und Land"} {
+		if !strings.Contains(text, part) {
+			t.Fatalf("compact notification lost %q", part)
+		}
 	}
 
-	listing.Parser = "stadtundland"
-	listing.Address = strings.Repeat("x", 5000)
-	got, err := compactNotification(listing, "en")
-	if err != nil || !strings.HasSuffix(got, "…\nStadt und Land") {
-		t.Fatal("long address cut the source line", err)
+	listing.Address = "Mitte, Berlin"
+	if text, err := compactNotification(listing, "ru"); err != nil || text != formatNotification(listing, "ru") {
+		t.Fatal("short notification changed", err)
+	}
+
+	before := formatNotification(listing, "ru")
+	listing.URL = strings.Repeat("x", 4097)
+	if got, err := compactNotification(listing, "ru"); err != nil || got != before {
+		t.Fatal("URL changed the text budget", err)
+	}
+
+	if _, err := compactNotificationLimit(listing, "ru", 1); err == nil {
+		t.Fatal("oversized fixed fields were accepted")
 	}
 }

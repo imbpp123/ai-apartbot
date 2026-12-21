@@ -88,7 +88,7 @@ func TestNotificationDeliveryPersistsSuccess(t *testing.T) {
 		}
 	}}
 	processor := service.NewNotificationDelivery(store, sender, rand.Reader)
-	if worked, err := processor.ProcessOne(t.Context()); err != nil || !worked || sender.calls != 1 || !strings.Contains(sender.text, "Preis: €1300") {
+	if worked, err := processor.ProcessOne(t.Context()); err != nil || !worked || sender.calls != 1 || !strings.HasPrefix(sender.text, "🏠 2.5 Zi. · €1300\n") {
 		t.Fatal("delivery did not refresh current content", worked, err, sender.text)
 	}
 	status, attempts, code := readDeliveryStatus(t, db)
