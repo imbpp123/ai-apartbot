@@ -221,6 +221,17 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 	}
 }
 
+func TestWBMPollerFollowsConfig(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		config := testConfig(t)
+		config.WBM = enabled
+		found := slices.ContainsFunc(enabledWebSources(config), func(source webSource) bool { return source.key == "wbm" })
+		if found != enabled {
+			t.Fatalf("WBM enabled %v: poller %v", enabled, found)
+		}
+	}
+}
+
 func TestWebSourceList(t *testing.T) {
 	seen := map[string]bool{}
 	for _, source := range webSources(testConfig(t)) {

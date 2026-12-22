@@ -27,6 +27,7 @@ func TestListingSourceName(t *testing.T) {
 		{"inberlinwohnen", "://bad", "inberlinwohnen.de"},
 		{"stadtundland", "https://www.stadtundland.de/wohnungssuche/1", "Stadt und Land"},
 		{"covivio", "https://www.covivio.immo/x", "Covivio"},
+		{"wbm", "https://www.wbm.de/x", "WBM"},
 		{"berlinflatsbot", "https://www.degewo.de/x", ""},
 	} {
 		if got := ListingSourceName(Listing{Parser: tc.parser, URL: tc.url}); got != tc.want {

@@ -38,6 +38,7 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | `VONOVIA_ENABLED` | `true` | `true` or `false`: poll the Vonovia flat search |
 | `DEUTSCHEWOHNEN_ENABLED` | `true` | `true` or `false`: poll the Deutsche Wohnen flat search |
 | `INBERLINWOHNEN_ENABLED` | `true` | `true` or `false`: poll the inberlinwohnen.de flat finder |
+| `WBM_ENABLED` | `false` | `true` or `false`: poll the WBM flat search. Needs permission of WBM, see [usage](usage.md#landlord-websites) |
 | `SENTRY_DSN` | empty | Sentry project DSN. Empty turns Sentry off |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification` |
 

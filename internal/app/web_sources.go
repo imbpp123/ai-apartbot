@@ -8,6 +8,7 @@ import (
 	"apartbot/internal/adapters/inberlinwohnen"
 	"apartbot/internal/adapters/stadtundland"
 	"apartbot/internal/adapters/vonovia"
+	"apartbot/internal/adapters/wbm"
 	"apartbot/internal/service"
 	"apartbot/internal/websource"
 )
@@ -30,6 +31,7 @@ func webSources(config Config) []webSource {
 		{key: vonovia.Name, fetcher: vonovia.NewClient(vonoviaHTTP), parser: vonovia.NewParser(), enabled: config.Vonovia},
 		{key: deutschewohnen.Name, fetcher: deutschewohnen.NewClient(vonoviaHTTP), parser: deutschewohnen.NewParser(), enabled: config.DeutscheWohnen},
 		{key: inberlinwohnen.Name, fetcher: inberlinwohnen.NewClient(), parser: inberlinwohnen.Parser{}, enabled: config.InBerlinWohnen},
+		{key: wbm.Name, fetcher: wbm.NewClient(), parser: wbm.Parser{}, enabled: config.WBM},
 	}
 }
 
