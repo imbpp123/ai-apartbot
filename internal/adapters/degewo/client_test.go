@@ -200,6 +200,8 @@ func TestFetchUsesListLinkForRelistedFlat(t *testing.T) {
 func TestFetchKeepsKeyWhenExposeFails(t *testing.T) {
 	client := site(t)
 	client.pages[numberLink(marzahn)] = answer{status: http.StatusServiceUnavailable}
+	// The list link works, but a flat with that link would come twice.
+	client.pages["/immosuche/details/helle-wohnung-1"] = answer{body: fixture(t, "expose.html")}
 	for range alertFailures {
 		offers, err := client.Fetch(t.Context())
 		if err != nil || len(offers) != 3 || offers[0].Key != marzahn || offers[0].Payload != nil {
@@ -215,6 +217,25 @@ func TestFetchKeepsKeyWhenExposeFails(t *testing.T) {
 	offers, err := client.Fetch(t.Context())
 	if err != nil || offers[0].Payload == nil || len(client.failures) != 0 {
 		t.Fatal("flat must be read at the next check", offers, err)
+	}
+}
+
+func TestFetchStopsWhenSiteRefuses(t *testing.T) {
+	for status, want := range map[int]string{http.StatusForbidden: "http_403", http.StatusTooManyRequests: "http_429"} {
+		client := site(t)
+		client.pages[numberLink(altglienicke)] = answer{status: status}
+		offers, err := client.Fetch(t.Context())
+		if offers != nil || reasonOf(t, err) != want {
+			t.Fatal(offers, err)
+		}
+
+		if last := (*client.requests)[len(*client.requests)-1]; last != numberLink(altglienicke) {
+			t.Fatal("request after the refusal", last)
+		}
+
+		if len(client.failures) != 0 {
+			t.Fatal("a refusal is not a failure of the flat")
+		}
 	}
 }
 

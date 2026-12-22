@@ -152,10 +152,11 @@ func TestParserGesobauLink(t *testing.T) {
 }
 
 func TestParserKeepsOtherLinks(t *testing.T) {
+	// The WBM parser writes the same link.
 	link := "https://www.wbm.de/wohnungen-berlin/angebote/details/?tx_openimmo_immobilie[immobilie]=50-517516/2/49"
 	listing, err := parsePayload(t, func(item *offerPayload) { item.Link = link })
-	if err != nil || listing.URL == "" {
-		t.Fatal("WBM link rejected", listing.URL, err)
+	if err != nil || listing.URL != link {
+		t.Fatal("WBM link changed", listing.URL, err)
 	}
 }
 

@@ -116,6 +116,21 @@ func TestFetchSkipsDuplicatesAndFlatsWithoutNumber(t *testing.T) {
 	}
 }
 
+func TestFetchKeepsOtherFlatsWhenOneHasBadValues(t *testing.T) {
+	bad := validFlat()
+	bad["rent"] = "auf Anfrage"
+	bad["link"] = "/immobiliensuche/wohnungssuche/detail/1770-10002-2.html"
+
+	offers, err := testClient(t, http.StatusOK, searchAnswer(2, 0, bad, validFlat())).Fetch(t.Context())
+	if err != nil || !slices.Equal(keysOf(offers), []string{"1770-10002-2", "1770-10001-1"}) {
+		t.Fatal("one bad flat stopped the check", keysOf(offers), err)
+	}
+
+	if _, err := (Parser{}).Parse(domain.SourceMessage{Payload: offers[0].Payload}); err == nil {
+		t.Fatal("flat without a price accepted")
+	}
+}
+
 func TestFetchReportsIncompleteListOnce(t *testing.T) {
 	logs := recordLogs(t)
 	short := searchAnswer(5, 2, validFlat())

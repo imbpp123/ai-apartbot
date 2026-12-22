@@ -57,6 +57,13 @@ type flat struct {
 	Link     string  `json:"link"`
 }
 
+// flatHeader is what the client needs. Only the parser reads the numbers, so
+// one flat with a bad value does not stop the check.
+type flatHeader struct {
+	Title string `json:"title"`
+	Link  string `json:"link"`
+}
+
 // Client reads all flats of the search in one request.
 type Client struct {
 	url        string
@@ -80,7 +87,7 @@ func (c *Client) Fetch(ctx context.Context) ([]domain.WebOffer, error) {
 	var offers []domain.WebOffer
 	seen := map[string]bool{}
 	for _, raw := range *list.Flats {
-		var item flat
+		var item flatHeader
 		if err := json.Unmarshal(raw, &item); err != nil {
 			return nil, domain.NewSourceError("invalid_json", err)
 		}

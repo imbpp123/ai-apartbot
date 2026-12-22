@@ -120,7 +120,9 @@ The degewo client also reads the page of each flat once per process, because
 only that page has the postal code. It skips flats outside Berlin. It opens the
 flat by its number, the same link that inberlinwohnen.de uses, so a user does not
 get the flat twice. If that link shows an old, deactivated offer, the client uses
-the link from the degewo list instead.
+the link from the degewo list instead. After another failure it tries again at the
+next check. If degewo refuses a request (403 or 429), the whole check fails and
+the next one waits longer.
 
 A fetcher may return only part of the list. The poller marks only the returned
 keys as seen and leaves the others alone. The inberlinwohnen.de client uses this:

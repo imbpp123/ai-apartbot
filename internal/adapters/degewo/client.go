@@ -151,8 +151,9 @@ func (c *Client) list(ctx context.Context) ([]listItem, error) {
 // readExpose reads the page of one flat. It prefers the link with the flat
 // number, because inberlinwohnen.de uses the same link and a user then gets the
 // flat only once. For a flat that was listed before, that link can show the old,
-// deactivated offer; then the link of the list is used. A failure is counted and
-// logged, and gives ok false. Only a stopped context returns an error.
+// deactivated offer; then the link of the list is used. Other failures do not
+// change the link: they are counted and logged, and give ok false. Only a stopped
+// context and a refusal of the site return an error.
 func (c *Client) readExpose(ctx context.Context, item listItem) (expose, bool, error) {
 	var failure error
 	for _, path := range []string{numberPath + url.PathEscape(strings.ReplaceAll(item.id, ".", "-")) + ".html", item.path} {
@@ -168,7 +169,14 @@ func (c *Client) readExpose(ctx context.Context, item listItem) (expose, bool, e
 
 		if err != nil {
 			failure = err
-			continue
+			switch failureReason(err) {
+			case "inactive_offer", "wrong_flat", "http_404":
+				continue
+			case "http_403", "http_429":
+				return expose{}, false, err
+			}
+
+			break
 		}
 
 		delete(c.failures, item.id)

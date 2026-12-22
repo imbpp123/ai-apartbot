@@ -97,8 +97,8 @@ The bot checks these websites every five minutes, except those marked as off:
   to one hour late.
 - Stadt und Land and Gewobag flats are also on inberlinwohnen.de with the same
   link. A user gets such a flat only once.
-- Flats of HOWOGE, degewo, GESOBAU and WBM also have one link on both websites.
-  Only a flat that degewo listed again can come twice.
+- Flats of HOWOGE, berlinovo, degewo, GESOBAU and WBM also have one link on both
+  websites. Only a flat that degewo listed again can come twice.
 - HOWOGE, berlinovo, degewo, GESOBAU and WBM do not allow bots without their
   permission, so these websites are off. Set `<SOURCE>_ENABLED=true` only after
   you have it in writing.
