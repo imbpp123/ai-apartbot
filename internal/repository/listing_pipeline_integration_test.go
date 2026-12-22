@@ -121,12 +121,12 @@ func TestListingResultIsAtomic(t *testing.T) {
 	}
 }
 
-func TestRoomConflictQuarantinesPreviouslyParsedListing(t *testing.T) {
+func TestNewParserVersionQuarantinesOldListing(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	id := uuid.New()
 	message := domain.SourceMessage{ID: id, AccountID: 7, Source: "user:42", MessageID: 1,
 		SentAt:  time.Now().UTC(),
-		Text:    "Long term: 4 rooms for €1586 flat offering at Friedrich-Wilhelm-Platz 9, Friedenau, Berlin https://www.immobilienscout24.de/expose/120342548/",
+		Text:    "Long term: 25 rooms for €1586 flat offering at Friedrich-Wilhelm-Platz 9, Friedenau, Berlin https://www.immobilienscout24.de/expose/120342548/",
 		Payload: []byte(`{"Media":{"Webpage":{"URL":"https://www.immobilienscout24.de/expose/120342548/","Description":"3 Zimmer - 122 qm"}}}`)}
 	if err := NewPostgresSourceRepository(db.pool).SaveMessage(t.Context(), message); err != nil {
 		t.Fatal(err)
@@ -145,10 +145,10 @@ func TestRoomConflictQuarantinesPreviouslyParsedListing(t *testing.T) {
 	var status, reason, version string
 	if err := db.pool.QueryRow(t.Context(), `SELECT p.id, l.id, p.status, p.reason_code, p.version
 		FROM listing_parse_results p JOIN listings l USING (source_message_id)
-		WHERE p.source_message_id = $1`, id).Scan(&resultID, &listingID, &status, &reason, &version); err != nil || resultID != old.ID || listingID != old.Listing.ID || status != "review" || reason != "conflicting_rooms" || version != (berlinflats.Parser{}).Version() {
+		WHERE p.source_message_id = $1`, id).Scan(&resultID, &listingID, &status, &reason, &version); err != nil || resultID != old.ID || listingID != old.Listing.ID || status != "review" || reason != "invalid_rooms" || version != (berlinflats.Parser{}).Version() {
 		t.Fatal("old listing was not marked for review or its IDs were replaced", status, reason, err)
 	}
 	if pending, err := repo.ReadPending(t.Context(), 7, "user:42", "berlinflatsbot", (berlinflats.Parser{}).Version(), time.Now().Add(-domain.SourceMessageMaxAge)); err != nil || len(pending) != 0 {
-		t.Fatal("conflict was left in an automatic retry loop", pending, err)
+		t.Fatal("review was left in an automatic retry loop", pending, err)
 	}
 }

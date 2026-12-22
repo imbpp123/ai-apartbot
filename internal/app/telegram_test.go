@@ -231,3 +231,7 @@ func TestWebSourceList(t *testing.T) {
 		seen[source.key] = true
 	}
 }
+
+func (*telegramUsersStub) UnblockTelegram(context.Context, string) error {
+	return nil
+}

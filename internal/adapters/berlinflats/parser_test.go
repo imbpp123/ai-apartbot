@@ -112,11 +112,11 @@ func TestPreviewArea(t *testing.T) {
 		{"different host", preview(t, "https://example.com/expose/172264928", "55 qm"), nil, ""},
 		{"no area", preview(t, url, "2 Zimmer in Berlin"), nil, ""},
 		{"invalid JSON", []byte(`{`), nil, "invalid_payload"},
-		{"area precision", preview(t, url, "55.555 qm"), nil, "invalid_area"},
-		{"zero", preview(t, url, "0 qm"), nil, "invalid_area"},
-		{"conflicting areas", preview(t, url, "55 qm 60 qm"), nil, "ambiguous_area"},
-		{"conflicting rooms", preview(t, url, "1 Zimmer - 55 qm"), nil, "conflicting_rooms"},
-		{"multiple room values", preview(t, url, "2 Zimmer - 1 Zimmer - 55 qm"), nil, "conflicting_rooms"},
+		{"area precision", preview(t, url, "55.555 qm"), nil, ""},
+		{"zero", preview(t, url, "0 qm"), nil, ""},
+		{"conflicting areas", preview(t, url, "55 qm 60 qm"), nil, ""},
+		{"conflicting rooms", preview(t, url, "1 Zimmer - 55 qm"), areaPtr(55), ""},
+		{"multiple room values", preview(t, url, "2 Zimmer - 1 Zimmer - 55 qm"), areaPtr(55), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := (Parser{}).Parse(domain.SourceMessage{Text: text, Payload: tc.payload})
@@ -171,14 +171,13 @@ func TestListingProviderURLValidation(t *testing.T) {
 	}
 }
 
-func TestConflictingRoomsAreNotCorrected(t *testing.T) {
+func TestMessageRoomsWinOverPreview(t *testing.T) {
 	url := "https://www.immobilienscout24.de/expose/120342548/"
 	text := "Long term: 4 rooms for €1586 flat offering at Friedrich-Wilhelm-Platz 9, Friedenau (Schöneberg), Berlin\n" + url
 	payload := preview(t, url, "Etagenwohnung (Wohnung/Miete): 3 Zimmer - 122 qm - Friedrich-Wilhelm-Platz 9, Berlin")
 	listing, err := (Parser{}).Parse(domain.SourceMessage{Text: text, Payload: payload})
-	var failure *domain.ListingParseError
-	if !errors.As(err, &failure) || failure.Code != "conflicting_rooms" || listing.URL != "" {
-		t.Fatal("conflicting data was silently selected", listing, err)
+	if err != nil || listing.Rooms != 4 || listing.Area == nil || *listing.Area != 122 {
+		t.Fatal("preview rooms changed or hid the listing", listing, err)
 	}
 }
 

@@ -154,7 +154,7 @@ func TestNotificationDeliveryCancelsChangedConditions(t *testing.T) {
 				var query string
 				switch mode {
 				case "filter":
-					query = "UPDATE filters SET price_max = 1200 WHERE state = 'active'"
+					query = "UPDATE filters SET price_max = 1199 WHERE state = 'active'"
 				case "exact rooms":
 					query = "UPDATE filters SET rooms_exact = 2 WHERE state = 'active'"
 				case "review":

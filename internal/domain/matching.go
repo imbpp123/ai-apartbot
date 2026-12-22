@@ -33,7 +33,7 @@ func MatchListing(listing Listing, filter ApartmentFilter) MatchResult {
 	if !filter.Rooms.matches(listing.Rooms) {
 		return MatchResult{NotMatched, "rooms"}
 	}
-	if filter.Price != nil && (filter.Price.Min != nil && listing.PriceEUR < *filter.Price.Min || filter.Price.Max != nil && listing.PriceEUR >= *filter.Price.Max) {
+	if filter.Price != nil && (filter.Price.Min != nil && listing.PriceEUR < *filter.Price.Min || filter.Price.Max != nil && listing.PriceEUR > *filter.Price.Max) {
 		return MatchResult{NotMatched, "price"}
 	}
 	if filter.Location != nil && len(listing.Localities) == 0 {

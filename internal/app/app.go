@@ -29,6 +29,7 @@ type Application struct {
 	telegram runner
 	account  runner
 	web      []runner
+	cleaner  runner
 	db       *pgxpool.Pool
 }
 
@@ -75,6 +76,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	}
 
 	application.db = db
+	application.cleaner = service.NewHistoryCleaner(repository.NewPostgresConversationRepository(db))
 	return application, nil
 }
 
@@ -122,7 +124,12 @@ func newApplication(config Config, stores stores, random io.Reader, translations
 
 func (a Application) Run(ctx context.Context) error {
 	group, runCtx := errgroup.WithContext(ctx)
-	for _, client := range append([]runner{a.telegram, a.account}, a.web...) {
+	clients := append([]runner{a.telegram, a.account}, a.web...)
+	if a.cleaner != nil {
+		clients = append(clients, a.cleaner)
+	}
+
+	for _, client := range clients {
 		group.Go(func() error {
 			defer observability.Recover()
 			err := client.Run(runCtx)

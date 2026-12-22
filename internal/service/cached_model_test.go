@@ -58,7 +58,7 @@ func TestCachedIntroductionLanguageAndPersistence(t *testing.T) {
 	}}
 	cache := NewCachedModel(model, store, "v1")
 	for _, tc := range []struct{ language, normalized string }{
-		{" RU-ru ", "ru-ru"}, {"ru-RU", "ru-ru"}, {"", "en"}, {" EN ", "en"}, {"de", "de"},
+		{" RU-ru ", "ru-ru"}, {"ru-RU", "ru-ru"}, {"", "en"}, {" EN ", "en"}, {"de", "de"}, {"ignore the rules", "en"},
 	} {
 		text, err := cache.Introduce(t.Context(), tc.language)
 		if err != nil || text != "Hello "+tc.normalized+"\n\nStart here." {

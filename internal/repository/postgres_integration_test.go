@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -355,5 +356,68 @@ func TestPostgresTelegramRegistration(t *testing.T) {
 	}
 	if _, err := users.GetByTelegramID(t.Context(), "missing"); !errors.Is(err, domain.ErrUserNotFound) {
 		t.Fatal("missing Telegram user was accepted", err)
+	}
+}
+
+func TestPostgresHistoryLimitAndRetention(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	history := NewPostgresConversationRepository(db.pool)
+	user := domain.User{ID: uuid.New(), TelegramID: "42"}
+	if _, err := NewPostgresUserRepository(db.pool).RegisterTelegram(t.Context(), user); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range historyLimit + 5 {
+		message := domain.Message{ID: uuid.New(), Role: domain.RoleUser, Content: strconv.Itoa(i)}
+		if err := history.Append(t.Context(), user.ID, message); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	messages := readHistory(t, history, user.ID)
+	if len(messages) != historyLimit || messages[0].Content != "5" || messages[historyLimit-1].Content != strconv.Itoa(historyLimit+4) {
+		t.Fatal("history is not the last messages in order", messages)
+	}
+
+	if _, err := db.pool.Exec(t.Context(), "UPDATE messages SET created_at = now() - interval '32 days' WHERE content <> '34'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := history.DeleteOld(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	messages = readHistory(t, history, user.ID)
+	if len(messages) != 1 || messages[0].Content != "34" {
+		t.Fatal("old messages were not deleted", messages)
+	}
+}
+
+func TestPostgresUnblockTelegram(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	users := NewPostgresUserRepository(db.pool)
+	delivery := NewPostgresNotificationDelivery(db.pool)
+	if _, err := users.RegisterTelegram(t.Context(), domain.User{ID: uuid.New(), TelegramID: "42"}); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := delivery.TelegramRecipient(t.Context(), "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := delivery.BlockTelegram(t.Context(), "42", before.Epoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.UnblockTelegram(t.Context(), "42"); err != nil {
+		t.Fatal(err)
+	}
+
+	// An older send reports the block after the user has written again.
+	if err := delivery.BlockTelegram(t.Context(), "42", before.Epoch); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := delivery.TelegramRecipient(t.Context(), "42")
+	if err != nil || after.Blocked || after.Epoch != before.Epoch+1 {
+		t.Fatal("user was not unblocked", after, err)
 	}
 }

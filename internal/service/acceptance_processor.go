@@ -108,17 +108,16 @@ func prepareAcceptanceReport(state domain.DeliveryState) (domain.Notification, e
 
 func acceptanceReason(code string) string {
 	reasons := map[string]string{
-		"invalid_filter":    "активный фильтр некорректен; проверь диапазоны [min, max)",
-		"no_active_filter":  "нет активного фильтра",
-		"rooms":             "количество комнат вне диапазона",
-		"price":             "цена вне диапазона",
-		"locality":          "часть района не входит в выбранные",
-		"rental_period":     "срок аренды не подходит",
-		"unknown_locality":  "часть района не определена, а фильтр её ограничивает",
-		"not_listing":       "служебное сообщение, не объявление",
-		"unknown_format":    "текст не соответствует шаблону BerlinFlatsBot",
-		"invalid_rooms":     "некорректное количество комнат",
-		"conflicting_rooms": "комнаты в тексте и предпросмотре ссылки не совпадают",
+		"invalid_filter":   "активный фильтр некорректен; минимум должен быть меньше максимума",
+		"no_active_filter": "нет активного фильтра",
+		"rooms":            "количество комнат вне диапазона",
+		"price":            "цена вне диапазона",
+		"locality":         "часть района не входит в выбранные",
+		"rental_period":    "срок аренды не подходит",
+		"unknown_locality": "часть района не определена, а фильтр её ограничивает",
+		"not_listing":      "служебное сообщение, не объявление",
+		"unknown_format":   "текст не соответствует шаблону BerlinFlatsBot",
+		"invalid_rooms":    "некорректное количество комнат",
 	}
 	if reason := reasons[code]; reason != "" {
 		return reason + " (" + code + ")"

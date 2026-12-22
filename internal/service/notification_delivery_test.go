@@ -207,7 +207,7 @@ func TestDeliveryRechecksAfterWaiting(t *testing.T) {
 				case "URL changed":
 					store.state.Listing.URL += "2"
 				case "filter changed":
-					store.state.Filter.Price = &domain.IntRange{Max: intPtr(1200)}
+					store.state.Filter.Price = &domain.IntRange{Max: intPtr(1199)}
 				case "missing area":
 					store.state.Filter.Space = &domain.IntRange{Min: intPtr(50)}
 				case "invalid filter":

@@ -6,11 +6,13 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"apartbot/internal/domain"
 )
 
 type userDatabase interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
@@ -48,4 +50,16 @@ func (r *PostgresUserRepository) RegisterTelegram(ctx context.Context, candidate
 	}
 
 	return user, nil
+}
+
+// UnblockTelegram allows delivery again. It always starts a new epoch, so an
+// older send that fails later cannot block the user again.
+func (r *PostgresUserRepository) UnblockTelegram(ctx context.Context, telegramID string) error {
+	_, err := r.db.Exec(ctx, `UPDATE users SET telegram_delivery_blocked = false, telegram_delivery_epoch = telegram_delivery_epoch + 1
+		WHERE telegram_id = $1`, telegramID)
+	if err != nil {
+		return fmt.Errorf("unblock Telegram user: %w", err)
+	}
+
+	return nil
 }

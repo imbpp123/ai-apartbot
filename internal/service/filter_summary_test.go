@@ -21,13 +21,13 @@ func TestLocalizedSummary(t *testing.T) {
 	}{
 		{
 			"ru",
-			"Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): меньше 2000\nЧасти районов: Mitte, Pankow",
+			"Срок аренды: долгосрочная, без мебели\nКомнаты: от 2 включительно до 3 исключительно\nЦена (€/месяц): до (включительно) 2000\nЧасти районов: Mitte, Pankow",
 			"Срок аренды: без ограничений\nКомнаты: без ограничений\nЦена (€/месяц): без ограничений\nЧасти районов: весь Берлин\nВы будете получать все входящие объявления.",
 			"Срок аренды: краткосрочная, с мебелью",
 		},
 		{
 			"de",
-			"Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): weniger als 2000\nOrtsteile: Mitte, Pankow",
+			"Mietdauer: langfristig, unmöbliert\nZimmer: ab 2 einschließlich, unter 3\nPreis (€/Monat): bis (einschließlich) 2000\nOrtsteile: Mitte, Pankow",
 			"Mietdauer: keine Einschränkungen\nZimmer: keine Einschränkungen\nPreis (€/Monat): keine Einschränkungen\nOrtsteile: ganz Berlin\nSie erhalten alle neuen Wohnungsangebote.",
 			"Mietdauer: kurzfristig, möbliert",
 		},
@@ -64,7 +64,7 @@ func TestLocalizedSummaryRanges(t *testing.T) {
 		{&domain.IntRange{Min: intPtr(0), Max: intPtr(4)}, "от 0 включительно до 4 исключительно", "ab 0 einschließlich, unter 4"},
 	} {
 		for language, want := range map[string]string{"ru": tc.ru, "de": tc.de} {
-			if got := (FilterSummary{language: language}).formatRange(tc.r); got != want {
+			if got := (FilterSummary{language: language}).formatRooms(tc.r); got != want {
 				t.Fatalf("%s: %q != %q", language, got, want)
 			}
 		}
@@ -77,6 +77,21 @@ func TestAreaOnlyFilterHasUnrestrictedSummary(t *testing.T) {
 		summary := FilterSummary{language: language}
 		if got := summary.Format(filter); got != summary.Format(domain.ApartmentFilter{}) {
 			t.Fatal("stored area changed the summary", language, got)
+		}
+	}
+}
+
+func TestLocalizedPriceMaximumIsInclusive(t *testing.T) {
+	maximum := &domain.IntRange{Max: intPtr(1500)}
+	interval := &domain.IntRange{Min: intPtr(900), Max: intPtr(1500)}
+	for language, want := range map[string][2]string{
+		"ru": {"до (включительно) 1500", "от 900 до 1500 включительно"},
+		"de": {"bis (einschließlich) 1500", "von 900 bis 1500 einschließlich"},
+		"en": {"up to (inclusive) 1500", "from 900 to 1500 inclusive"},
+	} {
+		summary := FilterSummary{language: language}
+		if got := [2]string{summary.formatPrice(maximum), summary.formatPrice(interval)}; got != want {
+			t.Fatalf("%s: %q != %q", language, got, want)
 		}
 	}
 }

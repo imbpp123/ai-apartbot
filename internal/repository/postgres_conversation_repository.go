@@ -11,6 +11,9 @@ import (
 	"apartbot/internal/domain"
 )
 
+// historyLimit is the number of last messages that the model sees.
+const historyLimit = 30
+
 type conversationDatabase interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -34,7 +37,9 @@ func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUI
 }
 
 func (r *PostgresConversationRepository) Read(ctx context.Context, id uuid.UUID) ([]domain.Message, error) {
-	rows, err := r.db.Query(ctx, `SELECT id, role, content FROM messages WHERE user_id = $1 ORDER BY sequence`, id.String())
+	rows, err := r.db.Query(ctx, `SELECT id, role, content FROM (
+			SELECT id, role, content, sequence FROM messages WHERE user_id = $1 ORDER BY sequence DESC LIMIT $2
+		) recent ORDER BY sequence`, id.String(), historyLimit)
 	if err != nil {
 		return nil, fmt.Errorf("read conversation: %w", err)
 	}
@@ -54,4 +59,14 @@ func (r *PostgresConversationRepository) Read(ctx context.Context, id uuid.UUID)
 	}
 
 	return messages, nil
+}
+
+// DeleteOld deletes messages of all users older than one month.
+func (r *PostgresConversationRepository) DeleteOld(ctx context.Context) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM messages WHERE created_at < now() - interval '1 month'`)
+	if err != nil {
+		return fmt.Errorf("delete old messages: %w", err)
+	}
+
+	return nil
 }

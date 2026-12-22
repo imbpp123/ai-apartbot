@@ -144,7 +144,7 @@ func TestSummary(t *testing.T) {
 		r    *domain.IntRange
 		want string
 	}{{nil, "no restrictions"}, {&domain.IntRange{Min: intPtr(2)}, "from (inclusive) 2"}, {&domain.IntRange{Max: intPtr(2)}, "less than 2"}, {&domain.IntRange{Min: intPtr(2), Max: intPtr(4)}, "from 2 inclusive to 4 exclusive"}} {
-		if got := (FilterSummary{}).formatRange(tc.r); got != tc.want {
+		if got := (FilterSummary{}).formatRooms(tc.r); got != tc.want {
 			t.Fatalf("%s != %s", got, tc.want)
 		}
 	}

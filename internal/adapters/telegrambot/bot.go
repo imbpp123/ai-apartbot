@@ -25,6 +25,7 @@ const deliveryWorkers = 4
 type userService interface {
 	Register(context.Context, int64) (domain.User, error)
 	Get(context.Context, int64) (domain.User, error)
+	Unblock(context.Context, int64) error
 }
 
 type Dialogue interface {
@@ -49,6 +50,8 @@ type chatWorker struct {
 	dialogue Dialogue
 	overflow bool
 	blocked  bool
+	// blockedAt is the Unix time of the block.
+	blockedAt int64
 }
 
 type Runtime struct {
@@ -261,8 +264,17 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 		command = command[:at]
 	}
 
-	if worker.blocked && command != "/start" {
-		return
+	if command != "/start" {
+		// Skip messages that were already in the queue when the user blocked the bot.
+		if worker.blocked && int64(message.Date) <= worker.blockedAt {
+			return
+		}
+		if err := r.users.Unblock(ctx, telegramID); err != nil {
+			r.failed(ctx, worker, telegramID)
+			return
+		}
+
+		worker.blocked = false
 	}
 
 	if command == "/start" || worker.dialogue == nil {
@@ -304,7 +316,7 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 
 	if err := worker.dialogue.Handle(ctx, command, message.From.LanguageCode); err != nil {
 		if errors.Is(err, bot.ErrorForbidden) {
-			worker.blocked = true
+			worker.block()
 			worker.dialogue = nil
 			return
 		}
@@ -323,6 +335,11 @@ func (r *Runtime) process(ctx context.Context, worker *chatWorker, message *mode
 	}
 }
 
+func (w *chatWorker) block() {
+	w.blocked = true
+	w.blockedAt = time.Now().Unix()
+}
+
 func (r *Runtime) failed(ctx context.Context, worker *chatWorker, chatID int64) {
 	worker.dialogue = nil
 	slog.Error("dialogue failed", "component", "telegram")
@@ -333,7 +350,7 @@ func (r *Runtime) reply(ctx context.Context, worker *chatWorker, chatID int64, t
 	if err := r.sender.send(ctx, chatID, text); err != nil {
 		worker.dialogue = nil
 		if errors.Is(err, bot.ErrorForbidden) {
-			worker.blocked = true
+			worker.block()
 		}
 
 		slog.Error("message delivery failed", "component", "telegram")
