@@ -107,7 +107,8 @@ The bot checks these websites every five minutes, except those marked as off:
 When an address names no Ortsteil, the bot uses its postal code. A postal code
 can cover several Ortsteile; then the listing matches a filter with any of them.
 
-The bot keeps source messages and their listings for one month.
+The bot keeps source messages and their listings for one year. It deletes
+notifications after one month.
 
 ## Notifications
 

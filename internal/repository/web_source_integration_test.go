@@ -105,7 +105,7 @@ func TestWebSourceOfferOnlineAfterMessagePruneIsNotSavedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	later := start.AddDate(0, 1, 2)
+	later := start.AddDate(1, 0, 2)
 	if err := repo.PruneExpired(t.Context(), 0, "stadtundland", later); err != nil {
 		t.Fatal(err)
 	}

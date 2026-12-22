@@ -148,7 +148,7 @@ func (r *PostgresWebSourceRepository) PruneKeys(ctx context.Context, accountID i
 	return nil
 }
 
-// PruneExpired deletes messages older than one month. Keys and cursors stay.
+// PruneExpired deletes messages older than one year. Keys and cursors stay.
 func (r *PostgresWebSourceRepository) PruneExpired(ctx context.Context, accountID int64, source string, now time.Time) error {
 	return NewPostgresSourceRepository(r.db).PruneExpired(ctx, accountID, source, now)
 }
