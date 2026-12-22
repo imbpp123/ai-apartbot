@@ -405,3 +405,19 @@ func TestPollerReportsPipelineThatStaysBroken(t *testing.T) {
 		t.Fatal("broken pipeline not reported", errorsLogged)
 	}
 }
+
+func TestPollerAlertsWhenSourceStaysEmpty(t *testing.T) {
+	logs := recordLogs(t)
+	fetcher := &fetcherFake{results: []fetchResult{{offers: []domain.WebOffer{offer("a", "{}")}}}}
+	for range 600 {
+		fetcher.results = append(fetcher.results, fetchResult{})
+	}
+
+	// 600 empty checks take 50 hours.
+	testPoller(t, fetcher, &storeFake{keys: map[string]bool{}}, &pipelineFake{}, 601)
+
+	alerts := logs.levels("ERROR")
+	if len(alerts) != 2 || !strings.Contains(alerts[0], "web source lists no offers") {
+		t.Fatal("wrong alerts for an empty source", alerts)
+	}
+}

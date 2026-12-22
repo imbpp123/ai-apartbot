@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -210,5 +211,42 @@ func TestDailyLimitLogsReachSentryWithoutUserID(t *testing.T) {
 	payload, err := json.Marshal(transport.logs)
 	if err != nil || bytes.Contains(payload, []byte("private-user")) || bytes.Contains(payload, []byte("user_id")) {
 		t.Fatal("user ID was exported", err)
+	}
+}
+
+func TestWebSourceAlertsNameTheirSource(t *testing.T) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	transport := &testTransport{}
+	stop, err := setup(testConfig(), transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, source := range []string{"covivio", "vonovia", "user:42"} {
+		slog.Error("web source check failed", "source", source, "reason", "http_503")
+	}
+	stop()
+
+	if len(transport.events) != 3 || len(transport.logs) != 3 {
+		t.Fatal("alerts were lost", len(transport.events), len(transport.logs))
+	}
+
+	first, second, private := transport.events[0], transport.events[1], transport.events[2]
+	if first.Message != "web source check failed" || first.Tags["source"] != "covivio" || first.Tags["reason"] != "http_503" || second.Tags["source"] != "vonovia" {
+		t.Fatal("alert does not name its source", first.Message, first.Tags, second.Tags)
+	}
+
+	if len(first.Fingerprint) == 0 || slices.Equal(first.Fingerprint, second.Fingerprint) {
+		t.Fatal("two sources share one issue", first.Fingerprint, second.Fingerprint)
+	}
+
+	if _, ok := private.Tags["source"]; ok || len(private.Fingerprint) != 0 {
+		t.Fatal("chat ID was exported", private.Tags, private.Fingerprint)
+	}
+
+	if transport.logs[0].Attributes["source"].AsString() != "covivio" || transport.logs[0].Body != "web source check failed" {
+		t.Fatal("log does not name its source", transport.logs[0])
 	}
 }

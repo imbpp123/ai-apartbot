@@ -9,11 +9,25 @@ import (
 	"github.com/getsentry/sentry-go/attribute"
 )
 
-// reasonKey names the only free-form attribute that may leave the process.
-const reasonKey = "reason"
+// reasonKey and sourceKey name the only attributes that may leave the process.
+const (
+	reasonKey = "reason"
+	sourceKey = "source"
+)
 
 // reasonPattern allows short error classes such as AUTH_KEY_UNREGISTERED or timeout.
 var reasonPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+
+// sourcePattern allows source names such as covivio, but no chat keys such as user:42.
+var sourcePattern = regexp.MustCompile(`^[a-z]{1,32}$`)
+
+func safeSource(source string) string {
+	if !sourcePattern.MatchString(source) {
+		return ""
+	}
+
+	return source
+}
 
 func safeReason(reason string) string {
 	if !reasonPattern.MatchString(reason) {
@@ -42,12 +56,19 @@ func sanitize(config Config, event *sentry.Event) *sentry.Event {
 		tags[reasonKey] = reason
 	}
 
+	// The stack is the same for all sources, so give each source its own issue.
+	var fingerprint []string
+	if source := safeSource(event.Tags[sourceKey]); source != "" {
+		tags[sourceKey] = source
+		fingerprint = []string{"{{ default }}", message, source}
+	}
+
 	// Build a new event so future SDK fields cannot add private context by default.
 	return &sentry.Event{
 		EventID: event.EventID, Timestamp: event.Timestamp, Level: event.Level,
 		Message: message, Platform: "go", Logger: "wohnzilla", ServerName: "wohnzilla",
 		Release: "wohnzilla@" + config.Version, Environment: config.Environment,
-		Tags: tags, Sdk: event.Sdk,
+		Tags: tags, Fingerprint: fingerprint, Sdk: event.Sdk,
 		Exception: []sentry.Exception{{Type: kind, Value: message, Stacktrace: stack, Mechanism: &sentry.Mechanism{Type: "generic", Handled: &handled}}},
 	}
 }
@@ -56,7 +77,11 @@ func safeMessage(message string) string {
 	switch message {
 	case "configuration failed", "application startup failed", "application failed",
 		"polling failed; stopping bot", "dialogue failed", "message delivery failed", "Unhandled panic",
-		"source sync keeps failing", "OpenAI request failed", "global daily message limit reached":
+		"source sync keeps failing", "OpenAI request failed", "global daily message limit reached",
+		"web source check failed", "web source lists no offers", "source gave no listings for a day",
+		"source listings cannot be read", "source subscription was deactivated", "source parser panicked",
+		"web source offer rejected", "web source offer skipped", "web source exposé read failed three times",
+		"notifications were not delivered":
 		return message
 	default:
 		return "Application error"
@@ -84,6 +109,12 @@ func sanitizeLog(config Config, log *sentry.Log) *sentry.Log {
 		}
 	}
 
+	if value, ok := log.Attributes[sourceKey]; ok && value.Type() == attribute.STRING {
+		if source := safeSource(value.AsString()); source != "" {
+			attributes[sourceKey] = attribute.StringValue(source)
+		}
+	}
+
 	return &sentry.Log{
 		Timestamp: log.Timestamp, TraceID: log.TraceID, SpanID: log.SpanID,
 		Level: log.Level, Severity: log.Severity, Body: safeLogMessage(log.Body),
@@ -99,7 +130,12 @@ func safeLogMessage(message string) string {
 		"polling failed; waiting for reconnect", "source sync failed; will retry",
 		"introduction unavailable; using English fallback", "active filter is invalid; matching skipped",
 		"notification delivery failed; will retry", "notification result save failed; will retry",
-		"source message needs review", "source sync recovered", "daily message limit reached":
+		"source message needs review", "source sync recovered", "daily message limit reached",
+		"web source poller started", "web source checked", "web source recovered",
+		"web source check failed; will retry", "web source pipeline failed; will retry",
+		"web source check read", "web source exposé read failed",
+		"translation unavailable; using English fallback", "translations unavailable at startup; using built-in texts",
+		"old dialogue messages were not deleted; will retry":
 		return message
 	}
 	if safe := safeMessage(message); safe != "Application error" {

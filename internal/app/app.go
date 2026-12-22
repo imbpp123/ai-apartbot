@@ -45,6 +45,9 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 		return nil, fmt.Errorf("DATABASE_URL must be a valid PostgreSQL connection string")
 	}
 	dbConfig.ConnConfig.ConnectTimeout = 10 * time.Second
+	if _, set := dbConfig.ConnConfig.RuntimeParams["statement_timeout"]; !set {
+		dbConfig.ConnConfig.RuntimeParams["statement_timeout"] = "30s"
+	}
 	startupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	db, err := pgxpool.NewWithConfig(startupCtx, dbConfig)

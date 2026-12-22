@@ -75,9 +75,18 @@ If reading a source chat fails, the log shows a short `reason`, for example
 the Telegram error `AUTH_KEY_UNREGISTERED`. After a failure the bot waits
 longer before each new try: 15 s, 30 s, 1 min, then 2 min until a sync works
 again. The first two failures log a warning. The third failure in a row (about
-45 seconds after the first) logs one error `source sync keeps failing`. With
-Sentry this creates an issue, so you can set an alert for it. Later failures
-log nothing until `source sync recovered`.
+45 seconds after the first) logs one error `source sync keeps failing`, and then
+one more error per hour until `source sync recovered`. With Sentry this creates
+an issue, so you can set an alert for it.
+
+A source can also stop without a failure. Then the bot logs one of these errors:
+
+| Error | Meaning |
+| --- | --- |
+| `source subscription was deactivated` | `@BerlinFlatsBot` stopped sending. Send `/search` to it from the personal account |
+| `source gave no listings for a day` | A Telegram source had no readable listing for 24 hours |
+| `source listings cannot be read` | The parser could not read 10 messages in a row. The format has probably changed |
+| `web source lists no offers` | A website answered, but its list was empty for 24 hours |
 
 If an OpenAI request fails, the bot logs the error `OpenAI request failed` with
 the OpenAI error code as `reason`, for example `expired_secret_key` or
@@ -90,4 +99,5 @@ reached` per user and day, with the internal user UUID only.
 
 When `SENTRY_DSN` is set, the bot sends errors, panics and INFO+ logs to Sentry.
 Before sending, it removes user data, chat IDs, raw error texts and local
-variables. Only known event names, code locations and the short `reason` are sent.
+variables. Only known event names, code locations, the short `reason` and the
+name of the source, for example `covivio`, are sent. Each source gets its own issue.
