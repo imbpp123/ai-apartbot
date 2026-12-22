@@ -22,20 +22,20 @@ func TestSourceRetentionAndFreshQueue(t *testing.T) {
 	sources := NewPostgresSourceRepository(connection)
 	listings := NewPostgresListingRepository(connection)
 	now := time.Date(2026, time.November, 2, 12, 0, 0, 0, time.UTC)
-	monthAgo := time.Date(2026, time.October, 2, 12, 0, 0, 0, time.UTC)
+	yearAgo := time.Date(2025, time.November, 2, 12, 0, 0, 0, time.UTC)
 	var ids []uuid.UUID
 	for i, item := range []struct {
 		account int64
 		source  string
 		sentAt  time.Time
 	}{
-		{7, "user:42", monthAgo.Add(-time.Microsecond)},
-		{7, "user:42", monthAgo},
+		{7, "user:42", yearAgo.Add(-time.Microsecond)},
+		{7, "user:42", yearAgo},
 		{7, "user:42", now.Add(-time.Minute)},
 		{7, "user:42", now.Add(-5 * time.Minute)},
 		{7, "user:42", now.Add(-5*time.Minute - time.Microsecond)},
-		{8, "user:42", monthAgo.Add(-time.Microsecond)},
-		{7, "user:99", monthAgo.Add(-time.Microsecond)},
+		{8, "user:42", yearAgo.Add(-time.Microsecond)},
+		{7, "user:99", yearAgo.Add(-time.Microsecond)},
 	} {
 		id := uuid.New()
 		ids = append(ids, id)
@@ -70,7 +70,7 @@ func TestSourceRetentionAndFreshQueue(t *testing.T) {
 	}
 }
 
-func TestSourceRetentionClampsCalendarMonth(t *testing.T) {
+func TestSourceRetentionClampsLeapDay(t *testing.T) {
 	db := newPostgresTestDatabase(t)
 	connection, err := db.pool.Acquire(t.Context())
 	if err != nil {
@@ -81,7 +81,7 @@ func TestSourceRetentionClampsCalendarMonth(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewPostgresSourceRepository(connection)
-	now := time.Date(2027, time.March, 31, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2028, time.February, 29, 12, 0, 0, 0, time.UTC)
 	boundary := time.Date(2027, time.February, 28, 12, 0, 0, 0, time.UTC)
 	for i, sentAt := range []time.Time{boundary.Add(-time.Microsecond), boundary} {
 		if err := repo.SaveMessage(t.Context(), domain.SourceMessage{AccountID: 7, Source: "user:42", MessageID: i + 1,
@@ -94,9 +94,9 @@ func TestSourceRetentionClampsCalendarMonth(t *testing.T) {
 	}
 	var count int
 	if err := connection.QueryRow(t.Context(), "SELECT count(*) FROM source_messages WHERE message_id = 2").Scan(&count); err != nil || count != 1 {
-		t.Fatal("month-end retention deleted the boundary message", count, err)
+		t.Fatal("leap-day retention deleted the boundary message", count, err)
 	}
 	if err := connection.QueryRow(t.Context(), "SELECT count(*) FROM source_messages").Scan(&count); err != nil || count != 1 {
-		t.Fatal("month-end retention kept an expired message", count, err)
+		t.Fatal("leap-day retention kept an expired message", count, err)
 	}
 }

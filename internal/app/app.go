@@ -76,7 +76,7 @@ func NewApplication(ctx context.Context, config Config) (*Application, error) {
 	}
 
 	application.db = db
-	application.cleaner = service.NewHistoryCleaner(repository.NewPostgresConversationRepository(db))
+	application.cleaner = service.NewHistoryCleaner(repository.NewPostgresConversationRepository(db), repository.NewPostgresNotificationDelivery(db))
 	return application, nil
 }
 

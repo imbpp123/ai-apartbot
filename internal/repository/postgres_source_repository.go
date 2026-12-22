@@ -56,8 +56,9 @@ func (r *PostgresSourceRepository) SaveMessage(ctx context.Context, message doma
 	return nil
 }
 
+// PruneExpired deletes messages older than one year together with their listings.
 func (r *PostgresSourceRepository) PruneExpired(ctx context.Context, accountID int64, source string, now time.Time) error {
-	_, err := r.db.Exec(ctx, `DELETE FROM source_messages WHERE account_id = $1 AND source = $2 AND sent_at < ($3::timestamptz - interval '1 month')`, accountID, source, now)
+	_, err := r.db.Exec(ctx, `DELETE FROM source_messages WHERE account_id = $1 AND source = $2 AND sent_at < ($3::timestamptz - interval '1 year')`, accountID, source, now)
 	if err != nil {
 		return fmt.Errorf("prune old source messages: %w", err)
 	}

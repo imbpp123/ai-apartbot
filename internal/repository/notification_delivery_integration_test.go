@@ -425,3 +425,34 @@ func readNotificationURL(t *testing.T, db *postgresTestDatabase) string {
 
 	return url
 }
+
+func TestDeleteOldNotificationsKeepsListings(t *testing.T) {
+	db := newPostgresTestDatabase(t)
+	user := saveMatchingSubscription(t, db, "42", "active", domain.ApartmentFilter{})
+	now := time.Now()
+	for i, age := range []time.Duration{40 * 24 * time.Hour, time.Hour} {
+		url := fmt.Sprintf("https://example.com/%d", i)
+		result := saveMatchingListing(t, db, i+1, now, url)
+		createdAt := now.Add(-age)
+		if _, err := db.pool.Exec(t.Context(), `INSERT INTO listing_notifications
+			(id, user_id, listing_id, telegram_id, url, filter_snapshot, text, created_at, expires_at, status)
+			VALUES ($1, $2, $3, '42', $4, '{}', 'Flat', $5, $5, 'expired')`,
+			uuid.New(), user.ID, result.Listing.ID, url, createdAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := NewPostgresNotificationDelivery(db.pool).DeleteOld(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	var url string
+	if err := db.pool.QueryRow(t.Context(), "SELECT url FROM listing_notifications").Scan(&url); err != nil || url != "https://example.com/1" || notificationCount(t, db) != 1 {
+		t.Fatal("wrong notifications after cleanup", url, err)
+	}
+
+	var listings int
+	if err := db.pool.QueryRow(t.Context(), "SELECT count(*) FROM listings").Scan(&listings); err != nil || listings != 2 {
+		t.Fatal("notification cleanup deleted listings", listings, err)
+	}
+}

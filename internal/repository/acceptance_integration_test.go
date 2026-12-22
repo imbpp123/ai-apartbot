@@ -134,7 +134,7 @@ func TestAcceptanceRollbackAndCurrentInvalidFilter(t *testing.T) {
 	if _, err := service.NewNotificationDelivery(NewPostgresNotificationDelivery(db.pool), sender, rand.Reader).ProcessOne(t.Context()); err != nil || len(sender.texts) != 1 || !strings.Contains(sender.texts[0], "invalid_filter") {
 		t.Fatal("invalid filter prevented a diagnostic report", err, sender.texts)
 	}
-	if _, err := db.pool.Exec(t.Context(), "UPDATE source_messages SET sent_at = now() - interval '2 months'"); err != nil {
+	if _, err := db.pool.Exec(t.Context(), "UPDATE source_messages SET sent_at = now() - interval '2 years'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := NewPostgresSourceRepository(db.pool).PruneExpired(t.Context(), 7, "channel:42", time.Now()); err != nil || notificationCount(t, db) != 0 {

@@ -25,6 +25,15 @@ func NewPostgresNotificationDelivery(db deliveryDatabase) *PostgresNotificationD
 	return &PostgresNotificationDelivery{db: db}
 }
 
+// DeleteOld deletes notifications older than one month. Their listings stay.
+func (r *PostgresNotificationDelivery) DeleteOld(ctx context.Context) error {
+	if _, err := r.db.Exec(ctx, `DELETE FROM listing_notifications WHERE created_at < now() - interval '1 month'`); err != nil {
+		return fmt.Errorf("delete old notifications: %w", err)
+	}
+
+	return nil
+}
+
 func (r *PostgresNotificationDelivery) Claim(ctx context.Context, token uuid.UUID, now, until time.Time) (domain.NotificationDelivery, error) {
 	if token == uuid.Nil || !until.After(now) {
 		return domain.NotificationDelivery{}, fmt.Errorf("invalid delivery claim")
