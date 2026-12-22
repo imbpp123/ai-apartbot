@@ -36,6 +36,12 @@ type fakeSite struct {
 }
 
 func (f *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The real sites answer 403 to the default Go User-Agent.
+	if r.Header.Get("User-Agent") != userAgent {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+
 	f.mu.Lock()
 	var reply answer
 	onExpose := f.onExpose
