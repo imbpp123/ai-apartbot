@@ -36,9 +36,12 @@ These rules are for people and AI agents who change this code.
 
 ## Language
 
-Code, comments, commit messages and documentation are in simple English.
+Code, comments, commit messages and documentation are in simple English (level B1).
 
 ## Documentation
 
 Keep the README short. Put details into `docs/`. Update the docs when a change
-makes them wrong. Do not repeat versions or code details that the code already shows.
+makes them wrong. Write each fact in one place only. Do not repeat versions or code details that the code already shows.
+
+A `docs/SPEC*.md` or `docs/PLAN*.md` file is only for work in progress. Delete it
+in the pull request that finishes the work, and move lasting facts to the guides.
