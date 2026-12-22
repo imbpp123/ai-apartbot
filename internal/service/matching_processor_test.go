@@ -160,3 +160,14 @@ func TestMatchingProcessorRechecksFreshness(t *testing.T) {
 		t.Fatal("listing expired while loading filters", err)
 	}
 }
+
+func TestMatchingProcessorKeepsWebNotificationsLonger(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	p, store := matchingFixture(now)
+	if err := p.Process(t.Context(), domain.WebOfferAccountID, "covivio"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.notifications) != 1 || !store.notifications[0].ExpiresAt.Equal(now.Add(domain.WebNotificationMaxAge)) {
+		t.Fatal("web notification has a wrong deadline", store.notifications)
+	}
+}

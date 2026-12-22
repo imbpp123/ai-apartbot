@@ -40,7 +40,7 @@ func deliveryRepositoryFixture() (*PostgresNotificationDelivery, *deliveryDataba
 		TelegramID: "42", URL: "https://example.com/1", CreatedAt: now, ExpiresAt: now.Add(time.Minute)}, ClaimToken: uuid.New(), LeaseUntil: now.Add(time.Minute)}
 	db := &deliveryDatabaseStub{tx: &deliveryTransactionStub{data: []rowStub{
 		{values: []any{claim.ID, claim.UserID, claim.ListingID, claim.TelegramID, claim.URL, "Old", now, now.Add(time.Minute), 0, "listing", uuid.Nil}},
-		{values: []any{claim.ListingID, uuid.New(), "long", 2.5, 1200, "Friedenau, Berlin", claim.URL, "1", (*float64)(nil), false, false, []string{"Friedenau"}, "berlinflatsbot", now, "parsed"}},
+		{values: []any{claim.ListingID, uuid.New(), "long", 2.5, 1200, "Friedenau, Berlin", claim.URL, "1", (*float64)(nil), false, false, []string{"Friedenau"}, "berlinflatsbot", now, int64(7), "parsed"}},
 		{values: []any{"42", false, int64(7)}},
 		{values: []any{uuid.New(), (*string)(nil), intPtr(2), intPtr(3), (*int)(nil), intPtr(1400), []string{"Friedenau"}, intPtr(50), (*int)(nil), "ru"}},
 	}}}

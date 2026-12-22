@@ -11,6 +11,7 @@ These rules are for people and AI agents who change this code.
 - Every stored entity has a UUID primary key `id` and an `ID uuid.UUID` field.
   Generate the UUID in Go before saving. Keep natural keys as unique constraints.
 - Process source messages only within five minutes after they were sent.
+  A notification about a website offer may wait in the queue for one hour.
   Keep source history for one month. Keep source cursors when you delete old data.
 - Follow the existing style. Do not change files that are not part of the task.
 

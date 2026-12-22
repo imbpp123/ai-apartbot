@@ -120,9 +120,11 @@ left out when none is known. Paywall and apartment exchange warnings follow the
 address with ⚠️. When the text is too long, only the address is cut. Two
 buttons: 🔗 opens the listing, 🗺 opens the address in Google Maps.
 
-The bot sends each listing to a user only once. A notification is valid for five
-minutes. If sending fails, the bot tries again after 2 and 10 seconds. In rare
-cases, for example after a crash, a user can get the same notification twice.
+The bot sends each listing to a user only once. If a notification was never sent
+and the same listing comes again, the bot tries once more. A notification from a
+Telegram chat is valid for five minutes, from a landlord website for one hour.
+If sending fails, the bot tries again for about five minutes. In rare cases, for
+example after a crash, a user can get the same notification more than once.
 
 If a user blocks the bot, the bot stops sending. `/start` turns it on again.
 

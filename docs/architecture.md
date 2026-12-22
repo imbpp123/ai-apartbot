@@ -134,11 +134,15 @@ otherwise the postal code table (see [development](development.md#postal-code-ta
 
 ## Delivery
 
-A worker takes one pending notification with a 30-second lease. Before sending,
-it checks again that the listing, the user and the filter are still valid.
+Four workers send notifications. A worker takes one waiting notification and
+holds it for 30 seconds. One user gets one notification at a time, so a long
+queue of one user does not stop the others. Before sending, the worker checks
+again that the listing, the user and the filter are still valid.
 A shared sender respects Telegram rate limits for all chats.
 
 Notification states: `pending`, `sending`, `sent`, `expired`, `cancelled`, `failed`.
+Expired and failed notifications are logged with their number and reason: the
+first loss and then one loss per hour as an error.
 
 ## Error monitoring
 

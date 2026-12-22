@@ -35,7 +35,10 @@ func NewMatchingProcessor(store MatchingStore, random io.Reader, translations ..
 
 func (p *MatchingProcessor) Process(ctx context.Context, accountID int64, source string) error {
 	for ctx.Err() == nil {
-		more, err := p.store.MatchBatch(ctx, accountID, source, p.now().Add(-domain.SourceMessageMaxAge), p.prepare)
+		more, err := p.store.MatchBatch(ctx, accountID, source, p.now().Add(-domain.SourceMessageMaxAge),
+			func(listings []domain.MatchingListing, subscriptions []domain.Subscription) ([]domain.Notification, error) {
+				return p.prepare(accountID, listings, subscriptions)
+			})
 		if err != nil {
 			return err
 		}
@@ -46,7 +49,7 @@ func (p *MatchingProcessor) Process(ctx context.Context, accountID int64, source
 	return ctx.Err()
 }
 
-func (p *MatchingProcessor) prepare(listings []domain.MatchingListing, subscriptions []domain.Subscription) ([]domain.Notification, error) {
+func (p *MatchingProcessor) prepare(accountID int64, listings []domain.MatchingListing, subscriptions []domain.Subscription) ([]domain.Notification, error) {
 	var notifications []domain.Notification
 	for _, subscription := range subscriptions {
 		if err := subscription.Filter.Validate(); err != nil {
@@ -69,7 +72,7 @@ func (p *MatchingProcessor) prepare(listings []domain.MatchingListing, subscript
 				ID: id, UserID: subscription.UserID, ListingID: candidate.Listing.ID,
 				TelegramID: subscription.TelegramID, URL: candidate.Listing.URL,
 				FilterSnapshot: subscription.Filter.Clone(), Text: formatNotification(candidate.Listing, subscription.Filter.NotificationLanguage, p.translations.Lookup(subscription.Filter.NotificationLanguage)),
-				CreatedAt: now, ExpiresAt: candidate.SentAt.Add(domain.SourceMessageMaxAge), Status: "pending",
+				CreatedAt: now, ExpiresAt: domain.NotificationDeadline(accountID, candidate.SentAt), Status: "pending",
 			})
 		}
 	}
