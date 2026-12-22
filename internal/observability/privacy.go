@@ -78,7 +78,7 @@ func safeMessage(message string) string {
 	case "configuration failed", "application startup failed", "application failed",
 		"polling failed; stopping bot", "dialogue failed", "message delivery failed", "Unhandled panic",
 		"source sync keeps failing", "OpenAI request failed", "global daily message limit reached",
-		"web source check failed", "web source lists no offers", "source gave no listings for a day",
+		"web source check failed", "web source lists no offers", "web source list is incomplete", "source gave no listings for a day",
 		"source listings cannot be read", "source subscription was deactivated", "source parser panicked",
 		"web source offer rejected", "web source offer skipped", "web source exposé read failed three times",
 		"notifications were not delivered":

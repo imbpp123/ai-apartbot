@@ -26,6 +26,11 @@ type Config struct {
 	DeutscheWohnen     bool
 	InBerlinWohnen     bool
 	Gewobag            bool
+	Howoge             bool
+	Berlinovo          bool
+	Degewo             bool
+	Gesobau            bool
+	WBM                bool
 	// DailyMessageLimit is the number of model turns for one user per day.
 	DailyMessageLimit int
 	// GlobalDailyMessageLimit is the number of model turns for all users per day.
@@ -107,9 +112,17 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		{"DEUTSCHEWOHNEN_ENABLED", &config.DeutscheWohnen},
 		{"INBERLINWOHNEN_ENABLED", &config.InBerlinWohnen},
 		{"GEWOBAG_ENABLED", &config.Gewobag},
+		// These sites do not allow bots without permission, so they are off by default.
+		{"HOWOGE_ENABLED", &config.Howoge},
+		{"BERLINOVO_ENABLED", &config.Berlinovo},
+		{"DEGEWO_ENABLED", &config.Degewo},
+		{"GESOBAU_ENABLED", &config.Gesobau},
+		{"WBM_ENABLED", &config.WBM},
 	} {
 		switch raw := strings.TrimSpace(getenv(setting.name)); raw {
-		case "", "true":
+		case "":
+		case "true":
+			*setting.value = true
 		case "false":
 			*setting.value = false
 		default:

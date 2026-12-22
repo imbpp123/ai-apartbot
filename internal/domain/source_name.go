@@ -16,6 +16,11 @@ var webSourceNames = map[string]string{
 	"deutschewohnen": "Deutsche Wohnen",
 	inBerlinWohnen:   "inberlinwohnen.de",
 	"gewobag":        "Gewobag",
+	"howoge":         "HOWOGE",
+	"berlinovo":      "berlinovo",
+	"degewo":         "degewo",
+	"gesobau":        "GESOBAU",
+	"wbm":            "WBM",
 }
 
 // inBerlinWohnenCompanies maps the exposé host of an inberlinwohnen.de flat,

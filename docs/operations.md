@@ -91,6 +91,7 @@ A source can also stop without a failure. Then the bot logs one of these errors:
 | `source gave no listings for a day` | A Telegram source had no readable listing for 24 hours |
 | `source listings cannot be read` | The parser could not read 10 messages in a row. The format has probably changed |
 | `web source lists no offers` | A website answered, but its list was empty for 24 hours |
+| `web source list is incomplete` | HOWOGE answered with fewer flats than it counts, so new flats can be missing |
 
 If an OpenAI request fails, the bot logs the error `OpenAI request failed` with
 the OpenAI error code as `reason`, for example `expired_secret_key` or

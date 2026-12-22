@@ -222,6 +222,31 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 	}
 }
 
+// Each source that needs permission starts only with its own setting.
+func TestSourcesThatNeedPermission(t *testing.T) {
+	names := []string{"howoge", "berlinovo", "degewo", "gesobau", "wbm"}
+	for _, enabled := range append([]string{""}, names...) {
+		env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",
+			"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test"}
+		if enabled != "" {
+			env[strings.ToUpper(enabled)+"_ENABLED"] = "true"
+		}
+
+		config, err := LoadConfig(func(key string) string { return env[key] })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		sources := enabledWebSources(config)
+		for _, name := range names {
+			found := slices.ContainsFunc(sources, func(source webSource) bool { return source.key == name })
+			if found != (name == enabled) {
+				t.Errorf("setting for %q: %s poller %v", enabled, name, found)
+			}
+		}
+	}
+}
+
 func TestWebSourceList(t *testing.T) {
 	seen := map[string]bool{}
 	for _, source := range webSources(testConfig(t)) {
