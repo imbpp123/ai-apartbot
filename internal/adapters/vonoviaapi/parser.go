@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"strconv"
 	"strings"
 
 	"apartbot/internal/domain"
@@ -69,7 +68,7 @@ func (p Parser) parse(data []byte) (domain.Listing, error) {
 		return domain.Listing{}, parseError("invalid_area", "offer has no valid living space")
 	}
 
-	price, err := germanNumber(payload.Warmmiete)
+	price, err := domain.ParseGermanNumber(payload.Warmmiete)
 	if err != nil || price <= 0 {
 		return domain.Listing{}, parseError("invalid_price", "offer has no valid warm rent")
 	}
@@ -106,15 +105,6 @@ func (p Parser) parse(data []byte) (domain.Listing, error) {
 }
 
 // germanNumber reads numbers such as "1.773,13", "980,00" and "1.200".
-func germanNumber(text string) (float64, error) {
-	text = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(text), ".", ""), ",", ".")
-	value, err := strconv.ParseFloat(text, 64)
-	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, strconv.ErrSyntax
-	}
-
-	return value, nil
-}
 
 func parseError(code, reason string) error {
 	return &domain.ListingParseError{Code: code, Reason: reason}

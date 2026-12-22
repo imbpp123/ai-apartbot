@@ -28,7 +28,7 @@ func NewPostgresConversationRepository(db conversationDatabase) *PostgresConvers
 }
 
 func (r *PostgresConversationRepository) Append(ctx context.Context, id uuid.UUID, m domain.Message) error {
-	_, err := r.db.Exec(ctx, `INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))`, id.String(), string(m.Role), m.Content, nullableID(m.ID))
+	_, err := r.db.Exec(ctx, `INSERT INTO messages (user_id, role, content, id) VALUES ($1, $2, $3, $4)`, id.String(), string(m.Role), m.Content, newID(m.ID))
 	if err != nil {
 		return fmt.Errorf("append message: %w", err)
 	}

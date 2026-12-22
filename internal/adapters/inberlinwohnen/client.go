@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -141,7 +140,7 @@ func (c *Client) page(ctx context.Context, number int) (finderPage, error) {
 	request.Header.Set("User-Agent", userAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return finderPage{}, networkError(ctx, err)
+		return finderPage{}, domain.NewNetworkError(ctx, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -151,7 +150,7 @@ func (c *Client) page(ctx context.Context, number int) (finderPage, error) {
 
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBody))
 	if err != nil {
-		return finderPage{}, networkError(ctx, err)
+		return finderPage{}, domain.NewNetworkError(ctx, err)
 	}
 
 	return readPage(string(data))
@@ -291,17 +290,4 @@ func wait(ctx context.Context, delay time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
-}
-
-func networkError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	var timeout net.Error
-	if errors.As(err, &timeout) && timeout.Timeout() {
-		return domain.NewSourceError("timeout", err)
-	}
-
-	return domain.NewSourceError("network", err)
 }

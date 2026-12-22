@@ -39,8 +39,8 @@ func (r *PostgresIntroductionRepository) Read(ctx context.Context, language, ver
 
 func (r *PostgresIntroductionRepository) Save(ctx context.Context, introduction domain.Introduction) error {
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO introductions (language, version, content, id) VALUES ($1, $2, $3, COALESCE($4::uuid, gen_random_uuid()))
-		ON CONFLICT (language) DO UPDATE SET version = EXCLUDED.version, content = EXCLUDED.content`, introduction.Language, introduction.Version, introduction.Content, nullableID(introduction.ID))
+		INSERT INTO introductions (language, version, content, id) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (language) DO UPDATE SET version = EXCLUDED.version, content = EXCLUDED.content`, introduction.Language, introduction.Version, introduction.Content, newID(introduction.ID))
 	if err != nil {
 		return fmt.Errorf("save introduction: %w", err)
 	}
