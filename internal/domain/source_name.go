@@ -15,6 +15,7 @@ var webSourceNames = map[string]string{
 	"vonovia":        "Vonovia",
 	"deutschewohnen": "Deutsche Wohnen",
 	inBerlinWohnen:   "inberlinwohnen.de",
+	"gesobau":        "GESOBAU",
 }
 
 // inBerlinWohnenCompanies maps the exposé host of an inberlinwohnen.de flat,
