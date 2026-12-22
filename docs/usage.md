@@ -83,13 +83,14 @@ The bot checks these websites every five minutes:
 | [Vonovia](https://www.vonovia.de/zuhause-finden) | Flats in Berlin | Warmmiete |
 | [Deutsche Wohnen](https://www.deutsche-wohnen.com/mieten/mietangebote) | Flats in Berlin | Warmmiete |
 | [inberlinwohnen.de](https://www.inberlinwohnen.de/wohnungsfinder/) | Flats of berlinovo, degewo, GESOBAU, Gewobag, HOWOGE, Stadt und Land and WBM | Gesamtmiete |
+| [HOWOGE](https://www.howoge.de/immobiliensuche/wohnungssuche.html), off by default | Flats in Berlin, also those only for students or with a WBS. No flats of building projects | Warmmiete |
 
 - On its first check, the bot sends all current flats that match a filter, later
   only new ones. A price change or a removed offer does not send anything.
 - From inberlinwohnen.de the bot reads the newest 30 flats at each check and all
   flats once an hour. So a flat can come up to one hour late.
-- Stadt und Land flats are on two websites with the same link. A user gets such
-  a flat only once.
+- Stadt und Land and HOWOGE flats are also on inberlinwohnen.de. Both sources
+  write the same link, so a user gets such a flat only once.
 - `<SOURCE>_ENABLED=false` turns a website off, see [configuration](configuration.md#optional).
 
 When an address names no Ortsteil, the bot uses its postal code. A postal code

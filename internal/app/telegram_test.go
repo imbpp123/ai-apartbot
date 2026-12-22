@@ -216,8 +216,23 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 		keys = append(keys, source.key)
 	}
 
+	if slices.Contains(keys, "howoge") {
+		t.Fatal("HOWOGE must be off by default", keys)
+	}
+
 	if slices.Contains(keys, "vonovia") || !slices.Contains(keys, "deutschewohnen") {
 		t.Fatal("VONOVIA_ENABLED=false must stop only Vonovia", keys)
+	}
+}
+
+func TestHowogePollerFollowsConfig(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		config := testConfig(t)
+		config.Howoge = enabled
+		found := slices.ContainsFunc(enabledWebSources(config), func(source webSource) bool { return source.key == "howoge" })
+		if found != enabled {
+			t.Fatalf("HOWOGE enabled %v: poller %v", enabled, found)
+		}
 	}
 }
 

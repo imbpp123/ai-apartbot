@@ -32,6 +32,7 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/adapters/vonoviaapi` | Client and parser for the search API that Vonovia and Deutsche Wohnen share |
 | `internal/adapters/vonovia`, `internal/adapters/deutschewohnen` | The two sources on top of `vonoviaapi` |
 | `internal/adapters/inberlinwohnen` | Client and parser for the inberlinwohnen.de flat finder |
+| `internal/adapters/howoge` | Client and parser for the HOWOGE flat search |
 | `internal/observability` | Sentry setup and data cleaning |
 | `tools/postalcodes` | Generator of the postal code table |
 

@@ -25,6 +25,7 @@ type Config struct {
 	Vonovia            bool
 	DeutscheWohnen     bool
 	InBerlinWohnen     bool
+	Howoge             bool
 	// DailyMessageLimit is the number of model turns for one user per day.
 	DailyMessageLimit int
 	// GlobalDailyMessageLimit is the number of model turns for all users per day.
@@ -104,9 +105,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		{"VONOVIA_ENABLED", &config.Vonovia},
 		{"DEUTSCHEWOHNEN_ENABLED", &config.DeutscheWohnen},
 		{"INBERLINWOHNEN_ENABLED", &config.InBerlinWohnen},
+		// The robots.txt of HOWOGE closes the search data to bots, so it is off without permission.
+		{"HOWOGE_ENABLED", &config.Howoge},
 	} {
 		switch raw := strings.TrimSpace(getenv(setting.name)); raw {
-		case "", "true":
+		case "":
+		case "true":
+			*setting.value = true
 		case "false":
 			*setting.value = false
 		default:

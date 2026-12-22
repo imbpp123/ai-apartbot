@@ -53,7 +53,7 @@ func TestParserReadsRecordedFlats(t *testing.T) {
 
 	howoge := parsed[2]
 	if howoge.Rooms != 4 || howoge.PriceEUR != 1784 || *howoge.Area != 84 || howoge.Address != "Elli-Voigt-Straße 24, 10367 Berlin" ||
-		howoge.URL != "https://www.howoge.de/wohnungen-gewerbe/wohnungssuche/detail/1770-20805-67.html?t=ibw" {
+		howoge.URL != "https://www.howoge.de/immobiliensuche/wohnungssuche/detail/1770-20805-67.html" {
 		t.Fatalf("wrong HOWOGE listing: %+v", howoge)
 	}
 
