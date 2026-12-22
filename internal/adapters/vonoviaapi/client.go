@@ -20,6 +20,7 @@ import (
 const (
 	tokenPath      = "/api/real-estate/search-token"
 	tokenHeader    = "X-VON-Search-Token"
+	userAgent      = "Wohnzilla (+https://github.com/imbpp123/ai-apartbot)"
 	pageLimit      = 50
 	requestTimeout = 30 * time.Second
 	exposePause    = time.Second
@@ -313,6 +314,7 @@ func (c *Client) get(ctx context.Context, address, token string) ([]byte, error)
 		return nil, err
 	}
 
+	request.Header.Set("User-Agent", userAgent)
 	if token != "" {
 		request.Header.Set(tokenHeader, token)
 	}
