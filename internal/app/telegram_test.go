@@ -221,6 +221,17 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 	}
 }
 
+func TestDegewoPollerFollowsConfig(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		config := testConfig(t)
+		config.Degewo = enabled
+		found := slices.ContainsFunc(enabledWebSources(config), func(source webSource) bool { return source.key == "degewo" })
+		if found != enabled {
+			t.Fatalf("degewo enabled %v: poller %v", enabled, found)
+		}
+	}
+}
+
 func TestWebSourceList(t *testing.T) {
 	seen := map[string]bool{}
 	for _, source := range webSources(testConfig(t)) {

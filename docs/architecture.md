@@ -32,6 +32,7 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/adapters/vonoviaapi` | Client and parser for the search API that Vonovia and Deutsche Wohnen share |
 | `internal/adapters/vonovia`, `internal/adapters/deutschewohnen` | The two sources on top of `vonoviaapi` |
 | `internal/adapters/inberlinwohnen` | Client and parser for the inberlinwohnen.de flat finder |
+| `internal/adapters/degewo` | Client and parser for the degewo flat search |
 | `internal/observability` | Sentry setup and data cleaning |
 | `tools/postalcodes` | Generator of the postal code table |
 
@@ -109,6 +110,12 @@ page of a flat, because only that page has the Warmmiete. The bot then tries the
 page again at the next check. The client keeps the Warmmiete in memory, so it
 reads each page once per process, one page per second. A page that fails three
 checks in a row is logged as an error once.
+
+The degewo client also reads the page of each flat once per process, because
+only that page has the postal code. It skips flats outside Berlin. It opens the
+flat by its number, the same link that inberlinwohnen.de uses, so a user does not
+get the flat twice. If that link shows an old, deactivated offer, the client uses
+the link from the degewo list instead.
 
 A fetcher may return only part of the list. The poller marks only the returned
 keys as seen and leaves the others alone. The inberlinwohnen.de client uses this:
