@@ -32,6 +32,7 @@ users ─▶ telegrambot ─▶ chat session ─▶ OpenAI ──┘ (filters)
 | `internal/adapters/vonoviaapi` | Client and parser for the search API that Vonovia and Deutsche Wohnen share |
 | `internal/adapters/vonovia`, `internal/adapters/deutschewohnen` | The two sources on top of `vonoviaapi` |
 | `internal/adapters/inberlinwohnen` | Client and parser for the inberlinwohnen.de flat finder |
+| `internal/adapters/gewobag` | Client and parser for the Gewobag flat search |
 | `internal/observability` | Sentry setup and data cleaning |
 | `tools/postalcodes` | Generator of the postal code table |
 
@@ -113,8 +114,9 @@ checks in a row is logged as an error once.
 A fetcher may return only part of the list. The poller marks only the returned
 keys as seen and leaves the others alone. The inberlinwohnen.de client uses this:
 it reads all pages on its first check and then once an hour, and only the first
-three pages (the newest 30 flats) otherwise. It decides this itself; the poller
-does not know about pages.
+three pages (the newest 30 flats) otherwise. The Gewobag client does the same
+with only the first page (the newest 20 flats). The clients decide this
+themselves; the poller does not know about pages.
 
 After a failed check the next one waits 10, then 20 minutes. The first failure
 of a series and then one failure per hour go to Sentry with a short reason such
