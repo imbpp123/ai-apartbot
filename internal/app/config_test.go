@@ -59,7 +59,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": " test-key ", "OPENAI_MODEL": " test-model ", "DATABASE_URL": " postgresql://user:password@localhost/test ",
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
-		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ", "COVIVIO_ENABLED": " false ", "VONOVIA_ENABLED": "false", "DEUTSCHEWOHNEN_ENABLED": "false", "INBERLINWOHNEN_ENABLED": " false ",
+		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ", "COVIVIO_ENABLED": " false ", "VONOVIA_ENABLED": "false", "DEUTSCHEWOHNEN_ENABLED": "false", "INBERLINWOHNEN_ENABLED": " false ", "BERLINOVO_ENABLED": " true ",
 		"APARTBOT_DAILY_MESSAGE_LIMIT": " 5 ", "APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT": " 50 ", "APARTBOT_ADMIN_TELEGRAM_IDS": " 11, 22 ",
 	}
 	config, err := LoadConfig(func(name string) string { return env[name] })
@@ -73,7 +73,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
-		DailyMessageLimit: 5, GlobalDailyMessageLimit: 50, AdminTelegramIDs: map[string]struct{}{"11": {}, "22": {}},
+		Berlinovo: true, DailyMessageLimit: 5, GlobalDailyMessageLimit: 50, AdminTelegramIDs: map[string]struct{}{"11": {}, "22": {}},
 	}
 	if !reflect.DeepEqual(config, want) {
 		t.Fatal("environment overrides were not applied")
@@ -165,8 +165,9 @@ func TestWebSourceSettings(t *testing.T) {
 		"VONOVIA_ENABLED":        func(config Config) bool { return config.Vonovia },
 		"DEUTSCHEWOHNEN_ENABLED": func(config Config) bool { return config.DeutscheWohnen },
 		"INBERLINWOHNEN_ENABLED": func(config Config) bool { return config.InBerlinWohnen },
+		"BERLINOVO_ENABLED":      func(config Config) bool { return config.Berlinovo },
 	} {
-		for raw, want := range map[string]bool{"": true, "true": true, " false ": false} {
+		for raw, want := range map[string]bool{"": name != "BERLINOVO_ENABLED", "true": true, " false ": false} {
 			env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",
 				"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", name: raw}
 			config, err := LoadConfig(func(key string) string { return env[key] })

@@ -216,8 +216,23 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 		keys = append(keys, source.key)
 	}
 
+	if slices.Contains(keys, "berlinovo") {
+		t.Fatal("berlinovo must be off by default", keys)
+	}
+
 	if slices.Contains(keys, "vonovia") || !slices.Contains(keys, "deutschewohnen") {
 		t.Fatal("VONOVIA_ENABLED=false must stop only Vonovia", keys)
+	}
+}
+
+func TestBerlinovoPollerFollowsConfig(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		config := testConfig(t)
+		config.Berlinovo = enabled
+		found := slices.ContainsFunc(enabledWebSources(config), func(source webSource) bool { return source.key == "berlinovo" })
+		if found != enabled {
+			t.Fatalf("berlinovo enabled %v: poller %v", enabled, found)
+		}
 	}
 }
 
