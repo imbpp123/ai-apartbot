@@ -1,0 +1,93 @@
+{
+  "immocount": 6,
+  "teasercount": 2,
+  "immoobjects": [
+    {
+      "uid": 1,
+      "title": "Teststraße 13, 13125 Berlin",
+      "image": "/fileadmin/promos/downloadedImages/test_w480.jpeg",
+      "district": "Buch",
+      "rent": 1053,
+      "area": 55,
+      "rooms": 2,
+      "wbs": "nein",
+      "features": [
+        "Terrasse"
+      ],
+      "coordinates": {
+        "lat": "52.5",
+        "lng": "13.4"
+      },
+      "icon": "icon-Figures-haus_full",
+      "link": "/immobiliensuche/wohnungssuche/detail/1770-10001-1.html",
+      "favorite": false,
+      "notice": "Wohnung in Berlin"
+    },
+    {
+      "uid": 2,
+      "title": "Beispielring 44, 16341 Panketal",
+      "image": "/fileadmin/promos/downloadedImages/test_w480.jpeg",
+      "district": "Brandenburg",
+      "rent": 912,
+      "area": 48,
+      "rooms": 1,
+      "wbs": "nein",
+      "features": [
+        "Balkon/Loggia"
+      ],
+      "coordinates": {
+        "lat": "52.5",
+        "lng": "13.4"
+      },
+      "icon": "icon-Figures-haus_full",
+      "link": "/immobiliensuche/wohnungssuche/detail/1770-10002-2.html",
+      "favorite": false,
+      "notice": "Wohnung im Grünen"
+    },
+    {
+      "uid": 3,
+      "title": "Musterstraße 33 B, 13053 Berlin",
+      "image": "/fileadmin/promos/downloadedImages/test_w480.jpeg",
+      "district": "Neu-Hohenschönhausen",
+      "rent": 1559.55,
+      "area": 81.34,
+      "rooms": 3,
+      "wbs": "ja",
+      "features": [
+        "WBS erforderlich",
+        "Aufzug"
+      ],
+      "coordinates": {
+        "lat": "52.5",
+        "lng": "13.4"
+      },
+      "icon": "icon-Figures-haus_full",
+      "link": "/immobiliensuche/wohnungssuche/detail/1771-10003-3.html",
+      "favorite": false,
+      "notice": "WBS erforderlich"
+    },
+    {
+      "uid": 4,
+      "title": "Probeweg 5, 12489 Berlin",
+      "image": "/fileadmin/promos/downloadedImages/test_w480.jpeg",
+      "district": "Adlershof",
+      "rent": 520,
+      "area": 24,
+      "rooms": 1,
+      "wbs": "nein",
+      "features": [
+        "Studentisches Wohnen",
+        "Teilmöbliert"
+      ],
+      "coordinates": {
+        "lat": "52.5",
+        "lng": "13.4"
+      },
+      "icon": "icon-Figures-haus_full",
+      "link": "/immobiliensuche/wohnungssuche/detail/1771-10004-4.html",
+      "favorite": false,
+      "notice": "Apartment für Studenten"
+    }
+  ],
+  "projectteaser": []
+}

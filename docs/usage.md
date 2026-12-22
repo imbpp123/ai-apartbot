@@ -74,7 +74,7 @@ saved without parsing.
 
 ### Landlord websites
 
-The bot checks these websites every five minutes:
+The bot checks these websites every five minutes, except those marked as off:
 
 | Website | What it takes | Price |
 | --- | --- | --- |
@@ -84,6 +84,11 @@ The bot checks these websites every five minutes:
 | [Deutsche Wohnen](https://www.deutsche-wohnen.com/mieten/mietangebote) | Flats in Berlin | Warmmiete |
 | [inberlinwohnen.de](https://www.inberlinwohnen.de/wohnungsfinder/) | Flats of berlinovo, degewo, GESOBAU, Gewobag, HOWOGE, Stadt und Land and WBM | Gesamtmiete |
 | [Gewobag](https://www.gewobag.de/fuer-mietinteressentinnen/suche/wohnung/?sort-by=recent) | All flats, also those only for seniors or with a WBS | Gesamtmiete, which the site gives as "ab" (from) |
+| [HOWOGE](https://www.howoge.de/immobiliensuche/wohnungssuche.html), off by default | Flats in Berlin, also those only for students or with a WBS. No flats of building projects | Warmmiete |
+| [berlinovo](https://www.berlinovo.de/), off by default | All flats, also those only for seniors or with a WBS | Warmmiete |
+| [degewo](https://www.degewo.de/immosuche), off by default | Flats in Berlin, also those only for seniors or with a WBS | Warmmiete |
+| [GESOBAU](https://www.gesobau.de/mieten/wohnungssuche/), off by default | Flats in Berlin, also those only for seniors, students or with a WBS | Warmmiete |
+| [WBM](https://www.wbm.de/wohnungen-berlin/angebote/), off by default | All flats on the first page of the list | Warmmiete |
 
 - On its first check, the bot sends all current flats that match a filter, later
   only new ones. A price change or a removed offer does not send anything.
@@ -92,6 +97,11 @@ The bot checks these websites every five minutes:
   to one hour late.
 - Stadt und Land and Gewobag flats are also on inberlinwohnen.de with the same
   link. A user gets such a flat only once.
+- Flats of HOWOGE, degewo, GESOBAU and WBM also have one link on both websites.
+  Only a flat that degewo listed again can come twice.
+- HOWOGE, berlinovo, degewo, GESOBAU and WBM do not allow bots without their
+  permission, so these websites are off. Set `<SOURCE>_ENABLED=true` only after
+  you have it in writing.
 - `<SOURCE>_ENABLED=false` turns a website off, see [configuration](configuration.md#optional).
 
 When an address names no Ortsteil, the bot uses its postal code. A postal code

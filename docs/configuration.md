@@ -39,6 +39,11 @@ with spaces or special characters. The binaries do not read `.env` themselves.
 | `DEUTSCHEWOHNEN_ENABLED` | `true` | `true` or `false`: poll the Deutsche Wohnen flat search |
 | `INBERLINWOHNEN_ENABLED` | `true` | `true` or `false`: poll the inberlinwohnen.de flat finder |
 | `GEWOBAG_ENABLED` | `true` | `true` or `false`: poll the Gewobag flat search |
+| `HOWOGE_ENABLED` | `false` | `true` or `false`: poll the HOWOGE flat search. Needs permission, see [usage](usage.md#landlord-websites) |
+| `BERLINOVO_ENABLED` | `false` | `true` or `false`: poll the berlinovo apartment list. Needs permission, see [usage](usage.md#landlord-websites) |
+| `DEGEWO_ENABLED` | `false` | `true` or `false`: poll the degewo flat search. Needs permission, see [usage](usage.md#landlord-websites) |
+| `GESOBAU_ENABLED` | `false` | `true` or `false`: poll the GESOBAU flat search. Needs permission, see [usage](usage.md#landlord-websites) |
+| `WBM_ENABLED` | `false` | `true` or `false`: poll the WBM flat search. Needs permission, see [usage](usage.md#landlord-websites) |
 | `SENTRY_DSN` | empty | Sentry project DSN. Empty turns Sentry off |
 | `SENTRY_ENVIRONMENT` | `development` | `development`, `staging`, `production` or `verification` |
 

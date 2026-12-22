@@ -53,7 +53,7 @@ func TestParserReadsRecordedFlats(t *testing.T) {
 
 	howoge := parsed[2]
 	if howoge.Rooms != 4 || howoge.PriceEUR != 1784 || *howoge.Area != 84 || howoge.Address != "Elli-Voigt-Straße 24, 10367 Berlin" ||
-		howoge.URL != "https://www.howoge.de/wohnungen-gewerbe/wohnungssuche/detail/1770-20805-67.html?t=ibw" {
+		howoge.URL != "https://www.howoge.de/immobiliensuche/wohnungssuche/detail/1770-20805-67.html" {
 		t.Fatalf("wrong HOWOGE listing: %+v", howoge)
 	}
 
@@ -132,6 +132,21 @@ func TestParserStadtUndLandLink(t *testing.T) {
 		listing, err := parsePayload(t, func(item *offerPayload) { item.Link = link })
 		if err != nil || listing.URL != stadtUndLandParserURL {
 			t.Fatal("wrong Stadt und Land URL", link, listing.URL, err)
+		}
+	}
+}
+
+func TestParserGesobauLink(t *testing.T) {
+	const object = "https://www.gesobau.de/?immo_ref=10-00001-00002-1003"
+	for link, want := range map[string]string{
+		object + "-11111111-2222-4333-8444-555555555555":       object,
+		"https://gesobau.de/?immo_ref=10-00001-00002-1003":     object,
+		"https://www.gesobau.de/mieten/wohnungssuche/":         "https://www.gesobau.de/mieten/wohnungssuche/",
+		"https://www.gesobau.de/?immo_ref=unknown-number-form": "https://www.gesobau.de/?immo_ref=unknown-number-form",
+	} {
+		listing, err := parsePayload(t, func(item *offerPayload) { item.Link = link })
+		if err != nil || listing.URL != want {
+			t.Fatal("wrong GESOBAU URL", link, listing.URL, err)
 		}
 	}
 }

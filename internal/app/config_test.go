@@ -60,6 +60,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		"OPENAI_REQUEST_TIMEOUT": " 1m30s ", "OPENAI_MAX_RETRIES": " 2 ",
 		"OPENAI_MAX_OUTPUT_TOKENS": " 2048 ", "APARTBOT_MAX_TOOL_CALLS": " 3 ",
 		"APARTBOT_MAX_MODEL_ROUNDS": " 4 ", "STADTUNDLAND_ENABLED": " false ", "COVIVIO_ENABLED": " false ", "VONOVIA_ENABLED": "false", "DEUTSCHEWOHNEN_ENABLED": "false", "INBERLINWOHNEN_ENABLED": " false ", "GEWOBAG_ENABLED": "false",
+		"HOWOGE_ENABLED": " true ", "BERLINOVO_ENABLED": " true ", "DEGEWO_ENABLED": " true ", "GESOBAU_ENABLED": " true ", "WBM_ENABLED": " true ",
 		"APARTBOT_DAILY_MESSAGE_LIMIT": " 5 ", "APARTBOT_GLOBAL_DAILY_MESSAGE_LIMIT": " 50 ", "APARTBOT_ADMIN_TELEGRAM_IDS": " 11, 22 ",
 	}
 	config, err := LoadConfig(func(name string) string { return env[name] })
@@ -73,6 +74,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 		DatabaseURL:     "postgresql://user:password@localhost/test", APIKey: "test-key", Model: "test-model", RequestTimeout: 90 * time.Second,
 		MaxConcurrentTurns: 4, UserQueueSize: 16,
 		MaxRetries: 2, MaxOutputTokens: 2048, MaxToolCalls: 3, MaxModelRounds: 4,
+		Howoge: true, Berlinovo: true, Degewo: true, Gesobau: true, WBM: true,
 		DailyMessageLimit: 5, GlobalDailyMessageLimit: 50, AdminTelegramIDs: map[string]struct{}{"11": {}, "22": {}},
 	}
 	if !reflect.DeepEqual(config, want) {
@@ -159,6 +161,7 @@ func TestTelegramConfig(t *testing.T) {
 }
 
 func TestWebSourceSettings(t *testing.T) {
+	needsPermission := map[string]bool{"HOWOGE_ENABLED": true, "BERLINOVO_ENABLED": true, "DEGEWO_ENABLED": true, "GESOBAU_ENABLED": true, "WBM_ENABLED": true}
 	for name, value := range map[string]func(Config) bool{
 		"STADTUNDLAND_ENABLED":   func(config Config) bool { return config.StadtUndLand },
 		"COVIVIO_ENABLED":        func(config Config) bool { return config.Covivio },
@@ -166,8 +169,13 @@ func TestWebSourceSettings(t *testing.T) {
 		"DEUTSCHEWOHNEN_ENABLED": func(config Config) bool { return config.DeutscheWohnen },
 		"INBERLINWOHNEN_ENABLED": func(config Config) bool { return config.InBerlinWohnen },
 		"GEWOBAG_ENABLED":        func(config Config) bool { return config.Gewobag },
+		"HOWOGE_ENABLED":         func(config Config) bool { return config.Howoge },
+		"BERLINOVO_ENABLED":      func(config Config) bool { return config.Berlinovo },
+		"DEGEWO_ENABLED":         func(config Config) bool { return config.Degewo },
+		"GESOBAU_ENABLED":        func(config Config) bool { return config.Gesobau },
+		"WBM_ENABLED":            func(config Config) bool { return config.WBM },
 	} {
-		for raw, want := range map[string]bool{"": true, "true": true, " false ": false} {
+		for raw, want := range map[string]bool{"": !needsPermission[name], "true": true, " false ": false} {
 			env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",
 				"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", name: raw}
 			config, err := LoadConfig(func(key string) string { return env[key] })

@@ -16,6 +16,12 @@ import (
 // writes, so both sources give the same URL for the same flat.
 const stadtUndLandURL = "https://www.stadtundland.de/wohnungssuche/"
 
+// howogeURL is the same for the HOWOGE source. The site sends the old links of
+// the flat finder to it.
+const howogeURL = "https://www.howoge.de/immobiliensuche/wohnungssuche/detail/"
+
+var howogePathPattern = regexp.MustCompile(`^/wohnungen-gewerbe/wohnungssuche/detail/([0-9]+-[0-9]+-[0-9]+\.html)$`)
+
 var postalCodePattern = regexp.MustCompile(`^[0-9]{5}$`)
 
 // Parser builds a listing from one flat that the client stored.
@@ -107,12 +113,24 @@ func berlinAddress(text string) (string, bool) {
 	return "", false
 }
 
-// listingURL checks the exposé link. A Stadt und Land link gets the form that
-// the Stadt und Land source writes.
+// listingURL checks the exposé link. A Stadt und Land, HOWOGE or GESOBAU link
+// gets the form that the source of that company writes.
 func listingURL(link string) (string, bool) {
 	parsed, err := url.Parse(strings.TrimSpace(link))
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
 		return "", false
+	}
+
+	if match := howogePathPattern.FindStringSubmatch(parsed.Path); match != nil && parsed.Host == "www.howoge.de" {
+		return howogeURL + match[1], true
+	}
+
+	if parsed.Host == "gesobau.de" || parsed.Host == "www.gesobau.de" {
+		if _, link, ok := domain.GesobauObject(parsed.Query().Get("immo_ref")); ok {
+			return link, true
+		}
+
+		return parsed.String(), true
 	}
 
 	if parsed.Host != "stadtundland.de" && parsed.Host != "www.stadtundland.de" {

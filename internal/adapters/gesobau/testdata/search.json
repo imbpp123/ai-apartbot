@@ -1,0 +1,125 @@
+[
+  {
+    "uid": 1,
+    "title": "Teststraße 9 A",
+    "detail": "/mieten/wohnungssuche/detailseite/teststrasse-10-00001-00002-1003-a1111111-2222-4333-8444-555555555555/",
+    "lat": 52.5,
+    "lng": 13.4,
+    "raw": {
+      "uid": 1,
+      "title": "Testwohnung",
+      "content": "Objektreferenz: 10-00001-00002-1003",
+      "objekt_nr_extern_stringS": "10-00001-00002-1003-a1111111-2222-4333-8444-555555555555",
+      "url": "/mieten/wohnungssuche/detailseite/teststrasse-10-00001-00002-1003-a1111111-2222-4333-8444-555555555555/",
+      "objektart_stringS": "wohnung",
+      "nutzungsart_stringS": "WOHNEN",
+      "kanal_stringM": [
+        "Bestand"
+      ],
+      "adresse_stringS": "Teststraße 9 A",
+      "ort_stringS": "Berlin",
+      "plz_stringS": "12629",
+      "region_stringM": [
+        "Marzahn-Hellersdorf"
+      ],
+      "location_stringM": [
+        "Marzahn-Hellersdorf/Hellersdorf"
+      ],
+      "zimmer_intS": 2,
+      "wohnflaeche_floatS": 62.96,
+      "gesamtflaeche_floatS": 0,
+      "warmmiete_floatS": 1252.9,
+      "sozialwohnung_boolS": false,
+      "fuerSenioren_boolS": false,
+      "fuerStudierende_boolS": false,
+      "noWbs_boolS": true
+    },
+    "image": {
+      "figure": {
+        "caption": ""
+      }
+    }
+  },
+  {
+    "uid": 2,
+    "title": "Musterweg 1",
+    "detail": "/mieten/wohnungssuche/detailseite/teststrasse-10-00001-00002-1004-b1111111-2222-4333-8444-555555555555/",
+    "lat": 52.5,
+    "lng": 13.4,
+    "raw": {
+      "uid": 2,
+      "title": "Testwohnung",
+      "content": "Objektreferenz: 10-00001-00002-1004",
+      "objekt_nr_extern_stringS": "10-00001-00002-1004-b1111111-2222-4333-8444-555555555555",
+      "url": "/mieten/wohnungssuche/detailseite/teststrasse-10-00001-00002-1004-b1111111-2222-4333-8444-555555555555/",
+      "objektart_stringS": "wohnung",
+      "nutzungsart_stringS": "WOHNEN",
+      "kanal_stringM": [
+        "Senioren Kachel"
+      ],
+      "adresse_stringS": "Musterweg 1",
+      "ort_stringS": "Berlin",
+      "plz_stringS": "13407",
+      "region_stringM": [
+        "Reinickendorf"
+      ],
+      "location_stringM": [
+        "Reinickendorf/Reinickendorf"
+      ],
+      "zimmer_intS": 1,
+      "wohnflaeche_floatS": 33.78,
+      "gesamtflaeche_floatS": 0,
+      "warmmiete_floatS": 496.93,
+      "sozialwohnung_boolS": false,
+      "fuerSenioren_boolS": true,
+      "fuerStudierende_boolS": false,
+      "noWbs_boolS": true
+    },
+    "image": {
+      "figure": {
+        "caption": ""
+      }
+    }
+  },
+  {
+    "uid": 3,
+    "title": "Beispielallee 118H",
+    "detail": "/mieten/wohnungssuche/detailseite/teststrasse-10-00001-00002-1005-c1111111-2222-4333-8444-555555555555/",
+    "lat": 52.5,
+    "lng": 13.4,
+    "raw": {
+      "uid": 3,
+      "title": "Testwohnung",
+      "content": "Objektreferenz: 10-00001-00002-1005",
+      "objekt_nr_extern_stringS": "10-00001-00002-1005-c1111111-2222-4333-8444-555555555555",
+      "url": "/mieten/wohnungssuche/detailseite/teststrasse-10-00001-00002-1005-c1111111-2222-4333-8444-555555555555/",
+      "objektart_stringS": "wohnung",
+      "nutzungsart_stringS": "WOHNEN",
+      "kanal_stringM": [
+        "Studierende"
+      ],
+      "adresse_stringS": "Beispielallee 118H",
+      "ort_stringS": "Berlin",
+      "plz_stringS": "13437",
+      "region_stringM": [
+        "Reinickendorf"
+      ],
+      "location_stringM": [
+        "Reinickendorf/Wittenau"
+      ],
+      "zimmer_intS": 1,
+      "wohnflaeche_floatS": 21.99,
+      "gesamtflaeche_floatS": 0,
+      "warmmiete_floatS": 480,
+      "sozialwohnung_boolS": true,
+      "fuerSenioren_boolS": false,
+      "fuerStudierende_boolS": true,
+      "noWbs_boolS": false
+    },
+    "image": {
+      "figure": {
+        "caption": ""
+      }
+    }
+  }
+]
