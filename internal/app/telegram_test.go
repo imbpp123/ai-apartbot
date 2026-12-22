@@ -221,6 +221,22 @@ func TestWebSourcePollersFollowConfig(t *testing.T) {
 	}
 }
 
+func TestGesobauIsOffByDefault(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "true": true} {
+		env := map[string]string{"TELEGRAM_API_ID": "123", "TELEGRAM_API_HASH": "hash", "TELEGRAM_BOT_TOKEN": "test-token", "OPENAI_API_KEY": "test-key",
+			"OPENAI_MODEL": "test-model", "DATABASE_URL": "postgresql://user:password@localhost/test", "GESOBAU_ENABLED": raw}
+		config, err := LoadConfig(func(name string) string { return env[name] })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		found := slices.ContainsFunc(enabledWebSources(config), func(source webSource) bool { return source.key == "gesobau" })
+		if found != want {
+			t.Fatalf("GESOBAU_ENABLED=%q: poller %v", raw, found)
+		}
+	}
+}
+
 func TestWebSourceList(t *testing.T) {
 	seen := map[string]bool{}
 	for _, source := range webSources(testConfig(t)) {

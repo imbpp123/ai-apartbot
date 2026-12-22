@@ -107,12 +107,20 @@ func berlinAddress(text string) (string, bool) {
 	return "", false
 }
 
-// listingURL checks the exposé link. A Stadt und Land link gets the form that
-// the Stadt und Land source writes.
+// listingURL checks the exposé link. A Stadt und Land or GESOBAU link gets the
+// form that the source of that company writes.
 func listingURL(link string) (string, bool) {
 	parsed, err := url.Parse(strings.TrimSpace(link))
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
 		return "", false
+	}
+
+	if parsed.Host == "gesobau.de" || parsed.Host == "www.gesobau.de" {
+		if _, link, ok := domain.GesobauObject(parsed.Query().Get("immo_ref")); ok {
+			return link, true
+		}
+
+		return parsed.String(), true
 	}
 
 	if parsed.Host != "stadtundland.de" && parsed.Host != "www.stadtundland.de" {

@@ -136,6 +136,21 @@ func TestParserStadtUndLandLink(t *testing.T) {
 	}
 }
 
+func TestParserGesobauLink(t *testing.T) {
+	const object = "https://www.gesobau.de/?immo_ref=10-00001-00002-1003"
+	for link, want := range map[string]string{
+		object + "-11111111-2222-4333-8444-555555555555":       object,
+		"https://gesobau.de/?immo_ref=10-00001-00002-1003":     object,
+		"https://www.gesobau.de/mieten/wohnungssuche/":         "https://www.gesobau.de/mieten/wohnungssuche/",
+		"https://www.gesobau.de/?immo_ref=unknown-number-form": "https://www.gesobau.de/?immo_ref=unknown-number-form",
+	} {
+		listing, err := parsePayload(t, func(item *offerPayload) { item.Link = link })
+		if err != nil || listing.URL != want {
+			t.Fatal("wrong GESOBAU URL", link, listing.URL, err)
+		}
+	}
+}
+
 func TestParserKeepsOtherLinks(t *testing.T) {
 	link := "https://www.wbm.de/wohnungen-berlin/angebote/details/?tx_openimmo_immobilie[immobilie]=50-517516/2/49"
 	listing, err := parsePayload(t, func(item *offerPayload) { item.Link = link })
