@@ -195,8 +195,13 @@ func (c *Client) list(ctx context.Context, token string) ([]listItem, error) {
 		}
 
 		if len(page.Results) == 0 {
+			if offset == 0 && total > 0 {
+				return nil, domain.NewSourceError("short_page", fmt.Errorf("empty first page of %d", total))
+			}
+
+			// The site can report more flats than it returns. Keep what was read.
 			if offset < total {
-				return nil, domain.NewSourceError("short_page", fmt.Errorf("empty page at offset %d of %d", offset, total))
+				slog.Warn("web source list is incomplete", "component", "websource", "source", c.site.Source, "count", total, "read", offset)
 			}
 
 			return items, nil

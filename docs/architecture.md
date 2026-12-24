@@ -131,6 +131,11 @@ three pages (the newest 30 flats) otherwise. The Gewobag client does the same
 with only the first page (the newest 20 flats). The clients decide this
 themselves; the poller does not know about pages.
 
+Sites can report a higher total than their pages return. The Vonovia, Deutsche
+Wohnen and Stadt und Land clients then keep the flats they read and log the
+warning `web source list is incomplete`. Only an empty first page with a
+positive total fails as `short_page`.
+
 After a failed check the next one waits 10, then 20 minutes. The first failure
 of a series and then one failure per hour go to Sentry with a short reason such
 as `timeout`, `http_503` or `short_page`. A good check after failures is logged

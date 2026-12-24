@@ -122,6 +122,17 @@ func TestFetchEmptySearch(t *testing.T) {
 	}
 }
 
+func TestFetchStopsAtEmptyPageWhenCountIsTooHigh(t *testing.T) {
+	client, offsets := testServer(t, map[int]page{
+		0: {body: flatPage(22, "a", "b")},
+		2: {body: `{"data":[],"count":22}`},
+	})
+	offers, err := client.Fetch(t.Context())
+	if err != nil || !slices.Equal(keysOf(offers), []string{"a", "b"}) || len(*offsets) != 2 {
+		t.Fatal("offers lost when count is too high", keysOf(offers), err, *offsets)
+	}
+}
+
 func TestFetchKeepsOfferMovedAcrossPagesOnce(t *testing.T) {
 	client, _ := testServer(t, map[int]page{
 		0: {body: flatPage(4, "a", "b")},
@@ -152,8 +163,7 @@ func TestFetchFailures(t *testing.T) {
 		{"invalid json", map[int]page{0: {body: "<html>"}}, "invalid_json"},
 		{"missing count", map[int]page{0: {body: `{"data":[]}`}}, "invalid_json"},
 		{"invalid offer", map[int]page{0: {body: `{"data":[1],"count":1}`}}, "invalid_json"},
-		{"short page", map[int]page{0: {body: flatPage(20, "a")}, 1: {body: `{"data":[],"count":20}`}}, "short_page"},
-		{"later page empty", map[int]page{0: {body: flatPage(20, "a")}}, "short_page"},
+		{"empty first page", map[int]page{0: {body: `{"data":[],"count":3}`}}, "short_page"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, _ := testServer(t, tc.pages)
