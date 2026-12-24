@@ -297,6 +297,17 @@ func TestFetchEmptyList(t *testing.T) {
 	}
 }
 
+func TestFetchStopsAtEmptyPageWhenCountIsTooHigh(t *testing.T) {
+	fake, client := testClient(t, Vonovia, map[int]answer{
+		0: {body: itemsPage(22, "a", "b")},
+	}, exposesFor("980,00", "a", "b"))
+
+	offers, err := client.Fetch(t.Context())
+	if err != nil || !slices.Equal(keysOf(offers), []string{"a", "b"}) || len(fake.queries) != 2 {
+		t.Fatal("flats lost when count is too high", keysOf(offers), err, fake.queries)
+	}
+}
+
 func TestFetchKeepsFlatMovedAcrossPagesOnce(t *testing.T) {
 	_, client := testClient(t, Vonovia, map[int]answer{
 		0: {body: itemsPage(4, "a", "b")},
@@ -347,7 +358,7 @@ func TestFetchListFailures(t *testing.T) {
 		{"list invalid json", answer{}, map[int]answer{0: {body: "<html>"}}, "invalid_json"},
 		{"list missing count", answer{}, map[int]answer{0: {body: `{"results":[]}`}}, "invalid_json"},
 		{"invalid item", answer{}, map[int]answer{0: {body: `{"paging":{"info":{"count":1}},"results":[1]}`}}, "invalid_json"},
-		{"short page", answer{}, map[int]answer{0: {body: itemsPage(20, "a")}}, "short_page"},
+		{"empty first page", answer{}, map[int]answer{0: {body: `{"paging":{"info":{"count":3}},"results":[]}`}}, "short_page"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, client := testClient(t, Vonovia, tc.pages, exposesFor("980,00", "a"))
