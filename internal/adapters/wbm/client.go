@@ -29,6 +29,9 @@ const (
 	maxBody        = 10 << 20
 	formID         = "openimmo-search-form"
 	itemClass      = "openimmo-search-list-item"
+	// noOfferClass marks the notice that WBM shows instead of the search
+	// form when it has no flat. The spelling is the site's own.
+	noOfferClass = "openimmo-no-offer-avilable"
 )
 
 var totalPattern = regexp.MustCompile(`^([0-9]+) Mietwohnung`)
@@ -132,7 +135,7 @@ func readPage(text string) (searchPage, error) {
 	}
 
 	var page searchPage
-	form := false
+	form, noOffer := false, false
 	for node := range root.Descendants() {
 		if node.Type != html.ElementNode {
 			continue
@@ -141,6 +144,8 @@ func readPage(text string) (searchPage, error) {
 		switch {
 		case attribute(node, "id") == formID:
 			form = true
+		case hasClass(node, noOfferClass):
+			noOffer = true
 		case node.DataAtom == atom.H2 && page.total == 0:
 			if match := totalPattern.FindStringSubmatch(textOf(node)); match != nil {
 				page.total, _ = strconv.Atoi(match[1])
@@ -148,6 +153,11 @@ func readPage(text string) (searchPage, error) {
 		case hasClass(node, itemClass):
 			page.items = append(page.items, readItem(node))
 		}
+	}
+
+	// Without flats WBM drops the search form and shows only its notice.
+	if !form && noOffer && len(page.items) == 0 {
+		return searchPage{}, nil
 	}
 
 	if !form {

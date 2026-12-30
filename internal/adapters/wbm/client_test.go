@@ -86,6 +86,14 @@ func TestFetchAcceptsEmptyList(t *testing.T) {
 	}
 }
 
+func TestFetchAcceptsNoOfferNotice(t *testing.T) {
+	body := `<div class="openimmo-no-offer-avilable"><p>Leider haben wir derzeit keine verfügbaren Angebote.</p></div>`
+	offers, err := testClient(t, http.StatusOK, body).Fetch(t.Context())
+	if err != nil || len(offers) != 0 {
+		t.Fatal(offers, err)
+	}
+}
+
 func TestFetchFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -95,6 +103,8 @@ func TestFetchFailures(t *testing.T) {
 	}{
 		{"refused", http.StatusForbidden, "", "http_403"},
 		{"other page", http.StatusOK, "<h1>Wartung</h1>", "layout"},
+		{"notice beside flats of another layout", http.StatusOK,
+			`<div class="openimmo-no-offer-avilable"></div><div class="` + itemClass + `" data-id="1"></div>`, "layout"},
 		{"changed flat layout", http.StatusOK, strings.ReplaceAll(searchHTML(t), itemClass, "other"), "layout"},
 	} {
 		_, err := testClient(t, tc.status, tc.body).Fetch(t.Context())
